@@ -953,8 +953,7 @@ func TestLockedAdminDashboardShowsDomainsAsText(t *testing.T) {
 func TestVhostPageShowsHowToConnectToEachDatabase(t *testing.T) {
 	body := vhostPage(t)
 	for _, want := range []string{
-		`<div class="item-main"><strong><code>v00006_shop</code></strong>` +
-			`<span class="item-detail"><span class="label">DSN</span> <code>mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop</code></span></div>`,
+		`<li><code title="DSN: mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop">v00006_shop</code>`,
 		`user <code>v00006</code>`,
 	} {
 		if !strings.Contains(body, want) {
