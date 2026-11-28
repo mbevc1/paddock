@@ -446,11 +446,26 @@ func (s *Server) phpPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) suspendVhost(w http.ResponseWriter, r *http.Request) {
-	s.adminJob(w, r, "vhost.suspend", ops.VhostIDArgs{VhostID: r.PathValue("id")}, "/dashboard")
+	s.adminJob(w, r, "vhost.suspend", ops.VhostIDArgs{VhostID: r.PathValue("id")}, formNext(r, "/dashboard"))
 }
 
 func (s *Server) resumeVhost(w http.ResponseWriter, r *http.Request) {
-	s.adminJob(w, r, "vhost.resume", ops.VhostIDArgs{VhostID: r.PathValue("id")}, "/dashboard")
+	s.adminJob(w, r, "vhost.resume", ops.VhostIDArgs{VhostID: r.PathValue("id")}, formNext(r, "/dashboard"))
+}
+
+// adminWindowClosed reports an admin call refused for want of a current TOTP code.
+func adminWindowClosed(err error) bool {
+	e := api.AsError(err)
+	return e != nil && (e.Code == api.CodeTOTPRequired || e.Code == api.CodeTOTPInvalid)
+}
+
+// adminLocked reports whether admin actions need a TOTP code before they run.
+func (s *Server) adminLocked(r *http.Request) (bool, error) {
+	err := s.adminCall(r, "owner.list", struct{}{}, &[]ops.OwnerView{})
+	if adminWindowClosed(err) {
+		return true, nil
+	}
+	return false, err
 }
 
 // adminJob starts a long admin operation and shows its progress page, which returns to back.

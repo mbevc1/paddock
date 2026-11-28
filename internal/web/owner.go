@@ -155,10 +155,14 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "dashboard.html", Page{Title: "Dashboard", Data: d, Error: r.URL.Query().Get("error")})
 }
 
-// VhostsData is the vhosts list; Status is the status it is filtered by, or empty.
+// VhostsData is the vhosts list; Status is the status it is filtered by, or empty. AdminView
+// is an admin not acting as an owner, who suspends and resumes rather than disables; Locked
+// says the admin window is closed, so those actions are hidden.
 type VhostsData struct {
-	Vhosts []ops.VhostView
-	Status state.VhostStatus
+	Vhosts    []ops.VhostView
+	Status    state.VhostStatus
+	AdminView bool
+	Locked    bool
 }
 
 func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +171,16 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, "/dashboard", err)
 		return
 	}
-	d := VhostsData{Vhosts: list}
+	id := identityFrom(r)
+	d := VhostsData{Vhosts: list, AdminView: id.Admin() && id.Impersonating() == 0}
+	if d.AdminView {
+		locked, err := s.adminLocked(r)
+		if err != nil {
+			s.agentFailed(w, r, "/dashboard", err)
+			return
+		}
+		d.Locked = locked
+	}
 	if st := state.VhostStatus(r.URL.Query().Get("status")); st == state.VhostActive || st == state.VhostSuspended {
 		d.Status, d.Vhosts = st, nil
 		for _, v := range list {
@@ -302,16 +315,26 @@ func (s *Server) setPHPSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) disableVhost(w http.ResponseWriter, r *http.Request) {
-	s.startJob(w, r, "vhost.disable", ops.VhostIDArgs{VhostID: r.PathValue("id")}, vhostPath(r), vhostPath(r))
+	back := formNext(r, vhostPath(r))
+	s.startJob(w, r, "vhost.disable", ops.VhostIDArgs{VhostID: r.PathValue("id")}, back, back)
 }
 
 func (s *Server) enableVhost(w http.ResponseWriter, r *http.Request) {
-	s.startJob(w, r, "vhost.enable", ops.VhostIDArgs{VhostID: r.PathValue("id")}, vhostPath(r), vhostPath(r))
+	back := formNext(r, vhostPath(r))
+	s.startJob(w, r, "vhost.enable", ops.VhostIDArgs{VhostID: r.PathValue("id")}, back, back)
 }
 
 func (s *Server) deleteVhost(w http.ResponseWriter, r *http.Request) {
 	args := ops.VhostDeleteArgs{VhostID: r.PathValue("id"), Confirm: strings.TrimSpace(r.PostFormValue("confirm"))}
-	s.startJob(w, r, "vhost.delete", args, vhostPath(r), "/vhosts")
+	s.startJob(w, r, "vhost.delete", args, formNext(r, vhostPath(r)), "/vhosts")
+}
+
+// formNext returns the local page a form asks to return to, or def when it names none.
+func formNext(r *http.Request, def string) string {
+	if next := r.PostFormValue("next"); next != "" {
+		return safeNext(next)
+	}
+	return def
 }
 
 // simpleAction runs a quick agent operation and returns to the vhost page with a message.
@@ -424,12 +447,13 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 	}
 	var owners []ops.OwnerView
 	err := s.adminCall(r, "owner.list", struct{}{}, &owners)
-	if e := api.AsError(err); e != nil && (e.Code == api.CodeTOTPRequired || e.Code == api.CodeTOTPInvalid) {
+	switch {
+	case adminWindowClosed(err):
 		ov.Locked = true
-	} else if err != nil {
+	case err != nil:
 		s.agentFailed(w, r, "/security", err)
 		return
-	} else {
+	default:
 		for _, o := range owners {
 			ov.OwnerNames[o.ID] = o.Name
 		}

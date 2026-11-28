@@ -1,7 +1,23 @@
 // Ask before submitting a form that carries data-confirm; without script the form submits as is.
+// With data-confirm-typed, the user must type that value, which goes into the form's confirm
+// field; without script that field stays empty and the server refuses the request.
 document.addEventListener("submit", function (ev) {
   "use strict";
-  var message = ev.target.getAttribute("data-confirm");
+  var form = ev.target;
+  var message = form.getAttribute("data-confirm");
+  var typed = form.getAttribute("data-confirm-typed");
+  if (typed) {
+    var answer = window.prompt(message || "Type " + typed + " to confirm.");
+    if (answer === null || answer.trim() !== typed) {
+      ev.preventDefault();
+      if (answer !== null) {
+        window.alert("That does not match " + typed + ", so nothing was done.");
+      }
+      return;
+    }
+    form.elements.namedItem("confirm").value = typed;
+    return;
+  }
   if (message && !window.confirm(message)) {
     ev.preventDefault();
   }
