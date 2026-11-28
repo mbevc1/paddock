@@ -1,0 +1,217 @@
+package ops
+
+import (
+	"compress/gzip"
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/mariadb"
+	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/system"
+	"github.com/mbevc1/paddock/internal/validate"
+)
+
+const (
+	mariadbBin     = "/usr/bin/mariadb"
+	mariadbDumpBin = "/usr/bin/mariadb-dump"
+	// dumpTimeout bounds one import or export.
+	dumpTimeout = 2 * time.Hour
+	// maxDumpError bounds the client's error line passed back to the owner.
+	maxDumpError = 300
+)
+
+// DBImportArgs are the arguments of db.import: a dump in the vhost's dumps directory and the
+// database, by suffix, it is loaded into.
+type DBImportArgs struct {
+	VhostID string `json:"vhost_id"`
+	Suffix  string `json:"suffix"`
+	File    string `json:"file"`
+}
+
+// DumpResult names the database and dump of a finished import or export.
+type DumpResult struct {
+	Database string `json:"database"`
+	File     string `json:"file"`
+}
+
+// registerDumps adds db.dumps.list, db.import, and db.export. Imports and exports run as the
+// vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user, so
+// they reach only the databases granted to it.
+func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
+	r.Register(agent.Op{Name: "db.dumps.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[VhostIDArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+		if err != nil {
+			return nil, err
+		}
+		dumps, err := h.FS.ListDumps(BaseWWW, sv.ID, sv.UID)
+		if err != nil {
+			h.logger().Warn("listing dumps failed", "vhost", sv.ID, "err", err)
+			return nil, api.Errorf(api.CodeInvalidArgument, "the %s directory cannot be read", DumpsDir)
+		}
+		return dumps, nil
+	}})
+	r.Register(agent.Op{Name: "db.import", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[DBImportArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return importDatabase(ctx, store, h, c.Actor, args)
+	}})
+	r.Register(agent.Op{Name: "db.export", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[DBArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return exportDatabase(ctx, store, h, c.Actor, args)
+	}})
+}
+
+// beginDump checks that the database belongs to the vhost and marks the vhost busy, so it has
+// one import or export at a time and is not deleted under one. The host lock is held only
+// for the check: a dump can take long, and other vhosts must not wait for it.
+func beginDump(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, vhostID, database string) (state.Vhost, func(), error) {
+	sv, err := usableVhost(ctx, store, h, actor, vhostID)
+	if err != nil {
+		return state.Vhost{}, nil, err
+	}
+	defer h.mu.Unlock()
+	if n, err := store.DatabaseVhost(ctx, database); err != nil || n != sv.N {
+		return state.Vhost{}, nil, api.Errorf(api.CodeNotFound, "database %s not found", database)
+	}
+	if h.dumping[sv.ID] {
+		return state.Vhost{}, nil, api.Errorf(api.CodeConflict, "an import or export of %s is running", sv.ID)
+	}
+	if h.dumping == nil {
+		h.dumping = map[string]bool{}
+	}
+	h.dumping[sv.ID] = true
+	return sv, func() {
+		h.mu.Lock()
+		delete(h.dumping, sv.ID)
+		h.mu.Unlock()
+	}, nil
+}
+
+// asVhost runs a MariaDB client program as the vhost's Linux user, which unix_socket maps to
+// its DB user; --no-defaults keeps option files out.
+func asVhost(sv state.Vhost, program string, args ...string) []string {
+	uid := strconv.Itoa(sv.UID)
+	argv := []string{setpriv, "--reuid=" + uid, "--regid=" + uid, "--clear-groups", "--",
+		program, "--no-defaults", "--socket=" + mariadb.Socket, "--user=" + sv.ID, "--default-character-set=utf8mb4"}
+	return append(argv, args...)
+}
+
+// dumpFailed reports a failed client run. The client's first error line points into the
+// owner's own dump, so it goes back to them; the log keeps only the exit code.
+func dumpFailed(h *Host, what string, err error) error {
+	var exitErr *system.ExitError
+	if !errors.As(err, &exitErr) {
+		return h.applyFailed(what, err)
+	}
+	h.logger().Warn(what+" failed", "program", exitErr.Program, "exit_code", exitErr.ExitCode)
+	line, _, _ := strings.Cut(strings.TrimSpace(exitErr.Stderr), "\n")
+	if len(line) > maxDumpError {
+		line = strings.ToValidUTF8(line[:maxDumpError], "") + "..."
+	}
+	if line == "" {
+		return api.Errorf(api.CodeInvalidArgument, "%s failed", what)
+	}
+	return api.Errorf(api.CodeInvalidArgument, "%s failed: %s", what, line)
+}
+
+func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args DBImportArgs) (any, error) {
+	name, err := validate.DatabaseName(args.VhostID, args.Suffix)
+	if err != nil {
+		return nil, invalidArg(err)
+	}
+	if err := validate.DumpFile(args.File); err != nil {
+		return nil, invalidArg(err)
+	}
+	sv, done, err := beginDump(ctx, store, h, actor, args.VhostID, name)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	src, err := h.FS.OpenDump(BaseWWW, sv.ID, args.File, sv.UID)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, api.Errorf(api.CodeNotFound, "%s/%s not found", DumpsDir, args.File)
+	}
+	if err != nil {
+		h.logger().Warn("opening a dump failed", "vhost", sv.ID, "err", err)
+		return nil, api.Errorf(api.CodeInvalidArgument, "%s/%s cannot be read", DumpsDir, args.File)
+	}
+	defer src.Close()
+	var in io.Reader = src
+	if strings.HasSuffix(args.File, ".gz") {
+		gz, err := gzip.NewReader(src)
+		if err != nil {
+			return nil, api.Errorf(api.CodeInvalidArgument, "%s is not a gzip file", args.File)
+		}
+		defer gz.Close()
+		in = gz
+	}
+	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
+	defer cancel()
+	// --one-database skips statements for any other database, such as after a USE in the dump.
+	argv := asVhost(sv, mariadbBin, "--one-database", name)
+	if _, err := h.Run.Run(ctx, argv, system.Opts{Stdin: in}); err != nil {
+		return nil, dumpFailed(h, "importing "+args.File+" into "+name, err)
+	}
+	return DumpResult{Database: name, File: args.File}, nil
+}
+
+func exportDatabase(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args DBArgs) (any, error) {
+	name, err := validate.DatabaseName(args.VhostID, args.Suffix)
+	if err != nil {
+		return nil, invalidArg(err)
+	}
+	sv, done, err := beginDump(ctx, store, h, actor, args.VhostID, name)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	file := name + "-" + h.now().UTC().Format("20060102-150405") + ".sql.gz"
+	out, err := h.FS.CreateDump(BaseWWW, sv.ID, file, sv.UID)
+	if errors.Is(err, fs.ErrExist) {
+		return nil, api.Errorf(api.CodeConflict, "%s/%s exists", DumpsDir, file)
+	}
+	if err != nil {
+		return nil, h.applyFailed("creating "+DumpsDir+"/"+file, err)
+	}
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		_ = out.Close()
+		if err := h.FS.RemoveDump(BaseWWW, sv.ID, file, sv.UID); err != nil {
+			h.logger().Error("removing an unfinished export failed", "vhost", sv.ID, "err", err)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
+	defer cancel()
+	gz := gzip.NewWriter(out)
+	argv := asVhost(sv, mariadbDumpBin, "--single-transaction", "--quick", "--routines", "--triggers", "--events", name)
+	if _, err := h.Run.Run(ctx, argv, system.Opts{Stdout: gz}); err != nil {
+		return nil, dumpFailed(h, "exporting "+name, err)
+	}
+	if err := gz.Close(); err != nil {
+		return nil, h.applyFailed("writing "+DumpsDir+"/"+file, err)
+	}
+	if err := out.Close(); err != nil {
+		return nil, h.applyFailed("writing "+DumpsDir+"/"+file, err)
+	}
+	finished = true
+	return DumpResult{Database: name, File: file}, nil
+}

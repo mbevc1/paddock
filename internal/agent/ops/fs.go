@@ -35,6 +35,12 @@ type HostFS struct {
 	// Chown sets ownership without following symlinks; nil uses os.Root.Lchown. Tests
 	// replace it because they cannot give files away.
 	Chown func(r *os.Root, name string, uid, gid int) error
+	// ChownFile sets the owner of an open file; nil uses os.File.Chown. Tests replace it for
+	// the same reason.
+	ChownFile func(f *os.File, uid, gid int) error
+	// Owns reports whether a file owned by fileUID belongs to uid in the dumps directory; nil
+	// compares them. Tests replace it because their files belong to the test user.
+	Owns func(fileUID uint32, uid int) bool
 	// MountInfo is the mount table to check before deleting; empty means /proc/self/mountinfo.
 	MountInfo string
 }

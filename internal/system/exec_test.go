@@ -23,6 +23,13 @@ func TestExecRun(t *testing.T) {
 		t.Errorf("cat: %q, %v", res.Stdout, err)
 	}
 
+	var streamed strings.Builder
+	big := strings.Repeat("x", maxOutput+1)
+	res, err = r.Run(ctx, []string{"/usr/bin/cat"}, Opts{Stdin: strings.NewReader(big), Stdout: &streamed})
+	if err != nil || len(res.Stdout) != 0 || streamed.Len() != len(big) {
+		t.Errorf("streamed cat: %d bytes captured, %d streamed, %v", len(res.Stdout), streamed.Len(), err)
+	}
+
 	res, err = r.Run(ctx, []string{"/usr/bin/env"}, Opts{Env: []string{"EXTRA=1"}})
 	if err != nil {
 		t.Fatal(err)

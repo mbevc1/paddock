@@ -19,6 +19,9 @@ type Runner interface {
 type Opts struct {
 	// Stdin feeds the command; use it for secrets, never argv.
 	Stdin io.Reader
+	// Stdout, when set, receives the command's output as it runs instead of Result.Stdout,
+	// so large output is not held in memory.
+	Stdout io.Writer
 	// Dir is the working directory; empty means "/".
 	Dir string
 	// Env adds KEY=VALUE entries to the base environment.

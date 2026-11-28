@@ -35,6 +35,8 @@ func (s *Server) ownerRoutes(rt *Router) {
 
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases", Perm: PermDatabases, Handler: s.createDatabase})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDatabase})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/{suffix}/export", Perm: PermDatabases, Handler: s.exportDatabase})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/import", Perm: PermDatabases, StepUp: true, Handler: s.importDatabase})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers", Perm: PermDatabases, Handler: s.createDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/password", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
@@ -226,7 +228,7 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		s.agentFailed(w, r, "/vhosts", err)
 		return VhostPageData{}, false
 	}
-	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds}
+	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds, DumpsDir: ops.DumpsDir}
 	if d.Access != nil {
 		if err := s.agentCall(r, "host.ssh.keys", struct{}{}, &data.HostKeys); err != nil {
 			s.log.Warn("reading SSH host keys failed", "err", err)
@@ -234,6 +236,11 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 	}
 	if err := s.agentCall(r, "db.server.version", struct{}{}, &data.DBServer); err != nil {
 		s.log.Warn("reading the MariaDB version failed", "err", err)
+	}
+	if len(d.Databases) > 0 {
+		if err := s.agentCall(r, "db.dumps.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Dumps); err != nil {
+			s.log.Warn("listing database dumps failed", "vhost", d.ID, "err", err)
+		}
 	}
 	return data, true
 }
@@ -258,6 +265,9 @@ type VhostPageData struct {
 	// DBServer is empty when the agent could not read it.
 	DBServer  ops.DBServerView
 	PHPBounds PHPBounds
+	// Dumps are the files in the vhost's dumps directory; nil when they could not be listed.
+	Dumps    []ops.DumpFile
+	DumpsDir string
 }
 
 // PHPBounds are the limits the PHP settings form offers, which the agent enforces.
@@ -324,6 +334,18 @@ func (s *Server) createDatabase(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteDatabase(w http.ResponseWriter, r *http.Request) {
 	s.simpleAction(w, r, "db.delete", ops.DBArgs{VhostID: r.PathValue("id"), Suffix: r.PathValue("suffix")}, "Database deleted.")
+}
+
+func (s *Server) exportDatabase(w http.ResponseWriter, r *http.Request) {
+	args := ops.DBArgs{VhostID: r.PathValue("id"), Suffix: r.PathValue("suffix")}
+	s.startJob(w, r, "db.export", args, vhostPath(r), vhostPath(r))
+}
+
+// importDatabase loads a dump from the vhost's dumps directory; it can drop and replace
+// tables, so it needs a fresh sign-in like a deletion.
+func (s *Server) importDatabase(w http.ResponseWriter, r *http.Request) {
+	args := ops.DBImportArgs{VhostID: r.PathValue("id"), Suffix: r.PostFormValue("database"), File: r.PostFormValue("file")}
+	s.startJob(w, r, "db.import", args, vhostPath(r), vhostPath(r))
 }
 
 func (s *Server) deleteDBUser(w http.ResponseWriter, r *http.Request) {

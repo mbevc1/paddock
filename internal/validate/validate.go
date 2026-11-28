@@ -134,6 +134,17 @@ func Username(name string) error {
 	return nil
 }
 
+var dumpFilePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.sql(\.gz)?$`)
+
+// DumpFile checks the name of a database dump in a vhost's dumps directory: a plain name
+// ending in .sql or .sql.gz, so it cannot reach another directory or start with a dot.
+func DumpFile(name string) error {
+	if !dumpFilePattern.MatchString(name) {
+		return invalid("dump %q must be a name of letters, digits, or ._- ending in .sql or .sql.gz", name)
+	}
+	return nil
+}
+
 const maxDisplayName = 64
 
 // DisplayName checks a human-readable name such as an owner's: 1 to 64 characters of valid

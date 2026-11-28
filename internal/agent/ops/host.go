@@ -51,6 +51,8 @@ type Host struct {
 	mu sync.Mutex
 	// activated holds the renewal each managed domain last had activated; guarded by mu.
 	activated map[string]string
+	// dumping holds the vhosts with an import or export running; guarded by mu.
+	dumping map[string]bool
 }
 
 func (h *Host) now() time.Time {

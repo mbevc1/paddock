@@ -36,6 +36,10 @@ func testFS(t *testing.T) (*HostFS, *[]chownCall) {
 			calls = append(calls, chownCall{name, uid, gid})
 			return nil
 		},
+		ChownFile: func(f *os.File, uid, gid int) error {
+			calls = append(calls, chownCall{f.Name(), uid, gid})
+			return nil
+		},
 	}, &calls
 }
 
