@@ -388,3 +388,44 @@ func TestVhostDeleteRefusesRunningUnit(t *testing.T) {
 		t.Errorf("status = %s", sv.Status)
 	}
 }
+
+func TestAdminDeleteNotifiesTheOwner(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name   string
+		actor  func(owner *api.Actor) *api.Actor
+		notify bool
+	}{
+		{"owner", func(o *api.Actor) *api.Actor { return o }, false},
+		{"admin acting as the owner", func(o *api.Actor) *api.Actor {
+			return &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: o.OwnerID, ImpersonatedBy: 99}
+		}, false},
+		{"admin", func(*api.Actor) *api.Actor { return &api.Actor{UserID: 99, Role: api.RoleAdmin} }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, web, owner, _ := activeVhost(t)
+			if v := runJob(t, web, "vhost.delete", tc.actor(owner), VhostDeleteArgs{VhostID: "v00001", Confirm: "shop.example.com"}); v.Status != state.JobSucceeded {
+				t.Fatalf("delete = %+v", v)
+			}
+			events, err := e.store.ListEvents(ctx, 0, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var deleted []state.Event
+			for _, ev := range events {
+				if ev.Kind == state.EventVhostDeleted {
+					deleted = append(deleted, ev)
+				}
+			}
+			if !tc.notify {
+				if len(deleted) != 0 {
+					t.Errorf("events = %+v", deleted)
+				}
+				return
+			}
+			if len(deleted) != 1 || deleted[0].OwnerID != owner.OwnerID || deleted[0].Message != "An admin deleted vhost shop.example.com (v00001)." {
+				t.Errorf("events = %+v", deleted)
+			}
+		})
+	}
+}
