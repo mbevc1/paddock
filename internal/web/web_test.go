@@ -1040,6 +1040,77 @@ func TestAdminDashboardVhostTilesLink(t *testing.T) {
 	}
 }
 
+func TestVhostsListActionsForOwners(t *testing.T) {
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{
+			{ID: "v00001", OwnerID: 3, Status: "active", Primary: "shop.example.com"},
+			{ID: "v00002", OwnerID: 3, Status: "suspended", SuspendedBy: "owner", Primary: "blog.example.com"},
+			{ID: "v00003", OwnerID: 3, Status: "suspended", SuspendedBy: "admin", Primary: "old.example.com"},
+		}, nil
+	})
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	body := b.do("GET", "/vhosts?status=suspended", nil).Body.String()
+	for _, want := range []string{
+		`action="/vhosts/v00002/enable"`,
+		`<span class="badge suspended">disabled</span>`,
+		`<input type="hidden" name="next" value="/vhosts?status=suspended">`,
+		`action="/vhosts/v00003/delete" class="inline" data-confirm="Delete old.example.com with its files and databases? Type old.example.com to confirm." data-confirm-typed="old.example.com"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("vhosts list lacks %q", want)
+		}
+	}
+	for _, unwanted := range []string{`action="/vhosts/v00003/enable"`, `/admin/vhosts/`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("vhosts list offers %q to an owner", unwanted)
+		}
+	}
+	if body := b.do("GET", "/vhosts", nil).Body.String(); !strings.Contains(body, `action="/vhosts/v00001/disable"`) {
+		t.Error("an active vhost has no Disable button")
+	}
+
+	var asked string
+	h.agent.on("vhost.disable", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		asked = string(raw)
+		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, nil
+	})
+	for next, want := range map[string]string{"/vhosts?status=active": "%2Fvhosts%3Fstatus%3Dactive", "//evil.example": "%2F", "": "%2Fvhosts%2Fv00001"} {
+		rec := b.do("POST", "/vhosts/v00001/disable", url.Values{"next": {next}})
+		if got := rec.Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next="+want {
+			t.Errorf("disable with next %q went to %q", next, got)
+		}
+	}
+	if asked != `{"vhost_id":"v00001"}` {
+		t.Errorf("asked the agent for %s", asked)
+	}
+}
+
+func TestVhostsListActionsForAdmins(t *testing.T) {
+	h, admin := adminOverviewHarness(t)
+	body := admin.do("GET", "/vhosts", nil).Body.String()
+	for _, want := range []string{`action="/admin/vhosts/v00001/suspend"`, `action="/admin/vhosts/v00002/resume"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("vhosts list lacks %q for an admin", want)
+		}
+	}
+	for _, unwanted := range []string{`/disable"`, `/delete"`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("an admin not acting as an owner is offered %q", unwanted)
+		}
+	}
+
+	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
+	})
+	body = admin.do("GET", "/vhosts", nil).Body.String()
+	if strings.Contains(body, "/admin/vhosts/") || !strings.Contains(body, "Unlock admin actions on the") {
+		t.Error("a locked admin is offered suspend or resume, or not told to unlock")
+	}
+}
+
 func TestVhostsPageFiltersByStatus(t *testing.T) {
 	_, b := adminOverviewHarness(t)
 	body := b.do("GET", "/vhosts?status=suspended", nil).Body.String()
