@@ -1091,23 +1091,30 @@ func TestVhostsListActionsForOwners(t *testing.T) {
 func TestVhostsListActionsForAdmins(t *testing.T) {
 	h, admin := adminOverviewHarness(t)
 	body := admin.do("GET", "/vhosts", nil).Body.String()
-	for _, want := range []string{`action="/admin/vhosts/v00001/suspend"`, `action="/admin/vhosts/v00002/resume"`} {
+	for _, want := range []string{
+		`action="/admin/vhosts/v00001/suspend"`, `action="/admin/vhosts/v00002/resume"`,
+		`action="/admin/owners/3/impersonate" class="inline">` + "\n" + `        <input type="hidden" name="csrf" value="`,
+		`<input type="hidden" name="next" value="/vhosts/v00001"><button type="submit" class="secondary small">Manage</button>`,
+		`data-confirm="Delete shop.example.com with its files and databases? Its owner is notified. Type shop.example.com to confirm." data-confirm-typed="shop.example.com"`,
+		`action="/vhosts/v00002/delete"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhosts list lacks %q for an admin", want)
 		}
 	}
-	for _, unwanted := range []string{`/disable"`, `/delete"`} {
-		if strings.Contains(body, unwanted) {
-			t.Errorf("an admin not acting as an owner is offered %q", unwanted)
-		}
+	if strings.Contains(body, `/disable"`) {
+		t.Error("an admin not acting as an owner is offered Disable instead of Suspend")
 	}
 
 	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
 	})
 	body = admin.do("GET", "/vhosts", nil).Body.String()
-	if strings.Contains(body, "/admin/vhosts/") || !strings.Contains(body, "Unlock admin actions on the") {
-		t.Error("a locked admin is offered suspend or resume, or not told to unlock")
+	if strings.Contains(body, "/admin/vhosts/") || strings.Contains(body, "/impersonate") || !strings.Contains(body, "Unlock admin actions on the") {
+		t.Error("a locked admin is offered admin actions, or not told to unlock")
+	}
+	if !strings.Contains(body, `action="/vhosts/v00001/delete"`) {
+		t.Error("a locked admin lost Delete, which needs a fresh sign-in rather than the admin window")
 	}
 }
 

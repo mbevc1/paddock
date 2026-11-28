@@ -19,6 +19,7 @@ const (
 	EventQuotaExceeded EventKind = "quota_exceeded"
 	EventQuotaCleared  EventKind = "quota_cleared"
 	EventSSHKeyAdded   EventKind = "ssh_key_added"
+	EventVhostDeleted  EventKind = "vhost_deleted"
 )
 
 // Event is something the agent did or noticed that a person may need to know.

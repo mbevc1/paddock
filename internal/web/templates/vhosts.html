@@ -4,7 +4,7 @@
   {{if .Can "vhost.manage"}}<div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div>{{end}}
 </div>
 {{with .Data.Status}}<p class="muted">Showing {{.}} vhosts. <a href="/vhosts">Show all</a></p>{{end}}
-{{if and .Data.AdminView .Data.Locked}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to suspend or resume vhosts.</p>{{end}}
+{{if and .Data.AdminView .Data.Locked}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to manage, suspend or resume vhosts.</p>{{end}}
 {{$next := "/vhosts"}}{{with .Data.Status}}{{$next = printf "/vhosts?status=%s" .}}{{end}}
 <section class="flush">
 <table>
@@ -12,12 +12,17 @@
   <tbody>
   {{range $v := .Data.Vhosts}}<tr><td><a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <code class="muted">{{$v.ID}}</code></td><td class="wide-only">{{$v.PHPVersion}}</td>
     <td>{{if eq $v.SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{$v.Status}}">{{$v.Status}}</span>{{end}}</td>
-    <td class="row-actions">{{if $.Data.AdminView}}{{if and (not $.Data.Locked) ($.Can "owner.manage")}}
+    <td class="row-actions">{{if $.Data.AdminView}}{{if and (not $.Data.Locked) ($.Can "impersonate")}}<form method="post" action="/admin/owners/{{$v.OwnerID}}/impersonate" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="/vhosts/{{$v.ID}}"><button type="submit" class="secondary small">Manage</button></form>{{end}}
+      {{if and (not $.Data.Locked) ($.Can "owner.manage")}}
       {{if eq $v.Status "active"}}<form method="post" action="/admin/vhosts/{{$v.ID}}/suspend" class="inline" data-confirm="Suspend {{$v.Primary}}? Its site answers 503 and its PHP stops until an admin resumes it.">
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{$next}}"><button type="submit" class="danger small">Suspend</button></form>
       {{else if eq $v.Status "suspended"}}<form method="post" action="/admin/vhosts/{{$v.ID}}/resume" class="inline">
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{$next}}"><button type="submit" class="secondary small">Resume</button></form>{{end}}
-    {{end}}{{else if $.Can "vhost.manage"}}
+    {{end}}{{if and ($.Can "vhost.manage") (or (eq $v.Status "active") (eq $v.Status "suspended"))}}<form method="post" action="/vhosts/{{$v.ID}}/delete" class="inline" data-confirm="Delete {{$v.Primary}} with its files and databases? Its owner is notified. Type {{$v.Primary}} to confirm." data-confirm-typed="{{$v.Primary}}">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{$next}}"><input type="hidden" name="confirm" value="">
+        <button type="submit" class="danger small">Delete</button></form>{{end}}
+    {{else if $.Can "vhost.manage"}}
       {{if eq $v.Status "active"}}<form method="post" action="/vhosts/{{$v.ID}}/disable" class="inline" data-confirm="Disable {{$v.Primary}}? Its site answers 503 and its PHP stops until you enable it again.">
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{$next}}"><button type="submit" class="secondary small">Disable</button></form>
       {{else if eq $v.SuspendedBy "owner"}}<form method="post" action="/vhosts/{{$v.ID}}/enable" class="inline">

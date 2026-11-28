@@ -479,7 +479,17 @@ func deleteVhost(ctx context.Context, store *state.Store, h *Host, actor *api.Ac
 		}
 		return err
 	}
-	return store.DeleteVhost(ctx, sv.N)
+	if err := store.DeleteVhost(ctx, sv.N); err != nil {
+		return err
+	}
+	// An admin acting as an owner has told the owner already; one acting directly has not.
+	if actor.Role == api.RoleAdmin {
+		if _, err := store.AppendEvent(ctx, state.Event{Kind: state.EventVhostDeleted, OwnerID: sv.OwnerID,
+			Message: "An admin deleted vhost " + v.Primary() + " (" + sv.ID + ")."}); err != nil {
+			h.logger().Error("event write failed", "err", err)
+		}
+	}
+	return nil
 }
 
 // stopUnit disables and stops a unit, accepting a unit that is already gone as long as it
