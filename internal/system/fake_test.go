@@ -60,3 +60,13 @@ func TestFake(t *testing.T) {
 		t.Errorf("fake accepted a shell: %v", err)
 	}
 }
+
+func TestFakeStreamsStdout(t *testing.T) {
+	f := &Fake{}
+	f.On("/usr/bin/dump").Return(Result{Stdout: []byte("rows")}, nil)
+	var out strings.Builder
+	res, err := f.Run(context.Background(), []string{"/usr/bin/dump"}, Opts{Stdout: &out})
+	if err != nil || len(res.Stdout) != 0 || out.String() != "rows" {
+		t.Errorf("Run = %q, %v; streamed %q", res.Stdout, err, out.String())
+	}
+}

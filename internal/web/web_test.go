@@ -428,7 +428,7 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 	for _, path := range []string{
 		"/security/password", "/security/totp/begin", "/security/totp/confirm", "/security/totp/disable", "/security/recovery",
 		"/vhosts/v00001/delete", "/vhosts/v00001/databases/app/delete", "/vhosts/v00001/dbusers/ro/delete",
-		"/vhosts/v00001/dbusers/ro/password", "/vhosts/v00001/dbpassword",
+		"/vhosts/v00001/dbusers/ro/password", "/vhosts/v00001/dbpassword", "/vhosts/v00001/databases/import",
 		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})
@@ -1071,6 +1071,50 @@ func TestPagesShowTheMariaDBVersion(t *testing.T) {
 	})
 	if body := admin.do("GET", "/admin/status", nil).Body.String(); !strings.Contains(body, `<span class="tile-label">MariaDB</span><span class="tile-text">10.11.10</span>`) {
 		t.Error("status page does not show the MariaDB version")
+	}
+}
+
+func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
+	h, b := vhostBrowser(t)
+	h.agent.on("db.dumps.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.DumpFile{{Name: "shop.sql.gz", Size: 3 << 20, ModTime: h.now}}, nil
+	})
+	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	for _, want := range []string{
+		`action="/vhosts/v00006/databases/shop/export"`,
+		`<h3>Import and export</h3>`,
+		`over SFTP into <code>dumps/</code>`,
+		`<li><code>shop.sql.gz</code> <span class="muted">3.0 MB`,
+		`action="/vhosts/v00006/databases/import" class="inline" data-confirm="Import this dump?`,
+		`<option>shop.sql.gz</option>`,
+		`<option value="shop">v00006_shop</option>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("vhost page lacks %q", want)
+		}
+	}
+
+	var imported ops.DBImportArgs
+	var exported ops.DBArgs
+	h.agent.on("db.import", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, json.Unmarshal(raw, &imported)
+	})
+	h.agent.on("db.export", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, json.Unmarshal(raw, &exported)
+	})
+	for _, post := range []struct {
+		path string
+		form url.Values
+	}{
+		{"/vhosts/v00006/databases/import", url.Values{"file": {"shop.sql.gz"}, "database": {"shop"}}},
+		{"/vhosts/v00006/databases/shop/export", url.Values{}},
+	} {
+		if rec := b.do("POST", post.path, post.form); rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/jobs/") {
+			t.Errorf("POST %s = %d %q", post.path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if imported != (ops.DBImportArgs{VhostID: "v00006", Suffix: "shop", File: "shop.sql.gz"}) || exported != (ops.DBArgs{VhostID: "v00006", Suffix: "shop"}) {
+		t.Errorf("asked the agent to import %+v and export %+v", imported, exported)
 	}
 }
 

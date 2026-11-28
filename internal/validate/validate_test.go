@@ -143,6 +143,18 @@ func TestUsername(t *testing.T) {
 	}
 }
 
+func TestDumpFile(t *testing.T) {
+	for _, ok := range []string{"shop.sql", "v00001_shop-20261128-101500.sql.gz", "A.sql"} {
+		if err := DumpFile(ok); err != nil {
+			t.Errorf("DumpFile(%q): %v", ok, err)
+		}
+	}
+	for _, bad := range append([]string{".sql", ".hidden.sql", "dump.sql.zip", "dump.txt", "a/b.sql", "../b.sql", "a b.sql",
+		strings.Repeat("a", 101) + ".sql", "dump.sql\n"}, hostile...) {
+		assertInvalid(t, DumpFile(bad))
+	}
+}
+
 func TestDisplayName(t *testing.T) {
 	for _, ok := range []string{"Acme Ltd", "Müller & Söhne", "a"} {
 		if err := DisplayName(ok); err != nil {

@@ -46,6 +46,9 @@ func (Exec) Run(ctx context.Context, argv []string, opts Opts) (Result, error) {
 	var stdout, stderr limitedBuffer
 	stdout.limit, stderr.limit = maxOutput, maxOutput
 	cmd.Stdout = &stdout
+	if opts.Stdout != nil {
+		cmd.Stdout = opts.Stdout
+	}
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = waitDelay
 

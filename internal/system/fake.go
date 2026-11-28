@@ -124,7 +124,14 @@ func (f *Fake) Run(ctx context.Context, argv []string, opts Opts) (Result, error
 				r.remaining = -1
 			}
 		}
-		return r.result, r.err
+		res := r.result
+		if opts.Stdout != nil && len(res.Stdout) > 0 {
+			if _, err := opts.Stdout.Write(res.Stdout); err != nil {
+				return Result{}, err
+			}
+			res.Stdout = nil
+		}
+		return res, r.err
 	}
 	if f.Strict {
 		return Result{}, fmt.Errorf("fake: unexpected command %q", strings.Join(argv, " "))
