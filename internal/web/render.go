@@ -51,6 +51,7 @@ var funcs = template.FuncMap{
 		return t.UTC().Format("2006-01-02 15:04 UTC")
 	},
 	"static": staticURL,
+	"size":   humanSize,
 	"mb":     func(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) },
 	"join":   strings.Join,
 	"has": func(list []string, v string) bool {
@@ -71,6 +72,22 @@ var funcs = template.FuncMap{
 	},
 	// suffix returns the part of a database or DB user name after "<vhost id>_".
 	"suffix": func(name, vhostID string) string { return strings.TrimPrefix(name, vhostID+"_") },
+}
+
+// humanSize formats a byte count for people: 512 B, 48 KB, 3.4 MB, 1.2 GB.
+func humanSize(b int64) string {
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+	if b < unit*unit {
+		return fmt.Sprintf("%d KB", b/unit)
+	}
+	v, suffix := float64(b)/(unit*unit), "MB"
+	if v >= unit {
+		v, suffix = v/unit, "GB"
+	}
+	return fmt.Sprintf("%.1f %s", v, suffix)
 }
 
 // VhostRow is what the shared vhost row buttons in _vhost_row.html need. Admin is an admin

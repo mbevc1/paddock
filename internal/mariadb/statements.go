@@ -79,6 +79,19 @@ func DropDatabase(name string) (string, error) {
 	return stmts("DROP DATABASE IF EXISTS " + db), nil
 }
 
+// RecreateDatabase empties a database by dropping and creating it again. Its grants outlive
+// the drop, so the vhost keeps exactly the rights it had, including any quota revoke.
+func RecreateDatabase(name string) (string, error) {
+	db, err := Ident(name)
+	if err != nil {
+		return "", err
+	}
+	return stmts(
+		"DROP DATABASE IF EXISTS "+db,
+		fmt.Sprintf("CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", db),
+	), nil
+}
+
 // RevokeDatabase takes the primary user's grant on a database, which outlives a dropped
 // database otherwise. Run it with ExecEach, allowing NoSuchGrant.
 func RevokeDatabase(name, primary string) ([]string, error) {
@@ -156,6 +169,18 @@ func DatabaseSizes(vhostID string) (string, error) {
 	}
 	return stmts("SELECT table_schema, COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables" +
 		" WHERE table_schema LIKE " + String(vhostID+`\_%`) + " GROUP BY table_schema"), nil
+}
+
+// DatabaseInfo returns the query describing each database of a vhost; rows are name, default
+// collation, number of tables and views, bytes in data and indexes, and number of MyISAM tables.
+func DatabaseInfo(vhostID string) (string, error) {
+	if !namePattern.MatchString(vhostID) || strings.Contains(vhostID, "_") {
+		return "", fmt.Errorf("%w: %q", ErrInvalidName, vhostID)
+	}
+	return stmts("SELECT s.schema_name, s.default_collation_name, COUNT(t.table_name), COALESCE(SUM(t.data_length + t.index_length), 0)," +
+		" COUNT(CASE WHEN t.engine = 'MyISAM' THEN 1 END)" +
+		" FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name" +
+		" WHERE s.schema_name LIKE " + String(vhostID+`\_%`) + " GROUP BY s.schema_name, s.default_collation_name"), nil
 }
 
 // RevokeWrites takes INSERT, UPDATE, and CREATE on a vhost's databases from its primary user

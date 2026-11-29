@@ -1,9 +1,11 @@
 package ops
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"os"
@@ -182,5 +184,143 @@ func TestDumpsListAndBusyVhost(t *testing.T) {
 	}
 	if status, apiErr, _ := run("vhost.delete", VhostDeleteArgs{VhostID: "v00001", Confirm: "shop.example.com"}); status != state.JobFailed || apiErr.Code != api.CodeConflict {
 		t.Errorf("deleting a vhost during an import = %s %+v", status, apiErr)
+	}
+}
+
+func TestDBImportReplace(t *testing.T) {
+	e, _, _, run := dumpVhost(t)
+	writeDump(t, e, "shop.sql", []byte("CREATE TABLE t (id int);\n"))
+	dropAt := func() (drop, load int) {
+		drop, load = -1, -1
+		for i, c := range e.run.Calls() {
+			if strings.Contains(string(c.Stdin), "DROP DATABASE IF EXISTS `v00001_shop`") {
+				drop = i
+			}
+			if slices.Contains(c.Argv, "--one-database") {
+				load = i
+			}
+		}
+		return drop, load
+	}
+
+	if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: "missing.sql", Replace: true}); status != state.JobFailed || apiErr.Code != api.CodeNotFound {
+		t.Fatalf("import of a missing dump = %s %+v", status, apiErr)
+	}
+	if drop, _ := dropAt(); drop >= 0 {
+		t.Error("a missing dump emptied the database")
+	}
+
+	if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: "shop.sql"}); status != state.JobSucceeded {
+		t.Fatalf("import = %s %+v", status, apiErr)
+	}
+	if drop, _ := dropAt(); drop >= 0 {
+		t.Error("an import without Replace emptied the database")
+	}
+
+	mark := len(e.run.Calls())
+	if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: "shop.sql", Replace: true}); status != state.JobSucceeded {
+		t.Fatalf("import with Replace = %s %+v", status, apiErr)
+	}
+	if drop, load := dropAt(); drop < 0 || load < drop {
+		t.Errorf("Replace did not empty the database before loading the dump (drop %d, load %d)", drop, load)
+	}
+	for _, c := range e.run.Calls()[mark:] {
+		if strings.Contains(string(c.Stdin), "GRANT") && strings.Contains(string(c.Stdin), "v00001\\_shop") {
+			t.Errorf("Replace granted rights again: %q", c.Stdin)
+		}
+	}
+}
+
+func TestDBImportRefusedWhileTheQuotaIsEnforced(t *testing.T) {
+	e, _, _, run := dumpVhost(t)
+	writeDump(t, e, "shop.sql", []byte("x"))
+	sv := vhostState(t, e)
+	if err := e.store.SetQuotaState(context.Background(), sv.OwnerID, state.QuotaState{Enforced: true}); err != nil {
+		t.Fatal(err)
+	}
+	mark := len(e.run.Calls())
+	if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: "shop.sql", Replace: true}); status != state.JobFailed || apiErr.Code != api.CodeLimitExceeded {
+		t.Errorf("import while the quota is enforced = %s %+v", status, apiErr)
+	}
+	for _, c := range e.run.Calls()[mark:] {
+		if strings.Contains(string(c.Stdin), "DROP DATABASE") || slices.Contains(c.Argv, mariadbBin) {
+			t.Errorf("an import refused for the quota still ran %q", c.Argv)
+		}
+	}
+}
+
+// bzip2Dump is "CREATE TABLE t (id int);\n" compressed with bzip2 -9; Go can read bzip2 but
+// not write it.
+const bzip2Dump = "425a6839314159265359e6557f38000005df800010406000083a041400042104002000314c0013429a7a469a6688b6e53618abf44993e6aa1a4bf8bb9229c2848732abf9c0"
+
+func zipped(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for name, body := range files {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestDBImportFormats(t *testing.T) {
+	e, _, _, run := dumpVhost(t)
+	const sql = "CREATE TABLE t (id int);\n"
+	bz, err := hex.DecodeString(bzip2Dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeDump(t, e, "shop.sql.bz2", bz)
+	writeDump(t, e, "shop.zip", zipped(t, map[string]string{"dump/shop.sql": sql, "README.txt": "notes"}))
+	writeDump(t, e, "two.zip", zipped(t, map[string]string{"a.sql": sql, "b.sql": sql}))
+	writeDump(t, e, "none.zip", zipped(t, map[string]string{"README.txt": "notes"}))
+	writeDump(t, e, "fake.sql.bz2", []byte("not bzip2"))
+	writeDump(t, e, "fake.zip", []byte("not a zip"))
+
+	for _, file := range []string{"shop.sql.bz2", "shop.zip"} {
+		if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: file}); status != state.JobSucceeded {
+			t.Fatalf("import %s = %s %+v", file, status, apiErr)
+		}
+		if call, _ := lastCall(e, mariadbBin); string(call.Stdin) != sql {
+			t.Errorf("import %s sent %q", file, call.Stdin)
+		}
+	}
+
+	mark := len(e.run.Calls())
+	for file, want := range map[string]string{
+		"two.zip":      "exactly one .sql file, this one holds 2",
+		"none.zip":     "exactly one .sql file, this one holds 0",
+		"fake.sql.bz2": "not a bzip2 file",
+		"fake.zip":     "not a zip file",
+	} {
+		status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: file, Replace: true})
+		if status != state.JobFailed || apiErr.Code != api.CodeInvalidArgument || !strings.Contains(apiErr.Message, want) {
+			t.Errorf("import %s = %s %+v, want %q", file, status, apiErr, want)
+		}
+	}
+	for _, c := range e.run.Calls()[mark:] {
+		if strings.Contains(string(c.Stdin), "DROP DATABASE") {
+			t.Error("an unreadable dump emptied the database")
+		}
+	}
+}
+
+func TestDBInfo(t *testing.T) {
+	e, web, owner, _ := dumpVhost(t)
+	e.run.OnCall(func(c system.Call) bool { return strings.Contains(string(c.Stdin), "information_schema.schemata") }).
+		Return(system.Result{Stdout: []byte("v00001_shop\tutf8mb4_unicode_ci\t12\t3145728\t2\nv00001_gone\tlatin1_swedish_ci\t1\t9\t0\n")}, nil)
+	var got map[string]DatabaseInfo
+	if err := web.Call(context.Background(), "db.info", owner, "", VhostIDArgs{VhostID: "v00001"}, &got); err != nil || len(got) != 1 ||
+		got["v00001_shop"] != (DatabaseInfo{SizeBytes: 3145728, Tables: 12, Collation: "utf8mb4_unicode_ci", MyISAM: 2}) {
+		t.Errorf("db.info = %v, %v", got, err)
 	}
 }

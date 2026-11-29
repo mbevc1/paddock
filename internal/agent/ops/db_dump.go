@@ -1,11 +1,16 @@
 package ops
 
 import (
+	"archive/zip"
+	"bufio"
+	"compress/bzip2"
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -28,11 +33,12 @@ const (
 )
 
 // DBImportArgs are the arguments of db.import: a dump in the vhost's dumps directory and the
-// database, by suffix, it is loaded into.
+// database, by suffix, it is loaded into. Replace empties the database first.
 type DBImportArgs struct {
 	VhostID string `json:"vhost_id"`
 	Suffix  string `json:"suffix"`
 	File    string `json:"file"`
+	Replace bool   `json:"replace"`
 }
 
 // DumpResult names the database and dump of a finished import or export.
@@ -41,9 +47,9 @@ type DumpResult struct {
 	File     string `json:"file"`
 }
 
-// registerDumps adds db.dumps.list, db.import, and db.export. Imports and exports run as the
-// vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user, so
-// they reach only the databases granted to it.
+// registerDumps adds db.info, db.dumps.list, db.import, and db.export. Imports and exports run
+// as the vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user,
+// so they reach only the databases granted to it.
 func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "db.dumps.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
@@ -61,6 +67,17 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return dumps, nil
 	}})
+	r.Register(agent.Op{Name: "db.info", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[VhostIDArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+		if err != nil {
+			return nil, err
+		}
+		return databaseInfo(ctx, store, h, sv)
+	}})
 	r.Register(agent.Op{Name: "db.import", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBImportArgs](c)
 		if err != nil {
@@ -75,6 +92,56 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return exportDatabase(ctx, store, h, c.Actor, args)
 	}})
+}
+
+// DatabaseInfo describes one of a vhost's databases.
+type DatabaseInfo struct {
+	SizeBytes int64  `json:"size_bytes"`
+	Tables    int    `json:"tables"`
+	Collation string `json:"collation"`
+	MyISAM    int    `json:"myisam"`
+}
+
+// databaseInfo describes each of the vhost's databases; one MariaDB does not report stays zero.
+func databaseInfo(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) (map[string]DatabaseInfo, error) {
+	names, err := store.ListDatabases(ctx, sv.N)
+	if err != nil {
+		return nil, err
+	}
+	info := make(map[string]DatabaseInfo, len(names))
+	for _, n := range names {
+		info[n] = DatabaseInfo{}
+	}
+	sql, err := mariadb.DatabaseInfo(sv.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.db().Query(ctx, sql)
+	if err != nil {
+		return nil, h.applyFailed("reading database details", err)
+	}
+	for _, row := range rows {
+		if len(row) != 5 {
+			return nil, fmt.Errorf("unexpected database row %q", row)
+		}
+		if _, ok := info[row[0]]; !ok {
+			continue
+		}
+		tables, err := strconv.Atoi(row[2])
+		if err != nil {
+			return nil, fmt.Errorf("table count %q: %w", row[2], err)
+		}
+		size, err := strconv.ParseInt(row[3], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("database size %q: %w", row[3], err)
+		}
+		myisam, err := strconv.Atoi(row[4])
+		if err != nil {
+			return nil, fmt.Errorf("MyISAM table count %q: %w", row[4], err)
+		}
+		info[row[0]] = DatabaseInfo{SizeBytes: size, Tables: tables, Collation: row[1], MyISAM: myisam}
+	}
+	return info, nil
 }
 
 // beginDump checks that the database belongs to the vhost and marks the vhost busy, so it has
@@ -143,6 +210,13 @@ func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 		return nil, err
 	}
 	defer done()
+	// While the quota is enforced the vhost cannot write to its databases, so an import would
+	// fail, and with Replace it would fail after emptying the database.
+	if q, err := store.GetQuotaState(ctx, sv.OwnerID); err != nil {
+		return nil, err
+	} else if q.Enforced {
+		return nil, api.Errorf(api.CodeLimitExceeded, "%v", state.ErrDiskLimit)
+	}
 	src, err := h.FS.OpenDump(BaseWWW, sv.ID, args.File, sv.UID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, api.Errorf(api.CodeNotFound, "%s/%s not found", DumpsDir, args.File)
@@ -152,14 +226,19 @@ func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 		return nil, api.Errorf(api.CodeInvalidArgument, "%s/%s cannot be read", DumpsDir, args.File)
 	}
 	defer src.Close()
-	var in io.Reader = src
-	if strings.HasSuffix(args.File, ".gz") {
-		gz, err := gzip.NewReader(src)
+	in, closeIn, err := dumpReader(src, args.File)
+	if err != nil {
+		return nil, api.Errorf(api.CodeInvalidArgument, "%s: %v", args.File, err)
+	}
+	defer closeIn()
+	if args.Replace {
+		sql, err := mariadb.RecreateDatabase(name)
 		if err != nil {
-			return nil, api.Errorf(api.CodeInvalidArgument, "%s is not a gzip file", args.File)
+			return nil, invalidArg(err)
 		}
-		defer gz.Close()
-		in = gz
+		if _, err := h.db().Exec(ctx, sql); err != nil {
+			return nil, h.applyFailed("emptying "+name, err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()
@@ -169,6 +248,52 @@ func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 		return nil, dumpFailed(h, "importing "+args.File+" into "+name, err)
 	}
 	return DumpResult{Database: name, File: args.File}, nil
+}
+
+// dumpReader returns the SQL in a dump, by its name: plain .sql, .sql.gz, .sql.bz2, or a .zip
+// holding exactly one .sql file. It checks the format before anything reads further, so a
+// mislabelled file is refused before an import with Replace empties the database.
+func dumpReader(src *os.File, name string) (io.Reader, func(), error) {
+	nothing := func() {}
+	switch {
+	case strings.HasSuffix(name, ".sql.gz"):
+		gz, err := gzip.NewReader(src)
+		if err != nil {
+			return nil, nothing, errors.New("not a gzip file")
+		}
+		return gz, func() { _ = gz.Close() }, nil
+	case strings.HasSuffix(name, ".sql.bz2"):
+		br := bufio.NewReader(src)
+		if magic, err := br.Peek(3); err != nil || string(magic) != "BZh" {
+			return nil, nothing, errors.New("not a bzip2 file")
+		}
+		return bzip2.NewReader(br), nothing, nil
+	case strings.HasSuffix(name, ".zip"):
+		fi, err := src.Stat()
+		if err != nil {
+			return nil, nothing, err
+		}
+		zr, err := zip.NewReader(src, fi.Size())
+		if err != nil {
+			return nil, nothing, errors.New("not a zip file")
+		}
+		var sqlFiles []*zip.File
+		for _, f := range zr.File {
+			if !f.FileInfo().IsDir() && strings.HasSuffix(strings.ToLower(f.Name), ".sql") {
+				sqlFiles = append(sqlFiles, f)
+			}
+		}
+		if len(sqlFiles) != 1 {
+			return nil, nothing, fmt.Errorf("a zip must hold exactly one .sql file, this one holds %d", len(sqlFiles))
+		}
+		rc, err := sqlFiles[0].Open()
+		if err != nil {
+			return nil, nothing, fmt.Errorf("%s in the zip cannot be read", sqlFiles[0].Name)
+		}
+		return rc, func() { _ = rc.Close() }, nil
+	default:
+		return src, nothing, nil
+	}
 }
 
 func exportDatabase(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args DBArgs) (any, error) {

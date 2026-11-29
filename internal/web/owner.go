@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/agent/ops"
@@ -251,9 +252,13 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		s.log.Warn("reading the MariaDB version failed", "err", err)
 	}
 	if len(d.Databases) > 0 {
+		if err := s.agentCall(r, "db.info", ops.VhostIDArgs{VhostID: d.ID}, &data.DBInfo); err != nil {
+			s.log.Warn("reading database details failed", "vhost", d.ID, "err", err)
+		}
 		if err := s.agentCall(r, "db.dumps.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Dumps); err != nil {
 			s.log.Warn("listing database dumps failed", "vhost", d.ID, "err", err)
 		}
+		data.LastExport = lastExports(d.Databases, data.Dumps)
 	}
 	return data, true
 }
@@ -281,6 +286,20 @@ type VhostPageData struct {
 	// Dumps are the files in the vhost's dumps directory; nil when they could not be listed.
 	Dumps    []ops.DumpFile
 	DumpsDir string
+	// DBInfo describes each database; nil when it could not be read.
+	DBInfo map[string]ops.DatabaseInfo
+	// LastExport is when each database was last exported into the dumps directory.
+	LastExport map[string]time.Time
+}
+
+// MyISAM reports whether any database has a MyISAM table.
+func (d VhostPageData) MyISAM() bool {
+	for _, i := range d.DBInfo {
+		if i.MyISAM > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // PHPBounds are the limits the PHP settings form offers, which the agent enforces.
@@ -289,6 +308,20 @@ type PHPBounds struct {
 }
 
 var phpBounds = PHPBounds{validate.MinPHPMemoryMB, validate.MaxPHPUploadMB, validate.MaxPHPExecution}
+
+// lastExports finds each database's newest export among the dumps, by the name an export
+// gets: <database>-<time>.sql.gz.
+func lastExports(databases []string, dumps []ops.DumpFile) map[string]time.Time {
+	last := map[string]time.Time{}
+	for _, db := range databases {
+		for _, d := range dumps {
+			if strings.HasPrefix(d.Name, db+"-") && strings.HasSuffix(d.Name, ".sql.gz") && d.ModTime.After(last[db]) {
+				last[db] = d.ModTime
+			}
+		}
+	}
+	return last
+}
 
 func vhostPath(r *http.Request) string { return "/vhosts/" + url.PathEscape(r.PathValue("id")) }
 
@@ -367,7 +400,8 @@ func (s *Server) exportDatabase(w http.ResponseWriter, r *http.Request) {
 // importDatabase loads a dump from the vhost's dumps directory; it can drop and replace
 // tables, so it needs a fresh sign-in like a deletion.
 func (s *Server) importDatabase(w http.ResponseWriter, r *http.Request) {
-	args := ops.DBImportArgs{VhostID: r.PathValue("id"), Suffix: r.PostFormValue("database"), File: r.PostFormValue("file")}
+	args := ops.DBImportArgs{VhostID: r.PathValue("id"), Suffix: r.PostFormValue("database"), File: r.PostFormValue("file"),
+		Replace: r.PostFormValue("replace") != ""}
 	s.startJob(w, r, "db.import", args, vhostPath(r), vhostPath(r))
 }
 

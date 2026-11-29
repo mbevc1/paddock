@@ -955,12 +955,15 @@ func TestAdminDashboardDomainsOpenTheVhost(t *testing.T) {
 func TestVhostPageShowsHowToConnectToEachDatabase(t *testing.T) {
 	body := vhostPage(t)
 	for _, want := range []string{
-		`<li><code title="DSN: mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop">v00006_shop</code>`,
+		`<td><code title="DSN: mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop">v00006_shop</code></td>`,
 		`user <code>v00006</code>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhost page lacks %q", want)
 		}
+	}
+	if strings.Contains(body, "MyISAM") {
+		t.Error("vhost page warns about MyISAM tables it does not have")
 	}
 }
 
@@ -1231,8 +1234,14 @@ func TestPagesShowTheMariaDBVersion(t *testing.T) {
 
 func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 	h, b := vhostBrowser(t)
+	lastExport := h.now.Add(-time.Hour)
 	h.agent.on("db.dumps.list", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return []ops.DumpFile{{Name: "shop.sql.gz", Size: 3 << 20, ModTime: h.now}}, nil
+		return []ops.DumpFile{{Name: "shop.sql.gz", Size: 3 << 20, ModTime: h.now},
+			{Name: "v00006_shop-20261128-101500.sql.gz", Size: 1 << 20, ModTime: lastExport},
+			{Name: "v00006_shop-20261101-090000.sql.gz", Size: 1 << 20, ModTime: lastExport.Add(-48 * time.Hour)}}, nil
+	})
+	h.agent.on("db.info", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return map[string]ops.DatabaseInfo{"v00006_shop": {SizeBytes: 48 << 10, Tables: 12, Collation: "utf8mb4_unicode_ci", MyISAM: 2}}, nil
 	})
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
 	for _, want := range []string{
@@ -1243,6 +1252,11 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`action="/vhosts/v00006/databases/import" class="inline" data-confirm="Import this dump?`,
 		`<option>shop.sql.gz</option>`,
 		`<option value="shop">v00006_shop</option>`,
+		`<td class="nowrap">48 KB</td><td class="wider-only">12</td><td class="wider-only">utf8mb4_unicode_ci</td>`,
+		`<td class="wide-only">` + lastExport.UTC().Format("2006-01-02 15:04 UTC") + `</td>`,
+		`<input type="checkbox" name="replace" checked> Replace`,
+		`v00006_shop</code> <span class="badge warn" title="2 MyISAM tables">MyISAM</span></td>`,
+		`<p class="banner">Databases marked MyISAM`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhost page lacks %q", want)
@@ -1261,14 +1275,14 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		path string
 		form url.Values
 	}{
-		{"/vhosts/v00006/databases/import", url.Values{"file": {"shop.sql.gz"}, "database": {"shop"}}},
+		{"/vhosts/v00006/databases/import", url.Values{"file": {"shop.sql.gz"}, "database": {"shop"}, "replace": {"on"}}},
 		{"/vhosts/v00006/databases/shop/export", url.Values{}},
 	} {
 		if rec := b.do("POST", post.path, post.form); rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/jobs/") {
 			t.Errorf("POST %s = %d %q", post.path, rec.Code, rec.Header().Get("Location"))
 		}
 	}
-	if imported != (ops.DBImportArgs{VhostID: "v00006", Suffix: "shop", File: "shop.sql.gz"}) || exported != (ops.DBArgs{VhostID: "v00006", Suffix: "shop"}) {
+	if imported != (ops.DBImportArgs{VhostID: "v00006", Suffix: "shop", File: "shop.sql.gz", Replace: true}) || exported != (ops.DBArgs{VhostID: "v00006", Suffix: "shop"}) {
 		t.Errorf("asked the agent to import %+v and export %+v", imported, exported)
 	}
 }
@@ -1624,5 +1638,13 @@ func TestAdminSetPasswordMustBeChanged(t *testing.T) {
 	}
 	if rec := b.do("GET", "/dashboard", nil); rec.Code != http.StatusOK {
 		t.Errorf("dashboard after the change = %d", rec.Code)
+	}
+}
+
+func TestHumanSize(t *testing.T) {
+	for b, want := range map[int64]string{0: "0 B", 512: "512 B", 48 << 10: "48 KB", 3<<20 + 400<<10: "3.4 MB", 1288 << 20: "1.3 GB"} {
+		if got := humanSize(b); got != want {
+			t.Errorf("humanSize(%d) = %q, want %q", b, got, want)
+		}
 	}
 }
