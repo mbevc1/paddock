@@ -163,7 +163,7 @@ func JailMount(v Vhost) (File, error) {
 	if err := v.valid(); err != nil {
 		return File{}, err
 	}
-	return mountUnit("/srv/www/"+v.id, "/srv/jail/"+v.id+"/site", "none", "bind")
+	return mountUnit("/srv/www/"+v.id, v.JailDir(), "none", "bind")
 }
 
 // AuthorizedKeys renders the vhost's authorized_keys file for sshd; each key is validated

@@ -335,12 +335,12 @@ Panel hostname on port 80:
 
 ### 7.5 Jails and SSH
 
-Mount unit for the SFTP jail, `srv-jail-v00012-site.mount` (name from `systemd-escape --path`):
+Mount unit for the SFTP jail, `srv-jail-v00012-shop.example.com.mount` (name from `systemd-escape --path`). The vhost's files appear in a directory named after its primary domain, which never changes, so an SFTP user sees which site they are in:
 
 ```ini
 [Mount]
 What=/srv/www/v00012
-Where=/srv/jail/v00012/site
+Where=/srv/jail/v00012/shop.example.com
 Type=none
 Options=bind
 
@@ -348,7 +348,7 @@ Options=bind
 WantedBy=multi-user.target
 ```
 
-Access accounts are SFTP only: sshd runs `internal-sftp` for them and nothing else, so the jail holds only `site/`. SCP clients work too, since OpenSSH 9 and later carry `scp` transfers over the SFTP protocol; the legacy SCP protocol needs a shell and fails. There is no shell or FTP access.
+Access accounts are SFTP only: sshd runs `internal-sftp` for them and nothing else, so the jail holds only the domain's directory, and a session starts at the jail root, where that directory is the one entry. SCP clients work too, since OpenSSH 9 and later carry `scp` transfers over the SFTP protocol; the legacy SCP protocol needs a shell and fails. There is no shell or FTP access.
 
 `/etc/ssh/sshd_config.d/50-paddock.conf`:
 
@@ -357,7 +357,7 @@ AuthorizedKeysFile /etc/ssh/authorized_keys/%u
 
 Match Group paddock-sftp
     ChrootDirectory /srv/jail/%u
-    ForceCommand internal-sftp -d /site
+    ForceCommand internal-sftp -d /
     AllowTcpForwarding local
     PermitOpen 127.0.0.1:3306
     X11Forwarding no
@@ -703,6 +703,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Acceptance: integration tests repeat T0.7 and T0.8 through the agent.
     - Status: `access.create`, `access.delete`, `access.key.add`, and `access.key.remove` with fake-runner tests, including rollback; passwords reach `chpasswd` on stdin only. Accounts are SFTP only: `access.create` takes no kind, and `state.db` migration 3 drops the kind and `shell_allowed` columns, refusing to run while shell accounts exist. `test/integration/access_test.go` repeats T0.7 on the VM; it has not run yet, so the task stays open.
     - Choices to confirm: each vhost has at most one access account, named after the vhost and logging in as the vhost user, which is what `ChrootDirectory /srv/jail/%u` allows (PoC question 7); `max_access_accounts` counts these across the owner's vhosts. Deleting an account ends only its `sshd` processes, since FPM and Apache share the vhost UID. Passwords are 12 to 128 printable ASCII characters without `:`.
+    - Done: the jail mounts a vhost's files at a directory named after its primary domain, which never changes, instead of `site/`, and sessions start at the jail root (`internal-sftp -d /`), where that directory is the one entry, so an SFTP user sees which site they are in. Reconcile moves an existing vhost: it disables the old `site` mount while its unit file exists, removes the unit and the empty directory (refusing while anything is mounted there), and enables the new mount. Existing servers get the new sshd drop-in when `bootstrap.sh` is rerun.
 - [ ] **T1.15 Usage and events.** XFS project usage, database sizes, quota notifications at 90 % and enforcement at 100 %; `events.list` feed.
     - Acceptance: filling a vhost to its limit produces the expected events and enforcement.
     - Status: `ScanUsage` (every 10 minutes in the agent, and on demand) sums each owner's XFS project usage and database sizes against `disk_mb`. At 90 % it records `quota_warning`; at 100 % it freezes each vhost's XFS hard limit at its current size, revokes INSERT, UPDATE, and CREATE from the primary user and full-privilege DB users, and records `quota_exceeded`; back under the limit it restores both and records `quota_cleared`. It also records `cert_expiring` once a day for certificates within 14 days of expiry. Failed applies, renewed certificates, and added SSH keys are events too; `events.list` pages through them and `usage.get` reports an owner's use. A fake-runner test walks one owner from 60 % to over the limit and back. `test/integration/vhost_test.go` (`TestQuotaRevocation`) checks the same on the VM, which also confirms the `xfs_quota report -p -N -n -b` output format; it has not run yet, so the task stays open.

@@ -172,6 +172,13 @@ func (v Vhost) Aliases() []string { return v.domains[1:] }
 // HTTPDUnit returns the backend unit instance, for example "paddock-httpd@v00012.service".
 func (v Vhost) HTTPDUnit() string { return "paddock-httpd@" + v.id + ".service" }
 
+// JailDir is where the vhost's files appear in its SFTP jail: a directory named after the
+// primary domain, which never changes, so an SFTP user sees which site they are in.
+func (v Vhost) JailDir() string { return "/srv/jail/" + v.id + "/" + v.Primary() }
+
+// JailMountUnit is the mount unit that binds the vhost's files to JailDir.
+func (v Vhost) JailMountUnit() string { return MountUnitName(v.JailDir()) }
+
 // FPMUnit returns the FPM unit instance for the vhost's PHP version.
 func (v Vhost) FPMUnit() string { return "paddock-php" + v.php.Tag() + "-fpm@" + v.id + ".service" }
 

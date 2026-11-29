@@ -203,7 +203,7 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 			return v, unitRefresh{}, err
 		}
 	}
-	for _, rel := range []string{sv.ID, sv.ID + "/site"} {
+	for _, rel := range []string{sv.ID, sv.ID + "/" + v.Primary()} {
 		if err := h.FS.Mkdir(BaseJail, rel, 0o755, 0, 0); err != nil {
 			return v, unitRefresh{}, err
 		}
@@ -259,12 +259,44 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 	return v, ref, nil
 }
 
+// legacyJailDir is the directory every vhost's files were mounted at in its jail before the
+// jail named it after the primary domain.
+const legacyJailDir = "site"
+
+func legacyJailUnit(id string) string {
+	return render.MountUnitName(BaseJail + "/" + id + "/" + legacyJailDir)
+}
+
+// removeLegacyJailMount moves a vhost off the old jail directory: it stops and disables that
+// mount while its unit file still exists, so no enablement link is left behind, then removes
+// the unit file and the empty directory. RemoveTree refuses while anything is mounted there.
+func removeLegacyJailMount(ctx context.Context, h *Host, id string) error {
+	ok, err := h.FS.Exists(BaseJail, id+"/"+legacyJailDir)
+	if err != nil || !ok {
+		return err
+	}
+	unit := legacyJailUnit(id)
+	if err := h.stopUnit(ctx, unit); err != nil {
+		return err
+	}
+	if _, err := h.Files.Remove("/etc/systemd/system/" + unit); err != nil {
+		return err
+	}
+	if err := h.FS.RemoveTree(BaseJail, id+"/"+legacyJailDir); err != nil {
+		return err
+	}
+	return h.run(ctx, systemctl, "daemon-reload")
+}
+
 func dropInPath(unit string) string { return "/etc/systemd/system/" + unit + ".d/10-sandbox.conf" }
 
 // reconcileUnits brings a vhost's units to the state its status calls for. A rewritten config
 // that fails its check is restored, so the running unit keeps serving the previous one.
 func reconcileUnits(ctx context.Context, h *Host, sv state.Vhost, v render.Vhost, ref unitRefresh) error {
-	if err := h.run(ctx, systemctl, "enable", "--now", render.MountUnitName(BaseJail+"/"+sv.ID+"/site")); err != nil {
+	if err := removeLegacyJailMount(ctx, h, sv.ID); err != nil {
+		return err
+	}
+	if err := h.run(ctx, systemctl, "enable", "--now", v.JailMountUnit()); err != nil {
 		return err
 	}
 	if sv.Status == state.VhostSuspended {

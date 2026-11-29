@@ -73,7 +73,7 @@ var wantCreateCommands = []string{
 	"/usr/sbin/httpd -t -f /etc/paddock/httpd/v00001.conf",
 	"/usr/bin/systemctl mask user@1000000001.service",
 	"/usr/bin/systemctl daemon-reload",
-	"/usr/bin/systemctl enable --now srv-jail-v00001-site.mount",
+	"/usr/bin/systemctl enable --now srv-jail-v00001-shop.example.com.mount",
 	"/usr/bin/systemctl enable --now paddock-php83-fpm@v00001.service",
 	"/usr/bin/systemctl enable --now paddock-httpd@v00001.service",
 	"/usr/sbin/apachectl configtest",
@@ -90,7 +90,7 @@ var wantVhostFiles = []string{
 	"etc/systemd/system/paddock-httpd@v00001.service.d/10-sandbox.conf",
 	"etc/systemd/system/paddock-owner-1.slice",
 	"etc/systemd/system/paddock-php83-fpm@v00001.service.d/10-sandbox.conf",
-	"etc/systemd/system/srv-jail-v00001-site.mount",
+	"etc/systemd/system/srv-jail-v00001-shop.example.com.mount",
 	"etc/systemd/system/user-1000000001.slice.d/limits.conf",
 	"etc/tmpfiles.d/paddock-v00001.conf",
 }
@@ -111,7 +111,7 @@ func TestVhostCreate(t *testing.T) {
 	}
 	for dir, mode := range map[string]fs.FileMode{
 		"srv/www/v00001": 0o700, "srv/www/v00001/public": 0o750, "srv/www/v00001/sessions": 0o700,
-		"srv/jail/v00001": 0o755, "srv/jail/v00001/site": 0o755,
+		"srv/jail/v00001": 0o755, "srv/jail/v00001/shop.example.com": 0o755,
 	} {
 		fi, err := os.Stat(filepath.Join(e.root, dir))
 		if err != nil || !fi.IsDir() || fi.Mode().Perm() != mode {
@@ -119,7 +119,7 @@ func TestVhostCreate(t *testing.T) {
 		}
 	}
 	if !slices.Contains(*e.chowns, chownCall{"v00001/public", 1000000001, 1000000001}) ||
-		!slices.Contains(*e.chowns, chownCall{"v00001/site", 0, 0}) {
+		!slices.Contains(*e.chowns, chownCall{"v00001/shop.example.com", 0, 0}) {
 		t.Errorf("chowns = %v", *e.chowns)
 	}
 	sv, err := e.store.GetVhost(ctx, 1)
@@ -142,14 +142,14 @@ func prefixAll(prefix string, in []string) []string {
 
 // undoOf maps a create command to the command that reverses it.
 var undoOf = map[string]string{
-	"/usr/sbin/groupadd -g 1000000001 v00001":                          "/usr/sbin/groupdel v00001",
-	wantCreateCommands[1]:                                              "/usr/sbin/userdel v00001",
-	wantCreateCommands[2]:                                              "/usr/sbin/xfs_quota -x -c project -C -p /srv/www/v00001 1 /srv/www",
-	wantCreateCommands[3]:                                              "/usr/sbin/xfs_quota -x -c limit -p bhard=0 1 /srv/www",
-	"/usr/bin/systemctl mask user@1000000001.service":                  "/usr/bin/systemctl unmask user@1000000001.service",
-	"/usr/bin/systemctl enable --now srv-jail-v00001-site.mount":       "/usr/bin/systemctl disable --now srv-jail-v00001-site.mount",
-	"/usr/bin/systemctl enable --now paddock-php83-fpm@v00001.service": "/usr/bin/systemctl disable --now paddock-php83-fpm@v00001.service",
-	"/usr/bin/systemctl enable --now paddock-httpd@v00001.service":     "/usr/bin/systemctl disable --now paddock-httpd@v00001.service",
+	"/usr/sbin/groupadd -g 1000000001 v00001":         "/usr/sbin/groupdel v00001",
+	wantCreateCommands[1]:                             "/usr/sbin/userdel v00001",
+	wantCreateCommands[2]:                             "/usr/sbin/xfs_quota -x -c project -C -p /srv/www/v00001 1 /srv/www",
+	wantCreateCommands[3]:                             "/usr/sbin/xfs_quota -x -c limit -p bhard=0 1 /srv/www",
+	"/usr/bin/systemctl mask user@1000000001.service": "/usr/bin/systemctl unmask user@1000000001.service",
+	"/usr/bin/systemctl enable --now srv-jail-v00001-shop.example.com.mount": "/usr/bin/systemctl disable --now srv-jail-v00001-shop.example.com.mount",
+	"/usr/bin/systemctl enable --now paddock-php83-fpm@v00001.service":       "/usr/bin/systemctl disable --now paddock-php83-fpm@v00001.service",
+	"/usr/bin/systemctl enable --now paddock-httpd@v00001.service":           "/usr/bin/systemctl disable --now paddock-httpd@v00001.service",
 }
 
 func assertRolledBack(t *testing.T, e *env, before []string) {
@@ -286,7 +286,7 @@ func TestVhostCreateChecks(t *testing.T) {
 var wantDeleteCommands = []string{
 	"/usr/bin/systemctl disable --now paddock-httpd@v00001.service",
 	"/usr/bin/systemctl disable --now paddock-php83-fpm@v00001.service",
-	"/usr/bin/systemctl disable --now srv-jail-v00001-site.mount",
+	"/usr/bin/systemctl disable --now srv-jail-v00001-shop.example.com.mount",
 	"/usr/sbin/apachectl configtest",
 	"/usr/bin/systemctl reload httpd.service",
 	"/usr/bin/systemctl unmask user@1000000001.service",

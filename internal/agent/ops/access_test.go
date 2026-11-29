@@ -132,7 +132,7 @@ func TestVhostDeleteRemovesAccess(t *testing.T) {
 	if v := runJob(t, web, "vhost.delete", owner, VhostDeleteArgs{VhostID: "v00001", Confirm: "shop.example.com"}); v.Status != state.JobSucceeded {
 		t.Fatalf("delete: %+v", v)
 	}
-	for _, f := range []string{"etc/ssh/authorized_keys/v00001", "etc/systemd/system/srv-jail-v00001-site.mount", "srv/jail/v00001"} {
+	for _, f := range []string{"etc/ssh/authorized_keys/v00001", "etc/systemd/system/srv-jail-v00001-shop.example.com.mount", "srv/jail/v00001"} {
 		if fileExists(e, f) {
 			t.Errorf("%s left behind", f)
 		}

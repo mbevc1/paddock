@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
+	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
 )
 
@@ -63,7 +64,7 @@ func TestVhostLifecycle(t *testing.T) {
 		"/etc/paddock/httpd/" + id + ".conf", "/etc/paddock/fpm/" + id + ".conf",
 		"/etc/httpd/conf.d/paddock-" + id + ".conf", "/etc/tmpfiles.d/paddock-" + id + ".conf",
 		"/etc/systemd/system/paddock-httpd@" + id + ".service.d",
-		"/etc/systemd/system/srv-jail-" + id + "-site.mount",
+		"/etc/systemd/system/" + render.MountUnitName("/srv/jail/"+id+"/"+domain),
 	} {
 		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s left behind: %v", p, err)

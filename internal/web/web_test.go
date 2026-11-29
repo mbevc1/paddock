@@ -704,7 +704,7 @@ func TestVhostPageShowsHowToConnect(t *testing.T) {
 	b := h.browser()
 	b.login("alice", ownerPassword)
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
-	for _, want := range []string{"sftp v00006@panel.example.com", "scp -r", "v00006@panel.example.com:public/", "ssh-ed25519", "SHA256:abc123"} {
+	for _, want := range []string{"sftp v00006@panel.example.com", "scp -r", "v00006@panel.example.com:shop.example.com/public/", "The site is the <code>shop.example.com/</code> folder", "ssh-ed25519", "SHA256:abc123"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhost page lacks %q", want)
 		}
@@ -1160,7 +1160,7 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 	for _, want := range []string{
 		`action="/vhosts/v00006/databases/shop/export"`,
 		`<h3>Import and export</h3>`,
-		`over SFTP into <code>dumps/</code>`,
+		`over SFTP into <code>shop.example.com/dumps/</code>`,
 		`<li><code>shop.sql.gz</code> <span class="muted">3.0 MB`,
 		`action="/vhosts/v00006/databases/import" class="inline" data-confirm="Import this dump?`,
 		`<option>shop.sql.gz</option>`,
