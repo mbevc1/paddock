@@ -149,19 +149,3 @@ func TestVersion(t *testing.T) {
 		t.Error("an unexpected reply passed as a version")
 	}
 }
-
-func TestEventsEnabled(t *testing.T) {
-	ctx := context.Background()
-	for reply, want := range map[string]bool{"OFF\n": true, "ON\n": true, "DISABLED\n": false} {
-		f := &system.Fake{}
-		f.On(clientBinary).Return(system.Result{Stdout: []byte(reply)}, nil)
-		if got, err := (Client{Run: f}).EventsEnabled(ctx); err != nil || got != want {
-			t.Errorf("event_scheduler %q: EventsEnabled = %v, %v", reply, got, err)
-		}
-	}
-	f := &system.Fake{}
-	f.On(clientBinary).Return(system.Result{}, nil)
-	if _, err := (Client{Run: f}).EventsEnabled(ctx); err == nil {
-		t.Error("an empty reply passed")
-	}
-}

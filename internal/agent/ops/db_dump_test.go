@@ -27,7 +27,6 @@ func dumpVhost(t *testing.T) (*env, *agent.Client, *api.Actor, func(op string, a
 		t.Fatal(err)
 	}
 	e.host.FS.Owns = func(uint32, int) bool { return true }
-	schedulerIs(e, "OFF")
 	run := func(op string, args any) (state.JobStatus, *api.Error, DumpResult) {
 		t.Helper()
 		v := runJob(t, web, op, owner, args)
@@ -40,13 +39,6 @@ func dumpVhost(t *testing.T) (*env, *agent.Client, *api.Actor, func(op string, a
 		return v.Status, v.Error, res
 	}
 	return e, web, owner, run
-}
-
-// schedulerIs answers the agent's query for MariaDB's event_scheduler setting; the returned
-// rule's Return changes the answer.
-func schedulerIs(e *env, value string) *system.Rule {
-	return e.run.OnCall(func(c system.Call) bool { return strings.Contains(string(c.Stdin), "@@GLOBAL.event_scheduler") }).
-		Return(system.Result{Stdout: []byte(value + "\n")}, nil)
 }
 
 func writeDump(t *testing.T, e *env, name string, body []byte) {
@@ -141,7 +133,7 @@ func TestDBExport(t *testing.T) {
 		t.Fatalf("export = %s %+v %+v", status, apiErr, res)
 	}
 	call, _ := lastCall(e, mariadbDumpBin)
-	if !slices.Contains(call.Argv, "--single-transaction") || call.Argv[len(call.Argv)-1] != "v00001_shop" {
+	if !slices.Contains(call.Argv, "--single-transaction") || slices.Contains(call.Argv, "--events") || call.Argv[len(call.Argv)-1] != "v00001_shop" {
 		t.Errorf("argv = %q", call.Argv)
 	}
 	f, err := os.Open(filepath.Join(e.root, "srv/www/v00001", DumpsDir, res.File))
@@ -190,27 +182,5 @@ func TestDumpsListAndBusyVhost(t *testing.T) {
 	}
 	if status, apiErr, _ := run("vhost.delete", VhostDeleteArgs{VhostID: "v00001", Confirm: "shop.example.com"}); status != state.JobFailed || apiErr.Code != api.CodeConflict {
 		t.Errorf("deleting a vhost during an import = %s %+v", status, apiErr)
-	}
-}
-
-func TestDBExportSkipsEventsWhenTheSchedulerIsDisabled(t *testing.T) {
-	e, web, owner, _ := activeVhost(t)
-	if err := web.Call(context.Background(), "db.create", owner, "", DBArgs{VhostID: "v00001", Suffix: "shop"}, nil); err != nil {
-		t.Fatal(err)
-	}
-	e.host.FS.Owns = func(uint32, int) bool { return true }
-	scheduler := schedulerIs(e, "OFF")
-	for i, tc := range []struct {
-		setting string
-		events  bool
-	}{{"OFF", true}, {"DISABLED", false}} {
-		scheduler.Return(system.Result{Stdout: []byte(tc.setting + "\n")}, nil)
-		e.host.Now = func() time.Time { return time.Date(2026, 11, 29, 1, i, 0, 0, time.UTC) }
-		if v := runJob(t, web, "db.export", owner, DBArgs{VhostID: "v00001", Suffix: "shop"}); v.Status != state.JobSucceeded {
-			t.Fatalf("export with the scheduler %s = %+v", tc.setting, v)
-		}
-		if call, _ := lastCall(e, mariadbDumpBin); slices.Contains(call.Argv, "--events") != tc.events {
-			t.Errorf("with the scheduler %s, argv = %q", tc.setting, call.Argv)
-		}
 	}
 }
