@@ -39,6 +39,20 @@ type inProcessAgent struct {
 }
 
 func (a *inProcessAgent) Call(ctx context.Context, op string, actor *api.Actor, totp string, args, result any) error {
+	return a.serve(func(c *agent.Client) error { return c.Call(ctx, op, actor, totp, args, result) })
+}
+
+func (a *inProcessAgent) CallFile(ctx context.Context, op string, actor *api.Actor, totp string, args, result any) (*os.File, error) {
+	var f *os.File
+	err := a.serve(func(c *agent.Client) error {
+		var err error
+		f, err = c.CallFile(ctx, op, actor, totp, args, result)
+		return err
+	})
+	return f, err
+}
+
+func (a *inProcessAgent) serve(call func(*agent.Client) error) error {
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return err
@@ -62,7 +76,7 @@ func (a *inProcessAgent) Call(ctx context.Context, op string, actor *api.Actor, 
 		_ = client.Close()
 		<-done
 	}()
-	return agent.NewClient(client).Call(ctx, op, actor, totp, args, result)
+	return call(agent.NewClient(client))
 }
 
 type realHarness struct {

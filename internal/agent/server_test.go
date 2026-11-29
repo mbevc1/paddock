@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -347,5 +348,46 @@ func TestRegistryPanics(t *testing.T) {
 			}()
 			r.Register(op)
 		}()
+	}
+}
+
+func TestFileResultPassesTheDescriptor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dump.sql")
+	if err := os.WriteFile(path, []byte("CREATE TABLE t (id INT);\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := start(t, webUID, func(s *Server) {
+		s.Registry.Register(Op{Name: "file.open", Class: ClassSystem, Handler: func(context.Context, *Call) (any, error) {
+			f, err := os.Open(path)
+			return &FileResult{File: f, Meta: map[string]string{"name": "dump.sql"}}, err
+		}})
+		s.Registry.Register(Op{Name: "plain", Class: ClassSystem, Handler: func(context.Context, *Call) (any, error) {
+			return "no file", nil
+		}})
+	})
+	c := NewClient(h.client)
+	ctx := context.Background()
+
+	var meta map[string]string
+	f, err := c.CallFile(ctx, "file.open", nil, "", struct{}{}, &meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(f)
+	_ = f.Close()
+	if err != nil || string(b) != "CREATE TABLE t (id INT);\n" || meta["name"] != "dump.sql" {
+		t.Errorf("CallFile = %q, %v, meta %v", b, err, meta)
+	}
+
+	if err := c.Call(ctx, "file.open", nil, "", struct{}{}, &meta); err != nil {
+		t.Errorf("a plain call to an op that sends a file: %v", err)
+	}
+	if _, err := c.CallFile(ctx, "plain", nil, "", struct{}{}, nil); err == nil || !strings.Contains(err.Error(), "sent no file") {
+		t.Errorf("CallFile to an op without a file: %v", err)
+	}
+	if f, err := c.CallFile(ctx, "file.open", nil, "", struct{}{}, nil); err != nil {
+		t.Errorf("CallFile after the others: %v", err)
+	} else {
+		_ = f.Close()
 	}
 }

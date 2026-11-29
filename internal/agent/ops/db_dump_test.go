@@ -371,3 +371,30 @@ func TestDBUserConnections(t *testing.T) {
 		t.Errorf("dbuser.connections = %v, %v", got, err)
 	}
 }
+
+func TestDBDumpsOpen(t *testing.T) {
+	e, web, owner, _ := dumpVhost(t)
+	writeDump(t, e, "shop.sql.gz", []byte("dump bytes"))
+	var meta DumpFile
+	f, err := web.CallFile(context.Background(), "db.dumps.open", owner, "", DumpArgs{VhostID: "v00001", File: "shop.sql.gz"}, &meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("x")); err == nil {
+		t.Error("the file handed over is writable")
+	}
+	b, err := io.ReadAll(f)
+	_ = f.Close()
+	if err != nil || string(b) != "dump bytes" || meta.Name != "shop.sql.gz" || meta.Size != 10 || meta.ModTime.IsZero() {
+		t.Errorf("db.dumps.open = %q, %v, %+v", b, err, meta)
+	}
+	for file, code := range map[string]api.Code{"gone.sql": api.CodeNotFound, "../x.sql": api.CodeInvalidArgument} {
+		if _, err := web.CallFile(context.Background(), "db.dumps.open", owner, "", DumpArgs{VhostID: "v00001", File: file}, nil); api.AsError(err) == nil || api.AsError(err).Code != code {
+			t.Errorf("opening %s: %v, want %s", file, err, code)
+		}
+	}
+	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: owner.OwnerID + 1}
+	if _, err := web.CallFile(context.Background(), "db.dumps.open", other, "", DumpArgs{VhostID: "v00001", File: "shop.sql.gz"}, nil); api.AsError(err) == nil || api.AsError(err).Code != api.CodeNotFound {
+		t.Errorf("another owner opening: %v", err)
+	}
+}

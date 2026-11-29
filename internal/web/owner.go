@@ -1,6 +1,7 @@
 package web
 
 import (
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -38,6 +39,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDatabase})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/{suffix}/export", Perm: PermDatabases, Handler: s.exportDatabase})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/import", Perm: PermDatabases, StepUp: true, Handler: s.importDatabase})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dumps/download", Perm: PermDatabases, StepUp: true, Handler: s.downloadDump})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dumps/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDump})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers", Perm: PermDatabases, Handler: s.createDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDBUser})
@@ -421,6 +423,23 @@ func (s *Server) importDatabase(w http.ResponseWriter, r *http.Request) {
 	args := ops.DBImportArgs{VhostID: r.PathValue("id"), Suffix: r.PostFormValue("database"), File: r.PostFormValue("file"),
 		Replace: r.PostFormValue("replace") != ""}
 	s.startJob(w, r, "db.import", args, vhostPath(r), vhostPath(r))
+}
+
+// downloadDump streams a dump from a file the agent opened, so the web process reads only that
+// file. A database copy is as sensitive as a delete, hence step-up.
+func (s *Server) downloadDump(w http.ResponseWriter, r *http.Request) {
+	var meta ops.DumpFile
+	f, err := s.agent.CallFile(r.Context(), "db.dumps.open", identityFrom(r).Actor(), "",
+		ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")}, &meta)
+	if err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": meta.Name}))
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, meta.Name, meta.ModTime, f)
 }
 
 func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {

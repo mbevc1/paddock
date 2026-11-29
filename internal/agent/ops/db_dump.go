@@ -53,7 +53,8 @@ type DumpResult struct {
 	File     string `json:"file"`
 }
 
-// registerDumps adds db.info, db.dumps.list, db.dumps.delete, db.import, and db.export. Imports and exports run
+// registerDumps adds db.info, db.dumps.list, db.dumps.open, db.dumps.delete, db.import, and
+// db.export. Imports and exports run
 // as the vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user,
 // so they reach only the databases granted to it.
 func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
@@ -98,6 +99,13 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return exportDatabase(ctx, store, h, c.Actor, args)
 	}})
+	r.Register(agent.Op{Name: "db.dumps.open", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[DumpArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return openDump(ctx, store, h, c.Actor, args)
+	}})
 	r.Register(agent.Op{Name: "db.dumps.delete", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DumpArgs](c)
 		if err != nil {
@@ -105,6 +113,33 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return nil, deleteDump(ctx, store, h, c.Actor, args)
 	}})
+}
+
+// openDump hands the caller a dump opened read-only, so the web process can serve it as a
+// download without any access of its own to the vhost's files.
+func openDump(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args DumpArgs) (any, error) {
+	if err := validate.DumpFile(args.File); err != nil {
+		return nil, invalidArg(err)
+	}
+	sv, err := loadVhost(ctx, store, actor, args.VhostID)
+	if err != nil {
+		return nil, err
+	}
+	f, err := h.FS.OpenDump(BaseWWW, sv.ID, args.File, sv.UID)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, api.Errorf(api.CodeNotFound, "dump %s not found", args.File)
+	case errors.Is(err, validate.ErrInvalid):
+		return nil, api.Errorf(api.CodeInvalidArgument, "%s is not a dump this panel can read", args.File)
+	case err != nil:
+		return nil, h.applyFailed("opening a dump", err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return &agent.FileResult{File: f, Meta: DumpFile{Name: args.File, Size: fi.Size(), ModTime: fi.ModTime().UTC()}}, nil
 }
 
 // deleteDump removes a dump, unless an import or export is running: it may be reading or

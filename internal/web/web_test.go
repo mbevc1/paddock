@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -34,6 +35,8 @@ type fakeAgent struct {
 	mu       sync.Mutex
 	handlers map[string]func(actor *api.Actor, totp string, args json.RawMessage) (any, error)
 	calls    []agentCall
+	// files answers CallFile with an open file and its result.
+	files map[string]func(args json.RawMessage) (*os.File, any, error)
 }
 
 type agentCall struct {
@@ -73,6 +76,42 @@ func (f *fakeAgent) Call(_ context.Context, op string, actor *api.Actor, totp st
 		return err
 	}
 	return json.Unmarshal(b, result)
+}
+
+func (f *fakeAgent) onFile(op string, h func(args json.RawMessage) (*os.File, any, error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.files == nil {
+		f.files = map[string]func(json.RawMessage) (*os.File, any, error){}
+	}
+	f.files[op] = h
+}
+
+func (f *fakeAgent) CallFile(_ context.Context, op string, actor *api.Actor, totp string, args, result any) (*os.File, error) {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	f.calls = append(f.calls, agentCall{Op: op, Actor: actor, TOTP: totp, Args: string(raw)})
+	h := f.files[op]
+	f.mu.Unlock()
+	if h == nil {
+		return nil, api.Errorf(api.CodeNotFound, "no fake for %s", op)
+	}
+	file, out, err := h(raw)
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(out)
+	if err == nil {
+		err = json.Unmarshal(b, result)
+	}
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 type harness struct {
@@ -436,7 +475,7 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 		"/security/password", "/security/totp/begin", "/security/totp/confirm", "/security/totp/disable", "/security/recovery",
 		"/vhosts/v00001/delete", "/vhosts/v00001/databases/app/delete", "/vhosts/v00001/dbusers/ro/delete",
 		"/vhosts/v00001/dbusers/ro/password", "/vhosts/v00001/dbpassword", "/vhosts/v00001/databases/import",
-		"/vhosts/v00001/dumps/delete",
+		"/vhosts/v00001/dumps/delete", "/vhosts/v00001/dumps/download",
 		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})
@@ -1257,6 +1296,7 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`<li><code>shop.sql.gz</code> <span class="muted">3.0 MB`,
 		`action="/vhosts/v00006/dumps/delete" class="inline" data-confirm="Delete shop.sql.gz? It cannot be recovered."`,
 		`<input type="hidden" name="file" value="shop.sql.gz">`,
+		`action="/vhosts/v00006/dumps/download" class="inline">`,
 		`action="/vhosts/v00006/databases/import" class="inline" data-confirm="Import this dump?`,
 		`<option>shop.sql.gz</option>`,
 		`<option value="shop">v00006_shop</option>`,
@@ -1664,5 +1704,50 @@ func TestHumanSize(t *testing.T) {
 		if got := humanSize(b); got != want {
 			t.Errorf("humanSize(%d) = %q, want %q", b, got, want)
 		}
+	}
+}
+
+func TestDownloadDump(t *testing.T) {
+	h, b := vhostBrowser(t)
+	path := filepath.Join(t.TempDir(), "shop.sql.gz")
+	if err := os.WriteFile(path, []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	modTime := time.Date(2026, 11, 28, 10, 15, 0, 0, time.UTC)
+	var asked ops.DumpArgs
+	h.agent.onFile("db.dumps.open", func(raw json.RawMessage) (*os.File, any, error) {
+		if err := json.Unmarshal(raw, &asked); err != nil {
+			return nil, nil, err
+		}
+		if asked.File != "shop.sql.gz" {
+			return nil, nil, api.Errorf(api.CodeNotFound, "dump %s not found", asked.File)
+		}
+		f, err := os.Open(path)
+		return f, ops.DumpFile{Name: "shop.sql.gz", Size: 10, ModTime: modTime}, err
+	})
+
+	rec := b.do("POST", "/vhosts/v00006/dumps/download", url.Values{"file": {"shop.sql.gz"}})
+	if rec.Code != http.StatusOK || rec.Body.String() != "0123456789" || asked != (ops.DumpArgs{VhostID: "v00006", File: "shop.sql.gz"}) {
+		t.Fatalf("download = %d %q, asked for %+v", rec.Code, rec.Body.String(), asked)
+	}
+	for header, want := range map[string]string{
+		"Content-Type":        "application/octet-stream",
+		"Content-Disposition": `attachment; filename=shop.sql.gz`,
+		"Cache-Control":       "no-store",
+		"Content-Length":      "10",
+	} {
+		if got := rec.Header().Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+
+	b.header = http.Header{"Range": {"bytes=4-"}}
+	if rec := b.do("POST", "/vhosts/v00006/dumps/download", url.Values{"file": {"shop.sql.gz"}}); rec.Code != http.StatusPartialContent || rec.Body.String() != "456789" {
+		t.Errorf("resuming at byte 4 = %d %q", rec.Code, rec.Body.String())
+	}
+	b.header = nil
+
+	if rec := b.do("POST", "/vhosts/v00006/dumps/download", url.Values{"file": {"gone.sql"}}); rec.Code != http.StatusNotFound {
+		t.Errorf("downloading a missing dump = %d", rec.Code)
 	}
 }
