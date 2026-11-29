@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"github.com/mbevc1/paddock/internal/api"
 )
@@ -57,6 +58,13 @@ type Call struct {
 // Handler performs an operation and returns its JSON-encodable result. Errors that are not
 // *api.Error reach the caller as "internal" without detail.
 type Handler func(ctx context.Context, c *Call) (any, error)
+
+// FileResult is a handler result that hands the caller an open file, read-only, along with
+// Meta as the JSON result. The server closes its copy once the response is sent.
+type FileResult struct {
+	File *os.File
+	Meta any
+}
 
 // Op describes one registered operation.
 type Op struct {

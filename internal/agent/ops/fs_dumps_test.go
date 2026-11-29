@@ -98,6 +98,24 @@ func TestHostFSDumpRefusals(t *testing.T) {
 		t.Errorf("a path as a dump name: %v", err)
 	}
 
+	for _, name := range []string{"symlink.sql", "fifo.sql"} {
+		if err := f.DeleteDump(BaseWWW, "v00001", name, me); !errors.Is(err, validate.ErrInvalid) {
+			t.Errorf("deleting %s: %v", name, err)
+		}
+	}
+	if err := f.DeleteDump(BaseWWW, "v00001", "ok.sql", me+1); !errors.Is(err, validate.ErrInvalid) {
+		t.Errorf("deleting a dump owned by another user: %v", err)
+	}
+	if err := f.DeleteDump(BaseWWW, "v00001", "gone.sql", me); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("deleting a missing dump: %v", err)
+	}
+	if err := f.DeleteDump(BaseWWW, "v00001", "ok.sql", me); err != nil {
+		t.Errorf("deleting a dump: %v", err)
+	}
+	if _, err := os.Lstat(secret); err != nil {
+		t.Errorf("another vhost's dump is gone: %v", err)
+	}
+
 	if err := os.RemoveAll(dumps); err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,8 @@ import (
 	"os"
 	"sync"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
 )
@@ -146,8 +148,12 @@ func (s *Server) ServeConn(ctx context.Context, conn *net.UnixConn) {
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 0, 64*1024), api.MaxRequestBytes)
 	for sc.Scan() {
-		resp := s.handle(ctx, uid, sc.Bytes())
-		if err := writeResponse(conn, resp); err != nil {
+		resp, file := s.handle(ctx, uid, sc.Bytes())
+		err := writeResponseFile(conn, resp, file)
+		if file != nil {
+			_ = file.Close()
+		}
+		if err != nil {
 			return
 		}
 	}
@@ -167,16 +173,35 @@ func writeResponse(w io.Writer, resp api.Response) error {
 	return err
 }
 
-func (s *Server) handle(ctx context.Context, uid uint32, line []byte) api.Response {
+// writeResponseFile sends resp, passing file's descriptor with the first byte when there is one.
+func writeResponseFile(conn *net.UnixConn, resp api.Response, file *os.File) error {
+	if file == nil {
+		return writeResponse(conn, resp)
+	}
+	resp.OK = resp.Error == nil
+	b, err := json.Marshal(resp)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if _, _, err := conn.WriteMsgUnix(b[:1], unix.UnixRights(int(file.Fd())), nil); err != nil {
+		return err
+	}
+	_, err = conn.Write(b[1:])
+	return err
+}
+
+// handle answers one request; a file it returns goes to the caller with the response.
+func (s *Server) handle(ctx context.Context, uid uint32, line []byte) (api.Response, *os.File) {
 	var req api.Request
 	if err := json.Unmarshal(line, &req); err != nil {
-		return api.Response{Error: api.Errorf(api.CodeInvalidArgument, "malformed request")}
+		return api.Response{Error: api.Errorf(api.CodeInvalidArgument, "malformed request")}, nil
 	}
 	resp := api.Response{ID: req.ID}
 	op, ok := s.Registry.Lookup(req.Op)
 	if !ok {
 		resp.Error = api.Errorf(api.CodeInvalidArgument, "unknown operation %q", req.Op)
-		return resp
+		return resp, nil
 	}
 	call := &Call{Op: op.Name, Actor: req.Actor, CallerUID: uid, Args: req.Args}
 
@@ -189,22 +214,35 @@ func (s *Server) handle(ctx context.Context, uid uint32, line []byte) api.Respon
 			result, err = op.Handler(ctx, call)
 		}
 	}
+	var file *os.File
+	if fr, ok := result.(*FileResult); ok {
+		file, result = fr.File, fr.Meta
+	}
 	apiErr := s.toAPIError(op.Name, err)
 	s.audit(ctx, op, call, apiErr)
 	s.recordFailure(ctx, op, call, apiErr)
 	if apiErr != nil {
 		resp.Error = apiErr
-		return resp
+		closeFile(file)
+		return resp, nil
 	}
 	if result != nil {
 		b, err := json.Marshal(result)
 		if err != nil {
 			resp.Error = s.toAPIError(op.Name, err)
-			return resp
+			closeFile(file)
+			return resp, nil
 		}
 		resp.Result = b
 	}
-	return resp
+	resp.FD = file != nil
+	return resp, file
+}
+
+func closeFile(f *os.File) {
+	if f != nil {
+		_ = f.Close()
+	}
 }
 
 func (s *Server) authorize(ctx context.Context, op Op, c *Call, code string) error {

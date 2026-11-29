@@ -3,6 +3,10 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
@@ -53,6 +57,17 @@ func registerDatabases(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, err
 		}
 		return nil, deleteDatabase(ctx, store, h, c.Actor, args)
+	}})
+	r.Register(agent.Op{Name: "dbuser.connections", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[VhostIDArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+		if err != nil {
+			return nil, err
+		}
+		return userConnections(ctx, store, h, sv)
 	}})
 	r.Register(agent.Op{Name: "dbuser.create", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBUserCreateArgs](c)
@@ -355,4 +370,75 @@ func createVhostDatabase(ctx context.Context, store *state.Store, h *Host, undo 
 		return h.applyFailed("creating database "+name, err)
 	}
 	return nil
+}
+
+// Connections are a DB user's open connections and the most MariaDB allows it; Limit 0 means
+// only the server-wide limit applies.
+type Connections struct {
+	Open  int `json:"open"`
+	Limit int `json:"limit"`
+}
+
+// userConnections reports connections for the vhost's primary user and its extra DB users.
+func userConnections(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) (map[string]Connections, error) {
+	users, err := store.ListDBUsers(ctx, sv.N)
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{sv.ID: true}
+	for _, u := range users {
+		known[u.Name] = true
+	}
+	sql, err := mariadb.Connections(sv.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.db().Query(ctx, sql)
+	if err != nil {
+		return nil, h.applyFailed("reading DB connections", err)
+	}
+	out := make(map[string]Connections, len(known))
+	for _, row := range rows {
+		if len(row) != 3 {
+			return nil, fmt.Errorf("unexpected connections row %q", row)
+		}
+		if !known[row[0]] {
+			continue
+		}
+		limit, err := strconv.Atoi(row[1])
+		if err != nil {
+			return nil, fmt.Errorf("connection limit %q: %w", row[1], err)
+		}
+		open, err := strconv.Atoi(row[2])
+		if err != nil {
+			return nil, fmt.Errorf("open connections %q: %w", row[2], err)
+		}
+		out[row[0]] = Connections{Open: open, Limit: limit}
+	}
+	return out, nil
+}
+
+// alignConnectionLimits gives the vhost's DB users the owner's connection limit, which
+// MariaDB otherwise keeps from CREATE USER. It returns the users it changed; the caller holds
+// h.mu.
+func alignConnectionLimits(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, limit int) ([]string, error) {
+	current, err := userConnections(ctx, store, h, sv)
+	if err != nil {
+		return nil, err
+	}
+	var changed []string
+	for _, name := range slices.Sorted(maps.Keys(current)) {
+		if current[name].Limit == limit {
+			continue
+		}
+		sql, err := mariadb.SetMaxConnections(name, limit)
+		if err != nil {
+			return changed, err
+		}
+		if _, err := h.db().Exec(ctx, sql); err != nil {
+			return changed, h.applyFailed("setting the connection limit of "+name, err)
+		}
+		changed = append(changed, name)
+	}
+	return changed, nil
 }

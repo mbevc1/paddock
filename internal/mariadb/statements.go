@@ -126,6 +126,18 @@ func CreateUser(name, vhostID, password string, p Privileges, maxConnections int
 	), nil
 }
 
+// SetMaxConnections changes how many connections a DB user may hold at once.
+func SetMaxConnections(name string, n int) (string, error) {
+	acct, err := Account(name)
+	if err != nil {
+		return "", err
+	}
+	if n < 0 {
+		return "", fmt.Errorf("%w: connection limit %d", ErrInvalidName, n)
+	}
+	return stmts(fmt.Sprintf("ALTER USER %s WITH MAX_USER_CONNECTIONS %d", acct, n)), nil
+}
+
 // SetPassword replaces an extra user's password.
 func SetPassword(name, password string) (string, error) {
 	acct, err := Account(name)
@@ -172,15 +184,29 @@ func DatabaseSizes(vhostID string) (string, error) {
 }
 
 // DatabaseInfo returns the query describing each database of a vhost; rows are name, default
-// collation, number of tables and views, bytes in data and indexes, and number of MyISAM tables.
+// collation, number of tables and views, bytes in data and indexes, number of MyISAM tables,
+// and number of tables in three-byte UTF-8, which MariaDB names utf8 or utf8mb3.
 func DatabaseInfo(vhostID string) (string, error) {
 	if !namePattern.MatchString(vhostID) || strings.Contains(vhostID, "_") {
 		return "", fmt.Errorf("%w: %q", ErrInvalidName, vhostID)
 	}
 	return stmts("SELECT s.schema_name, s.default_collation_name, COUNT(t.table_name), COALESCE(SUM(t.data_length + t.index_length), 0)," +
-		" COUNT(CASE WHEN t.engine = 'MyISAM' THEN 1 END)" +
+		" COUNT(CASE WHEN t.engine = 'MyISAM' THEN 1 END)," +
+		" COUNT(CASE WHEN t.table_collation LIKE 'utf8\\_%' OR t.table_collation LIKE 'utf8mb3\\_%' THEN 1 END)" +
 		" FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name" +
 		" WHERE s.schema_name LIKE " + String(vhostID+`\_%`) + " GROUP BY s.schema_name, s.default_collation_name"), nil
+}
+
+// Connections returns the query listing a vhost's DB users; rows are name, the connection
+// limit MariaDB enforces (0 for none of its own), and connections open now.
+func Connections(vhostID string) (string, error) {
+	if !namePattern.MatchString(vhostID) || strings.Contains(vhostID, "_") {
+		return "", fmt.Errorf("%w: %q", ErrInvalidName, vhostID)
+	}
+	return stmts("SELECT u.user, u.max_user_connections, COUNT(p.id)" +
+		" FROM mysql.user u LEFT JOIN information_schema.processlist p ON p.user = u.user" +
+		" WHERE u.host = 'localhost' AND (u.user = " + String(vhostID) + " OR u.user LIKE " + String(vhostID+`\_%`) + ")" +
+		" GROUP BY u.user, u.max_user_connections"), nil
 }
 
 // RevokeWrites takes INSERT, UPDATE, and CREATE on a vhost's databases from its primary user

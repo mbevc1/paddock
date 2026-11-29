@@ -45,6 +45,9 @@ type Response struct {
 	OK     bool            `json:"ok"`
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *Error          `json:"error,omitempty"`
+	// FD says the response carries an open file descriptor (SCM_RIGHTS), received with its
+	// first byte.
+	FD bool `json:"fd,omitempty"`
 }
 
 // Code classifies an error (§4).

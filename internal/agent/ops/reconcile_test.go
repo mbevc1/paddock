@@ -11,6 +11,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/system"
 )
 
 func snapshot(t *testing.T, e *env, rels ...string) map[string]string {
@@ -398,6 +399,53 @@ func TestReconcileMovesTheJailOffSite(t *testing.T) {
 	for _, c := range e.run.Commands()[mark:] {
 		if strings.Contains(c, "-site.mount") {
 			t.Errorf("a second reconcile touched the old mount: %q", c)
+		}
+	}
+}
+
+func TestReconcileAlignsDBConnectionLimits(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	e.run.OnCall(func(c system.Call) bool { return strings.Contains(string(c.Stdin), "information_schema.processlist") }).
+		Return(system.Result{Stdout: []byte("v00001\t5\t0\n")}, nil)
+	mark := len(e.run.Calls())
+	res, err := Reconcile(ctx, e.store, e.host)
+	if err != nil || len(res.Errors) != 0 || !slices.Contains(res.Changed, "MariaDB user v00001") {
+		t.Fatalf("Reconcile = %+v, %v", res, err)
+	}
+	var altered []string
+	for _, c := range e.run.Calls()[mark:] {
+		if strings.HasPrefix(string(c.Stdin), "ALTER USER") {
+			altered = append(altered, strings.TrimSpace(string(c.Stdin)))
+		}
+	}
+	if !slices.Equal(altered, []string{"ALTER USER 'v00001'@'localhost' WITH MAX_USER_CONNECTIONS 20;"}) {
+		t.Errorf("reconcile ran %q", altered)
+	}
+}
+
+func TestReconcileSetsDiskLimitsUnlessFrozen(t *testing.T) {
+	ctx := context.Background()
+	e, _, owner, _ := activeVhost(t)
+	const limit = "/usr/sbin/xfs_quota -x -c limit -p bhard=10240m 1 /srv/www"
+	mark := len(e.run.Calls())
+	if res, err := Reconcile(ctx, e.store, e.host); err != nil || len(res.Errors) != 0 {
+		t.Fatalf("Reconcile = %+v, %v", res, err)
+	}
+	if cmds := e.run.Commands()[mark:]; !slices.Contains(cmds, limit) {
+		t.Errorf("reconcile did not set the disk limit: %q", cmds)
+	}
+
+	if err := e.store.SetQuotaState(ctx, owner.OwnerID, state.QuotaState{Enforced: true}); err != nil {
+		t.Fatal(err)
+	}
+	mark = len(e.run.Calls())
+	if _, err := Reconcile(ctx, e.store, e.host); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range e.run.Commands()[mark:] {
+		if strings.Contains(c, "limit -p bhard") {
+			t.Errorf("reconcile lifted a frozen vhost's limit: %q", c)
 		}
 	}
 }

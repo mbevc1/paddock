@@ -97,6 +97,12 @@ type unitRefresh struct {
 func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return reconcileOwner(ctx, store, h, 0)
+}
+
+// reconcileOwner reconciles one owner's vhosts, or every vhost for owner 0, which also
+// rewrites the FPM unit templates that all owners share. The caller holds h.mu.
+func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID int64) (ReconcileResult, error) {
 	res := ReconcileResult{Changed: []string{}, Errors: []string{}}
 	rc := &reconciler{h: h, res: &res}
 	fail := func(what string, err error) {
@@ -104,9 +110,12 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 		res.Errors = append(res.Errors, problem(what, err))
 	}
 
-	versions, err := store.ListPHPVersions(ctx)
-	if err != nil {
-		return res, err
+	var versions []string
+	if ownerID == 0 {
+		var err error
+		if versions, err = store.ListPHPVersions(ctx); err != nil {
+			return res, err
+		}
 	}
 	fpmUnitChanged := map[string]bool{}
 	for _, ver := range versions {
@@ -126,7 +135,7 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 		fpmUnitChanged[ver] = c.Changed()
 	}
 
-	vhosts, err := store.ListVhosts(ctx, 0)
+	vhosts, err := store.ListVhosts(ctx, ownerID)
 	if err != nil {
 		return res, err
 	}
@@ -187,6 +196,24 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 	for _, p := range plans {
 		if err := reconcileUnits(ctx, h, p.sv, p.v, p.refresh); err != nil {
 			fail("units of "+p.sv.ID, err)
+		}
+	}
+
+	for _, p := range plans {
+		limits, err := store.GetLimits(ctx, p.sv.OwnerID)
+		if err != nil {
+			fail("limits of "+p.sv.ID, err)
+			continue
+		}
+		changed, err := alignConnectionLimits(ctx, store, h, p.sv, limits.MaxUserConnections)
+		for _, name := range changed {
+			res.Changed = append(res.Changed, "MariaDB user "+name)
+		}
+		if err != nil {
+			fail("DB connection limits of "+p.sv.ID, err)
+		}
+		if err := alignDiskLimit(ctx, store, h, p.sv, limits.DiskMB); err != nil {
+			fail("disk limit of "+p.sv.ID, err)
 		}
 	}
 
@@ -284,6 +311,16 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 		return v, ref, err
 	}
 	return v, ref, nil
+}
+
+// alignDiskLimit sets the vhost's XFS hard limit to the owner's disk_mb, unless the usage
+// scan has frozen the owner's vhosts at their current size.
+func alignDiskLimit(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, diskMB int) error {
+	q, err := store.GetQuotaState(ctx, sv.OwnerID)
+	if err != nil || q.Enforced {
+		return err
+	}
+	return h.run(ctx, xfsQuota, "-x", "-c", fmt.Sprintf("limit -p bhard=%dm %d", diskMB, sv.N), BaseWWW)
 }
 
 // legacyJailDir is the directory every vhost's files were mounted at in its jail before the

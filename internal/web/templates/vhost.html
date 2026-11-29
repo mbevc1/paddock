@@ -54,13 +54,13 @@
 
 <section>
   <h2 class="with-badge">Databases{{with $p.Data.DBServer.Version}} <span class="badge server">{{$p.Data.DBServer.Product}} {{.}}</span>{{end}}</h2>
-  {{if $v.Databases}}<p>PHP on this vhost connects over the socket as user <code>{{$v.ID}}</code>, with no password; <code>DB_SOCKET</code> and <code>DB_USER</code> are set in its environment. Extra DB users log in with their password.</p>{{end}}
+  {{if $v.Databases}}<p>PHP on this vhost connects over the socket as user <code>{{$v.ID}}</code>{{with index $p.Data.Connections $v.ID}} ({{template "db-connections" .}}){{end}}, with no password; <code>DB_SOCKET</code> and <code>DB_USER</code> are set in its environment. Extra DB users log in with their password.</p>{{end}}
   {{with $v.Databases}}<table>
     <thead><tr><th>Database</th><th>Size</th><th class="wider-only">Tables</th><th class="wider-only">Collation</th><th class="wide-only">Last export</th><th></th></tr></thead>
     <tbody>{{range $db := .}}{{$i := index $p.Data.DBInfo $db}}<tr>
-      <td><code title="DSN: mysql:unix_socket={{$p.Data.DBSocket}};dbname={{$db}}">{{$db}}</code>{{with $i.MyISAM}} <span class="badge warn" title="{{.}} MyISAM {{if eq . 1}}table{{else}}tables{{end}}">MyISAM</span>{{end}}</td>
+      <td><code title="DSN: mysql:unix_socket={{$p.Data.DBSocket}};dbname={{$db}}">{{$db}}</code>{{with $i.MyISAM}} <span class="badge warn" title="{{.}} MyISAM {{if eq . 1}}table{{else}}tables{{end}}">MyISAM</span>{{end}}{{with $i.UTF8MB3}} <span class="badge" title="{{.}} {{if eq . 1}}table{{else}}tables{{end}} in utf8mb3">utf8mb3</span>{{end}}</td>
       {{if $p.Data.DBInfo}}<td class="nowrap">{{size $i.SizeBytes}}</td><td class="wider-only">{{$i.Tables}}</td><td class="wider-only">{{$i.Collation}}</td>{{else}}<td class="muted">?</td><td class="wider-only muted">?</td><td class="wider-only muted">?</td>{{end}}
-      <td class="wide-only">{{with index $p.Data.LastExport $db}}{{if not .IsZero}}{{time .}}{{else}}<span class="muted">never</span>{{end}}{{end}}</td>
+      <td class="wide-only nowrap">{{with index $p.Data.LastExport $db}}{{if not .IsZero}}<span title="{{time .}}">{{date .}}</span>{{else}}<span class="muted">never</span>{{end}}{{end}}</td>
       <td class="row-actions"><button type="button" class="secondary small" data-copy="{{pdo $db}}" hidden>Copy PHP</button>
         {{if $p.Can "db.manage"}}<form method="post" action="/vhosts/{{$v.ID}}/databases/{{suffix $db $v.ID}}/export" class="inline">
         <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary small">Export</button></form>
@@ -69,6 +69,7 @@
     </tr>{{end}}</tbody>
   </table>{{else}}<p class="muted">No databases.</p>{{end}}
   {{if $p.Data.MyISAM}}<p class="banner">Databases marked MyISAM have tables that a crash can corrupt and that an export copies without a consistent snapshot. Convert each table with <code>ALTER TABLE name ENGINE=InnoDB;</code></p>{{end}}
+  {{if $p.Data.UTF8MB3}}<p class="muted">Databases marked utf8mb3 have tables that cannot store emoji and some other characters. After an export, convert a table with <code>ALTER TABLE name CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;</code></p>{{end}}
   {{with $v.Databases}}<p class="muted">In PHP, for example:</p>
   <pre class="wrap"><code>{{pdo (index . 0)}}</code></pre>{{end}}
   {{if .Can "db.manage"}}
@@ -85,7 +86,11 @@
   {{if and $v.Databases (.Can "db.manage")}}
   <h3>Import and export</h3>
   <p class="muted">Upload <code>.sql</code>, <code>.sql.gz</code>, <code>.sql.bz2</code> or <code>.zip</code> dumps over SFTP into <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>; exports are written there too, compressed. An import runs as <code>{{$v.ID}}</code>, so it reaches only this vhost's databases.</p>
-  <ul class="items">{{range .Data.Dumps}}<li><code>{{.Name}}</code> <span class="muted">{{size .Size}} · {{time .ModTime}}</span></li>{{else}}<li class="muted">No dumps in <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>.</li>{{end}}</ul>
+  <ul class="items">{{range .Data.Dumps}}<li><code>{{.Name}}</code> <span class="muted">{{size .Size}} · {{time .ModTime}}</span>
+    <span class="actions"><form method="post" action="/vhosts/{{$v.ID}}/dumps/download" class="inline">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}"><button type="submit" class="secondary small">Download</button></form>
+    <form method="post" action="/vhosts/{{$v.ID}}/dumps/delete" class="inline" data-confirm="Delete {{.Name}}? It cannot be recovered.">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}"><button type="submit" class="danger small">Delete</button></form></span></li>{{else}}<li class="muted">No dumps in <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>.</li>{{end}}</ul>
   {{with .Data.Dumps}}<form method="post" action="/vhosts/{{$v.ID}}/databases/import" class="inline" data-confirm="Import this dump? With Replace ticked, everything in the database is deleted first; otherwise the dump runs on top of what is there.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Dump <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>
@@ -95,7 +100,7 @@
   </form>{{end}}
   {{end}}
   <h3>Extra DB users</h3>
-  <ul class="items">{{range $v.DBUsers}}<li><code>{{.Name}}</code> <span class="badge">{{.Grants}}</span>
+  <ul class="items">{{range $v.DBUsers}}<li><code>{{.Name}}</code> <span class="badge">{{.Grants}}</span> {{template "db-connections" (index $p.Data.Connections .Name)}}
     {{if $p.Can "db.manage"}}<span class="actions">
     <form method="post" action="/vhosts/{{$v.ID}}/dbusers/{{suffix .Name $v.ID}}/password" class="inline">
       <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary small">New password</button></form>

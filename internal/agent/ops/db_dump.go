@@ -41,13 +41,20 @@ type DBImportArgs struct {
 	Replace bool   `json:"replace"`
 }
 
+// DumpArgs name a dump in a vhost's dumps directory.
+type DumpArgs struct {
+	VhostID string `json:"vhost_id"`
+	File    string `json:"file"`
+}
+
 // DumpResult names the database and dump of a finished import or export.
 type DumpResult struct {
 	Database string `json:"database"`
 	File     string `json:"file"`
 }
 
-// registerDumps adds db.info, db.dumps.list, db.import, and db.export. Imports and exports run
+// registerDumps adds db.info, db.dumps.list, db.dumps.open, db.dumps.delete, db.import, and
+// db.export. Imports and exports run
 // as the vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user,
 // so they reach only the databases granted to it.
 func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
@@ -92,6 +99,72 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return exportDatabase(ctx, store, h, c.Actor, args)
 	}})
+	r.Register(agent.Op{Name: "db.dumps.open", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[DumpArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return openDump(ctx, store, h, c.Actor, args)
+	}})
+	r.Register(agent.Op{Name: "db.dumps.delete", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[DumpArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return nil, deleteDump(ctx, store, h, c.Actor, args)
+	}})
+}
+
+// openDump hands the caller a dump opened read-only, so the web process can serve it as a
+// download without any access of its own to the vhost's files.
+func openDump(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args DumpArgs) (any, error) {
+	if err := validate.DumpFile(args.File); err != nil {
+		return nil, invalidArg(err)
+	}
+	sv, err := loadVhost(ctx, store, actor, args.VhostID)
+	if err != nil {
+		return nil, err
+	}
+	f, err := h.FS.OpenDump(BaseWWW, sv.ID, args.File, sv.UID)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, api.Errorf(api.CodeNotFound, "dump %s not found", args.File)
+	case errors.Is(err, validate.ErrInvalid):
+		return nil, api.Errorf(api.CodeInvalidArgument, "%s is not a dump this panel can read", args.File)
+	case err != nil:
+		return nil, h.applyFailed("opening a dump", err)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return &agent.FileResult{File: f, Meta: DumpFile{Name: args.File, Size: fi.Size(), ModTime: fi.ModTime().UTC()}}, nil
+}
+
+// deleteDump removes a dump, unless an import or export is running: it may be reading or
+// writing that file.
+func deleteDump(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args DumpArgs) error {
+	if err := validate.DumpFile(args.File); err != nil {
+		return invalidArg(err)
+	}
+	sv, err := usableVhost(ctx, store, h, actor, args.VhostID)
+	if err != nil {
+		return err
+	}
+	defer h.mu.Unlock()
+	if h.dumping[sv.ID] {
+		return api.Errorf(api.CodeConflict, "an import or export of %s is running", sv.ID)
+	}
+	switch err := h.FS.DeleteDump(BaseWWW, sv.ID, args.File, sv.UID); {
+	case errors.Is(err, fs.ErrNotExist):
+		return api.Errorf(api.CodeNotFound, "dump %s not found", args.File)
+	case errors.Is(err, validate.ErrInvalid):
+		return api.Errorf(api.CodeInvalidArgument, "%s is not a dump this panel can delete", args.File)
+	case err != nil:
+		return h.applyFailed("deleting a dump", err)
+	}
+	return nil
 }
 
 // DatabaseInfo describes one of a vhost's databases.
@@ -100,6 +173,8 @@ type DatabaseInfo struct {
 	Tables    int    `json:"tables"`
 	Collation string `json:"collation"`
 	MyISAM    int    `json:"myisam"`
+	// UTF8MB3 counts tables that cannot store four-byte characters such as emoji.
+	UTF8MB3 int `json:"utf8mb3"`
 }
 
 // databaseInfo describes each of the vhost's databases; one MariaDB does not report stays zero.
@@ -121,7 +196,7 @@ func databaseInfo(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 		return nil, h.applyFailed("reading database details", err)
 	}
 	for _, row := range rows {
-		if len(row) != 5 {
+		if len(row) != 6 {
 			return nil, fmt.Errorf("unexpected database row %q", row)
 		}
 		if _, ok := info[row[0]]; !ok {
@@ -139,7 +214,11 @@ func databaseInfo(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 		if err != nil {
 			return nil, fmt.Errorf("MyISAM table count %q: %w", row[4], err)
 		}
-		info[row[0]] = DatabaseInfo{SizeBytes: size, Tables: tables, Collation: row[1], MyISAM: myisam}
+		utf8mb3, err := strconv.Atoi(row[5])
+		if err != nil {
+			return nil, fmt.Errorf("utf8mb3 table count %q: %w", row[5], err)
+		}
+		info[row[0]] = DatabaseInfo{SizeBytes: size, Tables: tables, Collation: row[1], MyISAM: myisam, UTF8MB3: utf8mb3}
 	}
 	return info, nil
 }

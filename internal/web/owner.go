@@ -1,6 +1,7 @@
 package web
 
 import (
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -38,6 +39,8 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDatabase})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/{suffix}/export", Perm: PermDatabases, Handler: s.exportDatabase})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/import", Perm: PermDatabases, StepUp: true, Handler: s.importDatabase})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dumps/download", Perm: PermDatabases, StepUp: true, Handler: s.downloadDump})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dumps/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDump})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers", Perm: PermDatabases, Handler: s.createDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/password", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
@@ -260,6 +263,11 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		}
 		data.LastExport = lastExports(d.Databases, data.Dumps)
 	}
+	if len(d.Databases) > 0 || len(d.DBUsers) > 0 {
+		if err := s.agentCall(r, "dbuser.connections", ops.VhostIDArgs{VhostID: d.ID}, &data.Connections); err != nil {
+			s.log.Warn("reading DB connections failed", "vhost", d.ID, "err", err)
+		}
+	}
 	return data, true
 }
 
@@ -290,12 +298,24 @@ type VhostPageData struct {
 	DBInfo map[string]ops.DatabaseInfo
 	// LastExport is when each database was last exported into the dumps directory.
 	LastExport map[string]time.Time
+	// Connections maps each DB user to its connections; a user missing from it shows none.
+	Connections map[string]*ops.Connections
 }
 
 // MyISAM reports whether any database has a MyISAM table.
 func (d VhostPageData) MyISAM() bool {
 	for _, i := range d.DBInfo {
 		if i.MyISAM > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// UTF8MB3 reports whether any database has a table in three-byte UTF-8.
+func (d VhostPageData) UTF8MB3() bool {
+	for _, i := range d.DBInfo {
+		if i.UTF8MB3 > 0 {
 			return true
 		}
 	}
@@ -403,6 +423,27 @@ func (s *Server) importDatabase(w http.ResponseWriter, r *http.Request) {
 	args := ops.DBImportArgs{VhostID: r.PathValue("id"), Suffix: r.PostFormValue("database"), File: r.PostFormValue("file"),
 		Replace: r.PostFormValue("replace") != ""}
 	s.startJob(w, r, "db.import", args, vhostPath(r), vhostPath(r))
+}
+
+// downloadDump streams a dump from a file the agent opened, so the web process reads only that
+// file. A database copy is as sensitive as a delete, hence step-up.
+func (s *Server) downloadDump(w http.ResponseWriter, r *http.Request) {
+	var meta ops.DumpFile
+	f, err := s.agent.CallFile(r.Context(), "db.dumps.open", identityFrom(r).Actor(), "",
+		ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")}, &meta)
+	if err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": meta.Name}))
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, meta.Name, meta.ModTime, f)
+}
+
+func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {
+	s.simpleAction(w, r, "db.dumps.delete", ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")}, "Dump deleted.")
 }
 
 func (s *Server) deleteDBUser(w http.ResponseWriter, r *http.Request) {

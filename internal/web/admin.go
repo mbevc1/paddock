@@ -335,7 +335,7 @@ func (s *Server) setLimits(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, ownerPath(oid), err)
 		return
 	}
-	redirectFlash(w, r, ownerPath(oid), "Limits saved.")
+	redirectFlash(w, r, ownerPath(oid), "Limits saved and applied to the owner's vhosts.")
 }
 
 // requireTOTP makes a second factor mandatory, or optional, for the owner's users.
