@@ -50,8 +50,9 @@ var funcs = template.FuncMap{
 		}
 		return t.UTC().Format("2006-01-02 15:04 UTC")
 	},
-	"mb":   func(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) },
-	"join": strings.Join,
+	"static": staticURL,
+	"mb":     func(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) },
+	"join":   strings.Join,
 	"has": func(list []string, v string) bool {
 		for _, x := range list {
 			if x == v {

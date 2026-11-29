@@ -114,7 +114,12 @@ func (s *Server) routes(rt *Router) {
 	}
 	fileServer := http.StripPrefix("/static/", http.FileServerFS(static))
 	rt.Handle(Route{Method: "GET", Pattern: "/static/", Perm: PermPublic, Handler: func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		// A versioned URL names one content forever; an unversioned one may change on upgrade.
+		if r.URL.Query().Get("v") != "" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		}
 		fileServer.ServeHTTP(w, r)
 	}})
 	s.authRoutes(rt)
