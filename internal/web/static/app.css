@@ -93,6 +93,8 @@ form { margin: 0; }
 label { display: grid; gap: .25rem; font-size: .92rem; color: var(--muted); }
 label > input, label > select, label > textarea { color: var(--fg); width: 100%; min-width: 0; }
 .inline label > input { width: auto; }
+/* As tall as the inputs and buttons beside it, so the box sits level with them. */
+.inline > label:has(> input[type=checkbox]) { min-height: calc(1.5em + .8rem + 2px); }
 label:has(> input[type=checkbox]), label:has(> input[type=radio]) { display: flex; align-items: center; gap: .5rem; color: var(--fg); }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem .75rem; margin: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 legend { font-size: .92rem; color: var(--muted); padding: 0 .25rem; }
@@ -145,11 +147,16 @@ tbody tr:hover { background: var(--bg); }
 td.row-actions { text-align: right; white-space: nowrap; }
 td.row-actions .inline { margin: 0; }
 td.row-actions .inline + .inline { margin-left: .35rem; }
-td code { white-space: nowrap; }
+td code, td.nowrap { white-space: nowrap; }
 th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: .85rem; color: var(--muted); font-weight: 600; }
 .unread { font-weight: 600; }
 #unread:not(:empty) { background: var(--err); color: var(--err-fg); border-radius: 1rem; padding: 0 .45rem; font-size: .8rem; }
+
+@media (max-width: 60rem) {
+  .wider-only { display: none; }
+  td code { white-space: normal; overflow-wrap: anywhere; }
+}
 
 @media (max-width: 40rem) {
   header nav { order: 3; flex-basis: 100%; }
@@ -162,4 +169,6 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
   td.row-actions { white-space: normal; }
   td.row-actions .inline { display: flex; justify-content: flex-end; margin-bottom: .25rem; }
   td.row-actions .inline + .inline { margin-left: 0; }
+  td.row-actions > button { display: block; margin: 0 0 .25rem auto; }
+  td.row-actions > button[hidden] { display: none; }
 }

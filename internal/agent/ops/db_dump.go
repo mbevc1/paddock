@@ -47,9 +47,9 @@ type DumpResult struct {
 	File     string `json:"file"`
 }
 
-// registerDumps adds db.dumps.list, db.import, and db.export. Imports and exports run as the
-// vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user, so
-// they reach only the databases granted to it.
+// registerDumps adds db.info, db.dumps.list, db.import, and db.export. Imports and exports run
+// as the vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user,
+// so they reach only the databases granted to it.
 func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "db.dumps.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
@@ -67,7 +67,7 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return dumps, nil
 	}})
-	r.Register(agent.Op{Name: "db.sizes", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.info", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -76,7 +76,7 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		return databaseSizes(ctx, store, h, sv)
+		return databaseInfo(ctx, store, h, sv)
 	}})
 	r.Register(agent.Op{Name: "db.import", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBImportArgs](c)
@@ -94,39 +94,49 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 	}})
 }
 
-// databaseSizes returns the bytes each of the vhost's databases holds in data and indexes;
-// one without tables holds 0.
-func databaseSizes(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) (map[string]int64, error) {
+// DatabaseInfo describes one of a vhost's databases.
+type DatabaseInfo struct {
+	SizeBytes int64  `json:"size_bytes"`
+	Tables    int    `json:"tables"`
+	Collation string `json:"collation"`
+}
+
+// databaseInfo describes each of the vhost's databases; one MariaDB does not report stays zero.
+func databaseInfo(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) (map[string]DatabaseInfo, error) {
 	names, err := store.ListDatabases(ctx, sv.N)
 	if err != nil {
 		return nil, err
 	}
-	sizes := make(map[string]int64, len(names))
+	info := make(map[string]DatabaseInfo, len(names))
 	for _, n := range names {
-		sizes[n] = 0
+		info[n] = DatabaseInfo{}
 	}
-	sql, err := mariadb.DatabaseSizes(sv.ID)
+	sql, err := mariadb.DatabaseInfo(sv.ID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := h.db().Query(ctx, sql)
 	if err != nil {
-		return nil, h.applyFailed("reading database sizes", err)
+		return nil, h.applyFailed("reading database details", err)
 	}
 	for _, row := range rows {
-		if len(row) != 2 {
-			return nil, fmt.Errorf("unexpected database size row %q", row)
+		if len(row) != 4 {
+			return nil, fmt.Errorf("unexpected database row %q", row)
 		}
-		if _, ok := sizes[row[0]]; !ok {
+		if _, ok := info[row[0]]; !ok {
 			continue
 		}
-		size, err := strconv.ParseInt(row[1], 10, 64)
+		tables, err := strconv.Atoi(row[2])
 		if err != nil {
-			return nil, fmt.Errorf("database size %q: %w", row[1], err)
+			return nil, fmt.Errorf("table count %q: %w", row[2], err)
 		}
-		sizes[row[0]] = size
+		size, err := strconv.ParseInt(row[3], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("database size %q: %w", row[3], err)
+		}
+		info[row[0]] = DatabaseInfo{SizeBytes: size, Tables: tables, Collation: row[1]}
 	}
-	return sizes, nil
+	return info, nil
 }
 
 // beginDump checks that the database belongs to the vhost and marks the vhost busy, so it has

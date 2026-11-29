@@ -314,13 +314,13 @@ func TestDBImportFormats(t *testing.T) {
 	}
 }
 
-func TestDBSizes(t *testing.T) {
+func TestDBInfo(t *testing.T) {
 	e, web, owner, _ := dumpVhost(t)
-	e.run.OnCall(func(c system.Call) bool { return strings.Contains(string(c.Stdin), "information_schema.tables") }).
-		Return(system.Result{Stdout: []byte("v00001_shop\t3145728\nv00001_gone\t9\n")}, nil)
-	var got map[string]int64
-	if err := web.Call(context.Background(), "db.sizes", owner, "", VhostIDArgs{VhostID: "v00001"}, &got); err != nil ||
-		len(got) != 1 || got["v00001_shop"] != 3145728 {
-		t.Errorf("db.sizes = %v, %v", got, err)
+	e.run.OnCall(func(c system.Call) bool { return strings.Contains(string(c.Stdin), "information_schema.schemata") }).
+		Return(system.Result{Stdout: []byte("v00001_shop\tutf8mb4_unicode_ci\t12\t3145728\nv00001_gone\tlatin1_swedish_ci\t1\t9\n")}, nil)
+	var got map[string]DatabaseInfo
+	if err := web.Call(context.Background(), "db.info", owner, "", VhostIDArgs{VhostID: "v00001"}, &got); err != nil || len(got) != 1 ||
+		got["v00001_shop"] != (DatabaseInfo{SizeBytes: 3145728, Tables: 12, Collation: "utf8mb4_unicode_ci"}) {
+		t.Errorf("db.info = %v, %v", got, err)
 	}
 }

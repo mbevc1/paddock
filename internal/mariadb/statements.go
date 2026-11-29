@@ -171,6 +171,17 @@ func DatabaseSizes(vhostID string) (string, error) {
 		" WHERE table_schema LIKE " + String(vhostID+`\_%`) + " GROUP BY table_schema"), nil
 }
 
+// DatabaseInfo returns the query describing each database of a vhost; rows are name, default
+// collation, number of tables and views, and bytes in data and indexes.
+func DatabaseInfo(vhostID string) (string, error) {
+	if !namePattern.MatchString(vhostID) || strings.Contains(vhostID, "_") {
+		return "", fmt.Errorf("%w: %q", ErrInvalidName, vhostID)
+	}
+	return stmts("SELECT s.schema_name, s.default_collation_name, COUNT(t.table_name), COALESCE(SUM(t.data_length + t.index_length), 0)" +
+		" FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name" +
+		" WHERE s.schema_name LIKE " + String(vhostID+`\_%`) + " GROUP BY s.schema_name, s.default_collation_name"), nil
+}
+
 // RevokeWrites takes INSERT, UPDATE, and CREATE on a vhost's databases from its primary user
 // and from writeUsers, its extra users with full privileges, while the owner is over their disk
 // limit; SELECT and DELETE stay so they can clean up (§9). Run the statements with ExecEach,

@@ -955,7 +955,7 @@ func TestAdminDashboardDomainsOpenTheVhost(t *testing.T) {
 func TestVhostPageShowsHowToConnectToEachDatabase(t *testing.T) {
 	body := vhostPage(t)
 	for _, want := range []string{
-		`<li><span><code title="DSN: mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop">v00006_shop</code>`,
+		`<td><code title="DSN: mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop">v00006_shop</code></td>`,
 		`user <code>v00006</code>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -1231,11 +1231,14 @@ func TestPagesShowTheMariaDBVersion(t *testing.T) {
 
 func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 	h, b := vhostBrowser(t)
+	lastExport := h.now.Add(-time.Hour)
 	h.agent.on("db.dumps.list", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return []ops.DumpFile{{Name: "shop.sql.gz", Size: 3 << 20, ModTime: h.now}}, nil
+		return []ops.DumpFile{{Name: "shop.sql.gz", Size: 3 << 20, ModTime: h.now},
+			{Name: "v00006_shop-20261128-101500.sql.gz", Size: 1 << 20, ModTime: lastExport},
+			{Name: "v00006_shop-20261101-090000.sql.gz", Size: 1 << 20, ModTime: lastExport.Add(-48 * time.Hour)}}, nil
 	})
-	h.agent.on("db.sizes", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return map[string]int64{"v00006_shop": 48 << 10}, nil
+	h.agent.on("db.info", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return map[string]ops.DatabaseInfo{"v00006_shop": {SizeBytes: 48 << 10, Tables: 12, Collation: "utf8mb4_unicode_ci"}}, nil
 	})
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
 	for _, want := range []string{
@@ -1246,7 +1249,8 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`action="/vhosts/v00006/databases/import" class="inline" data-confirm="Import this dump?`,
 		`<option>shop.sql.gz</option>`,
 		`<option value="shop">v00006_shop</option>`,
-		`v00006_shop</code> <span class="muted">48 KB</span></span>`,
+		`<td class="nowrap">48 KB</td><td class="wider-only">12</td><td class="wider-only">utf8mb4_unicode_ci</td>`,
+		`<td class="wide-only">` + lastExport.UTC().Format("2006-01-02 15:04 UTC") + `</td>`,
 		`<input type="checkbox" name="replace" checked> Replace`,
 	} {
 		if !strings.Contains(body, want) {
