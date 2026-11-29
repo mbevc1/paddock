@@ -1099,7 +1099,7 @@ func TestVhostsListActionsForAdmins(t *testing.T) {
 	body := admin.do("GET", "/vhosts", nil).Body.String()
 	for _, want := range []string{
 		`action="/admin/vhosts/v00001/suspend"`, `action="/admin/vhosts/v00002/resume"`,
-		`action="/admin/owners/3/impersonate" class="inline">` + "\n" + `        <input type="hidden" name="csrf" value="`,
+		`action="/admin/owners/3/impersonate" class="inline">`,
 		`<input type="hidden" name="next" value="/vhosts/v00001"><button type="submit" class="secondary small">Manage</button>`,
 		`data-confirm="Delete shop.example.com with its files and databases? Its owner is notified. Type shop.example.com to confirm." data-confirm-typed="shop.example.com"`,
 		`action="/vhosts/v00002/delete"`,
@@ -1121,6 +1121,45 @@ func TestVhostsListActionsForAdmins(t *testing.T) {
 	}
 	if !strings.Contains(body, `action="/vhosts/v00001/delete"`) {
 		t.Error("a locked admin lost Delete, which needs a fresh sign-in rather than the admin window")
+	}
+}
+
+func TestDashboardsShareTheVhostRowActions(t *testing.T) {
+	_, admin := adminOverviewHarness(t)
+	body := admin.do("GET", "/dashboard", nil).Body.String()
+	for _, want := range []string{
+		`action="/admin/vhosts/v00001/suspend"`, `action="/admin/vhosts/v00002/resume"`,
+		`data-confirm-typed="shop.example.com"`, `data-confirm-typed="blog.example.org"`,
+		`<input type="hidden" name="next" value="/dashboard">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("admin dashboard lacks %q", want)
+		}
+	}
+
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{
+			{ID: "v00001", OwnerID: 3, Status: "active", Primary: "shop.example.com"},
+			{ID: "v00002", OwnerID: 3, Status: "suspended", SuspendedBy: "owner", Primary: "blog.example.com"},
+		}, nil
+	})
+	owner := h.browser()
+	owner.login("alice", ownerPassword)
+	body = owner.do("GET", "/dashboard", nil).Body.String()
+	for _, want := range []string{
+		`action="/vhosts/v00001/disable"`, `action="/vhosts/v00002/enable"`,
+		`<span class="badge suspended">disabled</span>`,
+		`data-confirm="Delete blog.example.com with its files and databases? Type blog.example.com to confirm."`,
+		`<input type="hidden" name="next" value="/dashboard">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("owner dashboard lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "/admin/vhosts/") {
+		t.Error("the owner dashboard offers admin actions")
 	}
 }
 
