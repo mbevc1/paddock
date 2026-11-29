@@ -178,6 +178,24 @@ func (c Client) Version(ctx context.Context) (string, error) {
 	return v, nil
 }
 
+const upgradeBinary = "/usr/bin/mariadb-upgrade"
+
+// UpgradeNeeded reports whether the system tables are older than the server, so that
+// mariadb-upgrade must run; reading routines, as mariadb-dump --routines does, fails until it
+// has. MariaDB decides: the check exits 0 when an upgrade is needed and 1 when it is not.
+func (c Client) UpgradeNeeded(ctx context.Context) (bool, error) {
+	_, err := c.Run.Run(ctx, []string{upgradeBinary, "--check-if-upgrade-is-needed"}, system.Opts{})
+	var exitErr *system.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exitErr) && exitErr.ExitCode == 1:
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
 // Query runs a statement and splits its batch output into rows of tab-separated fields.
 func (c Client) Query(ctx context.Context, sql string) ([][]string, error) {
 	out, err := c.Exec(ctx, sql)

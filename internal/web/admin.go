@@ -495,6 +495,8 @@ type StatusData struct {
 	Admins      int
 	// DBServer is empty when the agent could not read it.
 	DBServer ops.DBServerView
+	// DBUpgradeNeeded says MariaDB's system tables are older than the server.
+	DBUpgradeNeeded bool
 	// HealthOK is false when the agent could not report Health.
 	HealthOK bool
 	Health   []HealthRow
@@ -579,6 +581,11 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 	if err := s.adminCall(r, "db.server.version", struct{}{}, &d.DBServer); err != nil {
 		s.log.Warn("reading the MariaDB version failed", "err", err)
 	}
+	var check ops.DBServerCheck
+	if err := s.adminCall(r, "db.server.check", struct{}{}, &check); err != nil {
+		s.log.Warn("checking MariaDB's system tables failed", "err", err)
+	}
+	d.DBUpgradeNeeded = check.UpgradeNeeded
 	var owners []ops.OwnerView
 	if !s.adminRead(w, r, "owner.list", struct{}{}, &owners) {
 		return
@@ -610,6 +617,9 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 			}
 			d.Health = append(d.Health, row)
 		}
+	}
+	if d.DBUpgradeNeeded {
+		d.Problems++
 	}
 	s.render(w, r, http.StatusOK, "status.html", Page{Title: "Server status", Data: d})
 }

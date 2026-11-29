@@ -74,3 +74,19 @@ func TestServerHealthSkipsUnitsOfInactiveVhosts(t *testing.T) {
 		}
 	}
 }
+
+func TestDBServerCheck(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	wantCode(t, web.Call(ctx, "db.server.check", owner, "", struct{}{}, nil), api.CodeForbidden)
+
+	admin := adminSession(t, e, web)
+	var got DBServerCheck
+	if err := web.Call(ctx, "db.server.check", admin, "", struct{}{}, &got); err != nil || !got.UpgradeNeeded {
+		t.Errorf("with the check exiting 0, db.server.check = %+v, %v", got, err)
+	}
+	e.run.On("/usr/bin/mariadb-upgrade").Return(system.Result{ExitCode: 1}, &system.ExitError{Program: "mariadb-upgrade", ExitCode: 1})
+	if err := web.Call(ctx, "db.server.check", admin, "", struct{}{}, &got); err != nil || got.UpgradeNeeded {
+		t.Errorf("with the check exiting 1, db.server.check = %+v, %v", got, err)
+	}
+}

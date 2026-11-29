@@ -149,3 +149,23 @@ func TestVersion(t *testing.T) {
 		t.Error("an unexpected reply passed as a version")
 	}
 }
+
+func TestUpgradeNeeded(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		err     error
+		want    bool
+		wantErr bool
+	}{
+		{nil, true, false},
+		{&system.ExitError{Program: upgradeBinary, ExitCode: 1}, false, false},
+		{&system.ExitError{Program: upgradeBinary, ExitCode: 2}, false, true},
+	} {
+		f := &system.Fake{}
+		f.On(upgradeBinary, "--check-if-upgrade-is-needed").Return(system.Result{}, tc.err)
+		got, err := (Client{Run: f}).UpgradeNeeded(ctx)
+		if got != tc.want || (err != nil) != tc.wantErr {
+			t.Errorf("with %v: UpgradeNeeded = %v, %v", tc.err, got, err)
+		}
+	}
+}
