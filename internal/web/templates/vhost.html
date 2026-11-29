@@ -58,7 +58,7 @@
   {{with $v.Databases}}<table>
     <thead><tr><th>Database</th><th>Size</th><th class="wider-only">Tables</th><th class="wider-only">Collation</th><th class="wide-only">Last export</th><th></th></tr></thead>
     <tbody>{{range $db := .}}{{$i := index $p.Data.DBInfo $db}}<tr>
-      <td><code title="DSN: mysql:unix_socket={{$p.Data.DBSocket}};dbname={{$db}}">{{$db}}</code></td>
+      <td><code title="DSN: mysql:unix_socket={{$p.Data.DBSocket}};dbname={{$db}}">{{$db}}</code>{{with $i.MyISAM}} <span class="badge warn" title="{{.}} MyISAM {{if eq . 1}}table{{else}}tables{{end}}">MyISAM</span>{{end}}</td>
       {{if $p.Data.DBInfo}}<td class="nowrap">{{size $i.SizeBytes}}</td><td class="wider-only">{{$i.Tables}}</td><td class="wider-only">{{$i.Collation}}</td>{{else}}<td class="muted">?</td><td class="wider-only muted">?</td><td class="wider-only muted">?</td>{{end}}
       <td class="wide-only">{{with index $p.Data.LastExport $db}}{{if not .IsZero}}{{time .}}{{else}}<span class="muted">never</span>{{end}}{{end}}</td>
       <td class="row-actions"><button type="button" class="secondary small" data-copy="{{pdo $db}}" hidden>Copy PHP</button>
@@ -68,6 +68,7 @@
         <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger small">Delete</button></form>{{end}}</td>
     </tr>{{end}}</tbody>
   </table>{{else}}<p class="muted">No databases.</p>{{end}}
+  {{if $p.Data.MyISAM}}<p class="banner">Databases marked MyISAM have tables that a crash can corrupt and that an export copies without a consistent snapshot. Convert each table with <code>ALTER TABLE name ENGINE=InnoDB;</code></p>{{end}}
   {{with $v.Databases}}<p class="muted">In PHP, for example:</p>
   <pre class="wrap"><code>{{pdo (index . 0)}}</code></pre>{{end}}
   {{if .Can "db.manage"}}

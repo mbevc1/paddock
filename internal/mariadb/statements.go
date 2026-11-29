@@ -172,12 +172,13 @@ func DatabaseSizes(vhostID string) (string, error) {
 }
 
 // DatabaseInfo returns the query describing each database of a vhost; rows are name, default
-// collation, number of tables and views, and bytes in data and indexes.
+// collation, number of tables and views, bytes in data and indexes, and number of MyISAM tables.
 func DatabaseInfo(vhostID string) (string, error) {
 	if !namePattern.MatchString(vhostID) || strings.Contains(vhostID, "_") {
 		return "", fmt.Errorf("%w: %q", ErrInvalidName, vhostID)
 	}
-	return stmts("SELECT s.schema_name, s.default_collation_name, COUNT(t.table_name), COALESCE(SUM(t.data_length + t.index_length), 0)" +
+	return stmts("SELECT s.schema_name, s.default_collation_name, COUNT(t.table_name), COALESCE(SUM(t.data_length + t.index_length), 0)," +
+		" COUNT(CASE WHEN t.engine = 'MyISAM' THEN 1 END)" +
 		" FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name" +
 		" WHERE s.schema_name LIKE " + String(vhostID+`\_%`) + " GROUP BY s.schema_name, s.default_collation_name"), nil
 }

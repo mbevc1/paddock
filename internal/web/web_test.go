@@ -962,6 +962,9 @@ func TestVhostPageShowsHowToConnectToEachDatabase(t *testing.T) {
 			t.Errorf("vhost page lacks %q", want)
 		}
 	}
+	if strings.Contains(body, "MyISAM") {
+		t.Error("vhost page warns about MyISAM tables it does not have")
+	}
 }
 
 func TestNewPasswordPageKeepsTheConnectionDetails(t *testing.T) {
@@ -1238,7 +1241,7 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 			{Name: "v00006_shop-20261101-090000.sql.gz", Size: 1 << 20, ModTime: lastExport.Add(-48 * time.Hour)}}, nil
 	})
 	h.agent.on("db.info", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return map[string]ops.DatabaseInfo{"v00006_shop": {SizeBytes: 48 << 10, Tables: 12, Collation: "utf8mb4_unicode_ci"}}, nil
+		return map[string]ops.DatabaseInfo{"v00006_shop": {SizeBytes: 48 << 10, Tables: 12, Collation: "utf8mb4_unicode_ci", MyISAM: 2}}, nil
 	})
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
 	for _, want := range []string{
@@ -1252,6 +1255,8 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`<td class="nowrap">48 KB</td><td class="wider-only">12</td><td class="wider-only">utf8mb4_unicode_ci</td>`,
 		`<td class="wide-only">` + lastExport.UTC().Format("2006-01-02 15:04 UTC") + `</td>`,
 		`<input type="checkbox" name="replace" checked> Replace`,
+		`v00006_shop</code> <span class="badge warn" title="2 MyISAM tables">MyISAM</span></td>`,
+		`<p class="banner">Databases marked MyISAM`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhost page lacks %q", want)

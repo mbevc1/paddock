@@ -292,6 +292,16 @@ type VhostPageData struct {
 	LastExport map[string]time.Time
 }
 
+// MyISAM reports whether any database has a MyISAM table.
+func (d VhostPageData) MyISAM() bool {
+	for _, i := range d.DBInfo {
+		if i.MyISAM > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // PHPBounds are the limits the PHP settings form offers, which the agent enforces.
 type PHPBounds struct {
 	MinMemoryMB, MaxUploadMB, MaxExecutionS int

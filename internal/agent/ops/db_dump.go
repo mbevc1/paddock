@@ -99,6 +99,7 @@ type DatabaseInfo struct {
 	SizeBytes int64  `json:"size_bytes"`
 	Tables    int    `json:"tables"`
 	Collation string `json:"collation"`
+	MyISAM    int    `json:"myisam"`
 }
 
 // databaseInfo describes each of the vhost's databases; one MariaDB does not report stays zero.
@@ -120,7 +121,7 @@ func databaseInfo(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 		return nil, h.applyFailed("reading database details", err)
 	}
 	for _, row := range rows {
-		if len(row) != 4 {
+		if len(row) != 5 {
 			return nil, fmt.Errorf("unexpected database row %q", row)
 		}
 		if _, ok := info[row[0]]; !ok {
@@ -134,7 +135,11 @@ func databaseInfo(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 		if err != nil {
 			return nil, fmt.Errorf("database size %q: %w", row[3], err)
 		}
-		info[row[0]] = DatabaseInfo{SizeBytes: size, Tables: tables, Collation: row[1]}
+		myisam, err := strconv.Atoi(row[4])
+		if err != nil {
+			return nil, fmt.Errorf("MyISAM table count %q: %w", row[4], err)
+		}
+		info[row[0]] = DatabaseInfo{SizeBytes: size, Tables: tables, Collation: row[1], MyISAM: myisam}
 	}
 	return info, nil
 }
