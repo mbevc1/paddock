@@ -11,6 +11,11 @@ on:
 
 permissions: {}
 
+env:
+  # How many releases the dnf repository keeps. Pages sites are limited to 1 GB, and each release
+  # adds about 11 MB of RPMs (§14.1); older RPMs stay on the Releases page.
+  KEEP_RELEASES: 22
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,14 +28,13 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y createrepo-c
-      # Pages sites are limited to 1 GB, so the repository keeps the last 22 releases (§14.1).
       - name: Build the dnf repository
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
           mkdir -p rpms _site
-          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 22 --exclude-drafts \
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit "$KEEP_RELEASES" --exclude-drafts \
             --exclude-pre-releases --json tagName --jq '.[].tagName')
           for tag in $tags; do
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.rpm' --dir rpms
