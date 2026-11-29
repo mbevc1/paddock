@@ -190,6 +190,21 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 		}
 	}
 
+	for _, p := range plans {
+		limits, err := store.GetLimits(ctx, p.sv.OwnerID)
+		if err != nil {
+			fail("DB connection limits of "+p.sv.ID, err)
+			continue
+		}
+		changed, err := alignConnectionLimits(ctx, store, h, p.sv, limits.MaxUserConnections)
+		for _, name := range changed {
+			res.Changed = append(res.Changed, "MariaDB user "+name)
+		}
+		if err != nil {
+			fail("DB connection limits of "+p.sv.ID, err)
+		}
+	}
+
 	if len(frontChanges) > 0 {
 		if err := h.run(ctx, apachectl, "configtest"); err != nil {
 			for i := len(frontChanges) - 1; i >= 0; i-- {

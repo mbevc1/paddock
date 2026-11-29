@@ -118,7 +118,7 @@ func newRealHarness(t *testing.T) *realHarness {
 	reg := agent.NewRegistry()
 	(&agent.Server{Registry: reg, Store: st}).RegisterJobGet()
 	ops.RegisterAdmin(reg, st, gate)
-	ops.RegisterOwners(reg, st)
+	ops.RegisterOwners(reg, st, host)
 	ops.RegisterPHP(reg, st, host)
 	ops.RegisterVhosts(reg, st, host)
 	ag := &inProcessAgent{t: t, store: st, srv: func() *agent.Server {

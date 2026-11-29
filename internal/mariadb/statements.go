@@ -126,6 +126,18 @@ func CreateUser(name, vhostID, password string, p Privileges, maxConnections int
 	), nil
 }
 
+// SetMaxConnections changes how many connections a DB user may hold at once.
+func SetMaxConnections(name string, n int) (string, error) {
+	acct, err := Account(name)
+	if err != nil {
+		return "", err
+	}
+	if n < 0 {
+		return "", fmt.Errorf("%w: connection limit %d", ErrInvalidName, n)
+	}
+	return stmts(fmt.Sprintf("ALTER USER %s WITH MAX_USER_CONNECTIONS %d", acct, n)), nil
+}
+
 // SetPassword replaces an extra user's password.
 func SetPassword(name, password string) (string, error) {
 	acct, err := Account(name)

@@ -112,6 +112,13 @@ func TestStatements(t *testing.T) {
 	if err != nil || !strings.Contains(sql, `t.table_collation LIKE 'utf8\_%' OR t.table_collation LIKE 'utf8mb3\_%'`) {
 		t.Errorf("DatabaseInfo = %q, %v", sql, err)
 	}
+	sql, err = SetMaxConnections("v00012_ro", 30)
+	if err != nil || sql != "ALTER USER 'v00012_ro'@'localhost' WITH MAX_USER_CONNECTIONS 30;\n" {
+		t.Errorf("SetMaxConnections = %q, %v", sql, err)
+	}
+	if _, err := SetMaxConnections("v00012_ro", -1); err == nil {
+		t.Error("SetMaxConnections accepted a negative limit")
+	}
 	sql, err = Connections("v00012")
 	if err != nil || !strings.Contains(sql, `u.user = 'v00012' OR u.user LIKE 'v00012\\_%'`) {
 		t.Errorf("Connections = %q, %v", sql, err)

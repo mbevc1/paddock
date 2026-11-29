@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 
 	"github.com/mbevc1/paddock/internal/agent"
@@ -414,4 +416,29 @@ func userConnections(ctx context.Context, store *state.Store, h *Host, sv state.
 		out[row[0]] = Connections{Open: open, Limit: limit}
 	}
 	return out, nil
+}
+
+// alignConnectionLimits gives the vhost's DB users the owner's connection limit, which
+// MariaDB otherwise keeps from CREATE USER. It returns the users it changed; the caller holds
+// h.mu.
+func alignConnectionLimits(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, limit int) ([]string, error) {
+	current, err := userConnections(ctx, store, h, sv)
+	if err != nil {
+		return nil, err
+	}
+	var changed []string
+	for _, name := range slices.Sorted(maps.Keys(current)) {
+		if current[name].Limit == limit {
+			continue
+		}
+		sql, err := mariadb.SetMaxConnections(name, limit)
+		if err != nil {
+			return changed, err
+		}
+		if _, err := h.db().Exec(ctx, sql); err != nil {
+			return changed, h.applyFailed("setting the connection limit of "+name, err)
+		}
+		changed = append(changed, name)
+	}
+	return changed, nil
 }

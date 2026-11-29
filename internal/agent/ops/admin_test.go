@@ -52,7 +52,6 @@ func newEnv(t *testing.T) *env {
 	e.reg = agent.NewRegistry()
 	(&agent.Server{Registry: e.reg, Store: store}).RegisterJobGet()
 	RegisterAdmin(e.reg, store, e.gate)
-	RegisterOwners(e.reg, store)
 	plat, err := platform.ForMajor(9)
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +62,7 @@ func newEnv(t *testing.T) *env {
 	e.host = &Host{Run: e.run, Files: render.Writer{Root: e.root}, FS: hfs, Platform: plat,
 		Now:        func() time.Time { return e.now },
 		WaitSocket: func(context.Context, string, string) error { return e.socketErr }}
+	RegisterOwners(e.reg, store, e.host)
 	RegisterPHP(e.reg, store, e.host)
 	RegisterVhosts(e.reg, store, e.host)
 	return e
