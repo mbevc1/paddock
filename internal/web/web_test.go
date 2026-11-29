@@ -955,7 +955,7 @@ func TestAdminDashboardDomainsOpenTheVhost(t *testing.T) {
 func TestVhostPageShowsHowToConnectToEachDatabase(t *testing.T) {
 	body := vhostPage(t)
 	for _, want := range []string{
-		`<li><code title="DSN: mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop">v00006_shop</code>`,
+		`<li><span><code title="DSN: mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop">v00006_shop</code>`,
 		`user <code>v00006</code>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -1234,6 +1234,9 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 	h.agent.on("db.dumps.list", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return []ops.DumpFile{{Name: "shop.sql.gz", Size: 3 << 20, ModTime: h.now}}, nil
 	})
+	h.agent.on("db.sizes", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return map[string]int64{"v00006_shop": 48 << 10}, nil
+	})
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
 	for _, want := range []string{
 		`action="/vhosts/v00006/databases/shop/export"`,
@@ -1243,6 +1246,7 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`action="/vhosts/v00006/databases/import" class="inline" data-confirm="Import this dump?`,
 		`<option>shop.sql.gz</option>`,
 		`<option value="shop">v00006_shop</option>`,
+		`v00006_shop</code> <span class="muted">48 KB</span></span>`,
 		`<input type="checkbox" name="replace" checked> Replace`,
 	} {
 		if !strings.Contains(body, want) {
@@ -1625,5 +1629,13 @@ func TestAdminSetPasswordMustBeChanged(t *testing.T) {
 	}
 	if rec := b.do("GET", "/dashboard", nil); rec.Code != http.StatusOK {
 		t.Errorf("dashboard after the change = %d", rec.Code)
+	}
+}
+
+func TestHumanSize(t *testing.T) {
+	for b, want := range map[int64]string{0: "0 B", 512: "512 B", 48 << 10: "48 KB", 3<<20 + 400<<10: "3.4 MB", 1288 << 20: "1.3 GB"} {
+		if got := humanSize(b); got != want {
+			t.Errorf("humanSize(%d) = %q, want %q", b, got, want)
+		}
 	}
 }

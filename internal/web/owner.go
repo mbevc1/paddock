@@ -251,6 +251,9 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		s.log.Warn("reading the MariaDB version failed", "err", err)
 	}
 	if len(d.Databases) > 0 {
+		if err := s.agentCall(r, "db.sizes", ops.VhostIDArgs{VhostID: d.ID}, &data.DBSizes); err != nil {
+			s.log.Warn("reading database sizes failed", "vhost", d.ID, "err", err)
+		}
 		if err := s.agentCall(r, "db.dumps.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Dumps); err != nil {
 			s.log.Warn("listing database dumps failed", "vhost", d.ID, "err", err)
 		}
@@ -281,6 +284,8 @@ type VhostPageData struct {
 	// Dumps are the files in the vhost's dumps directory; nil when they could not be listed.
 	Dumps    []ops.DumpFile
 	DumpsDir string
+	// DBSizes maps each database to the bytes it holds; nil when they could not be read.
+	DBSizes map[string]int64
 }
 
 // PHPBounds are the limits the PHP settings form offers, which the agent enforces.

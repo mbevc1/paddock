@@ -55,7 +55,7 @@
 <section>
   <h2 class="with-badge">Databases{{with $p.Data.DBServer.Version}} <span class="badge server">{{$p.Data.DBServer.Product}} {{.}}</span>{{end}}</h2>
   {{if $v.Databases}}<p>PHP on this vhost connects over the socket as user <code>{{$v.ID}}</code>, with no password; <code>DB_SOCKET</code> and <code>DB_USER</code> are set in its environment. Extra DB users log in with their password.</p>{{end}}
-  <ul class="items">{{range $v.Databases}}<li><code title="DSN: mysql:unix_socket={{$p.Data.DBSocket}};dbname={{.}}">{{.}}</code>
+  <ul class="items">{{range $db := $v.Databases}}<li><span><code title="DSN: mysql:unix_socket={{$p.Data.DBSocket}};dbname={{.}}">{{.}}</code>{{with $p.Data.DBSizes}} <span class="muted">{{size (index . $db)}}</span>{{end}}</span>
     <span class="actions"><button type="button" class="secondary small" data-copy="{{pdo .}}" hidden>Copy PHP</button>
     {{if $p.Can "db.manage"}}<form method="post" action="/vhosts/{{$v.ID}}/databases/{{suffix . $v.ID}}/export" class="inline">
       <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary small">Export</button></form>
@@ -78,7 +78,7 @@
   {{if and $v.Databases (.Can "db.manage")}}
   <h3>Import and export</h3>
   <p class="muted">Upload <code>.sql</code>, <code>.sql.gz</code>, <code>.sql.bz2</code> or <code>.zip</code> dumps over SFTP into <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>; exports are written there too, compressed. An import runs as <code>{{$v.ID}}</code>, so it reaches only this vhost's databases.</p>
-  <ul class="items">{{range .Data.Dumps}}<li><code>{{.Name}}</code> <span class="muted">{{mb .Size}} · {{time .ModTime}}</span></li>{{else}}<li class="muted">No dumps in <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>.</li>{{end}}</ul>
+  <ul class="items">{{range .Data.Dumps}}<li><code>{{.Name}}</code> <span class="muted">{{size .Size}} · {{time .ModTime}}</span></li>{{else}}<li class="muted">No dumps in <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>.</li>{{end}}</ul>
   {{with .Data.Dumps}}<form method="post" action="/vhosts/{{$v.ID}}/databases/import" class="inline" data-confirm="Import this dump? With Replace ticked, everything in the database is deleted first; otherwise the dump runs on top of what is there.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Dump <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>

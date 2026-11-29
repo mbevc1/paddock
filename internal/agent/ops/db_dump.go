@@ -67,6 +67,17 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return dumps, nil
 	}})
+	r.Register(agent.Op{Name: "db.sizes", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[VhostIDArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+		if err != nil {
+			return nil, err
+		}
+		return databaseSizes(ctx, store, h, sv)
+	}})
 	r.Register(agent.Op{Name: "db.import", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBImportArgs](c)
 		if err != nil {
@@ -81,6 +92,41 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return exportDatabase(ctx, store, h, c.Actor, args)
 	}})
+}
+
+// databaseSizes returns the bytes each of the vhost's databases holds in data and indexes;
+// one without tables holds 0.
+func databaseSizes(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) (map[string]int64, error) {
+	names, err := store.ListDatabases(ctx, sv.N)
+	if err != nil {
+		return nil, err
+	}
+	sizes := make(map[string]int64, len(names))
+	for _, n := range names {
+		sizes[n] = 0
+	}
+	sql, err := mariadb.DatabaseSizes(sv.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := h.db().Query(ctx, sql)
+	if err != nil {
+		return nil, h.applyFailed("reading database sizes", err)
+	}
+	for _, row := range rows {
+		if len(row) != 2 {
+			return nil, fmt.Errorf("unexpected database size row %q", row)
+		}
+		if _, ok := sizes[row[0]]; !ok {
+			continue
+		}
+		size, err := strconv.ParseInt(row[1], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("database size %q: %w", row[1], err)
+		}
+		sizes[row[0]] = size
+	}
+	return sizes, nil
 }
 
 // beginDump checks that the database belongs to the vhost and marks the vhost busy, so it has
