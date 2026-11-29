@@ -1,0 +1,1 @@
+{{define "db-connections"}}{{with .}}<span class="muted nowrap">{{.Open}}{{if .Limit}} of {{.Limit}}{{end}} {{if and (not .Limit) (eq .Open 1)}}connection{{else}}connections{{end}}</span>{{if and .Limit (ge .Open .Limit)}} <span class="badge warn">at limit</span>{{end}}{{end}}{{end}}

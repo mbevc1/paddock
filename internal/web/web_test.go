@@ -436,6 +436,7 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 		"/security/password", "/security/totp/begin", "/security/totp/confirm", "/security/totp/disable", "/security/recovery",
 		"/vhosts/v00001/delete", "/vhosts/v00001/databases/app/delete", "/vhosts/v00001/dbusers/ro/delete",
 		"/vhosts/v00001/dbusers/ro/password", "/vhosts/v00001/dbpassword", "/vhosts/v00001/databases/import",
+		"/vhosts/v00001/dumps/delete",
 		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})
@@ -1240,6 +1241,9 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 			{Name: "v00006_shop-20261128-101500.sql.gz", Size: 1 << 20, ModTime: lastExport},
 			{Name: "v00006_shop-20261101-090000.sql.gz", Size: 1 << 20, ModTime: lastExport.Add(-48 * time.Hour)}}, nil
 	})
+	h.agent.on("dbuser.connections", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return map[string]ops.Connections{"v00006": {Open: 1, Limit: 20}, "v00006_report": {Open: 5, Limit: 5}}, nil
+	})
 	h.agent.on("db.info", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return map[string]ops.DatabaseInfo{"v00006_shop": {SizeBytes: 48 << 10, Tables: 12, Collation: "utf8mb4_unicode_ci", MyISAM: 2}}, nil
 	})
@@ -1259,6 +1263,8 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`<input type="checkbox" name="replace" checked> Replace`,
 		`v00006_shop</code> <span class="badge warn" title="2 MyISAM tables">MyISAM</span></td>`,
 		`<p class="banner">Databases marked MyISAM`,
+		`user <code>v00006</code> (<span class="muted nowrap">1 of 20 connections</span>), with no password`,
+		`<span class="badge">read</span> <span class="muted nowrap">5 of 5 connections</span> <span class="badge warn">at limit</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhost page lacks %q", want)

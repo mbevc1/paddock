@@ -54,7 +54,7 @@
 
 <section>
   <h2 class="with-badge">Databases{{with $p.Data.DBServer.Version}} <span class="badge server">{{$p.Data.DBServer.Product}} {{.}}</span>{{end}}</h2>
-  {{if $v.Databases}}<p>PHP on this vhost connects over the socket as user <code>{{$v.ID}}</code>, with no password; <code>DB_SOCKET</code> and <code>DB_USER</code> are set in its environment. Extra DB users log in with their password.</p>{{end}}
+  {{if $v.Databases}}<p>PHP on this vhost connects over the socket as user <code>{{$v.ID}}</code>{{with index $p.Data.Connections $v.ID}} ({{template "db-connections" .}}){{end}}, with no password; <code>DB_SOCKET</code> and <code>DB_USER</code> are set in its environment. Extra DB users log in with their password.</p>{{end}}
   {{with $v.Databases}}<table>
     <thead><tr><th>Database</th><th>Size</th><th class="wider-only">Tables</th><th class="wider-only">Collation</th><th class="wide-only">Last export</th><th></th></tr></thead>
     <tbody>{{range $db := .}}{{$i := index $p.Data.DBInfo $db}}<tr>
@@ -97,7 +97,7 @@
   </form>{{end}}
   {{end}}
   <h3>Extra DB users</h3>
-  <ul class="items">{{range $v.DBUsers}}<li><code>{{.Name}}</code> <span class="badge">{{.Grants}}</span>
+  <ul class="items">{{range $v.DBUsers}}<li><code>{{.Name}}</code> <span class="badge">{{.Grants}}</span> {{template "db-connections" (index $p.Data.Connections .Name)}}
     {{if $p.Can "db.manage"}}<span class="actions">
     <form method="post" action="/vhosts/{{$v.ID}}/dbusers/{{suffix .Name $v.ID}}/password" class="inline">
       <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary small">New password</button></form>

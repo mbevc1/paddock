@@ -261,6 +261,11 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		}
 		data.LastExport = lastExports(d.Databases, data.Dumps)
 	}
+	if len(d.Databases) > 0 || len(d.DBUsers) > 0 {
+		if err := s.agentCall(r, "dbuser.connections", ops.VhostIDArgs{VhostID: d.ID}, &data.Connections); err != nil {
+			s.log.Warn("reading DB connections failed", "vhost", d.ID, "err", err)
+		}
+	}
 	return data, true
 }
 
@@ -291,6 +296,8 @@ type VhostPageData struct {
 	DBInfo map[string]ops.DatabaseInfo
 	// LastExport is when each database was last exported into the dumps directory.
 	LastExport map[string]time.Time
+	// Connections maps each DB user to its connections; a user missing from it shows none.
+	Connections map[string]*ops.Connections
 }
 
 // MyISAM reports whether any database has a MyISAM table.

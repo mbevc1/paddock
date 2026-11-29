@@ -183,6 +183,18 @@ func DatabaseInfo(vhostID string) (string, error) {
 		" WHERE s.schema_name LIKE " + String(vhostID+`\_%`) + " GROUP BY s.schema_name, s.default_collation_name"), nil
 }
 
+// Connections returns the query listing a vhost's DB users; rows are name, the connection
+// limit MariaDB enforces (0 for none of its own), and connections open now.
+func Connections(vhostID string) (string, error) {
+	if !namePattern.MatchString(vhostID) || strings.Contains(vhostID, "_") {
+		return "", fmt.Errorf("%w: %q", ErrInvalidName, vhostID)
+	}
+	return stmts("SELECT u.user, u.max_user_connections, COUNT(p.id)" +
+		" FROM mysql.user u LEFT JOIN information_schema.processlist p ON p.user = u.user" +
+		" WHERE u.host = 'localhost' AND (u.user = " + String(vhostID) + " OR u.user LIKE " + String(vhostID+`\_%`) + ")" +
+		" GROUP BY u.user, u.max_user_connections"), nil
+}
+
 // RevokeWrites takes INSERT, UPDATE, and CREATE on a vhost's databases from its primary user
 // and from writeUsers, its extra users with full privileges, while the owner is over their disk
 // limit; SELECT and DELETE stay so they can clean up (§9). Run the statements with ExecEach,

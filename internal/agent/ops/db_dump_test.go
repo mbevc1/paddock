@@ -360,3 +360,14 @@ func TestDBDumpsDelete(t *testing.T) {
 		t.Errorf("another owner deleting: %v", err)
 	}
 }
+
+func TestDBUserConnections(t *testing.T) {
+	e, web, owner, _ := dumpVhost(t)
+	e.run.OnCall(func(c system.Call) bool { return strings.Contains(string(c.Stdin), "information_schema.processlist") }).
+		Return(system.Result{Stdout: []byte("v00001\t20\t4\nv00001_gone\t5\t1\n")}, nil)
+	var got map[string]Connections
+	if err := web.Call(context.Background(), "dbuser.connections", owner, "", VhostIDArgs{VhostID: "v00001"}, &got); err != nil ||
+		len(got) != 1 || got["v00001"] != (Connections{Open: 4, Limit: 20}) {
+		t.Errorf("dbuser.connections = %v, %v", got, err)
+	}
+}
