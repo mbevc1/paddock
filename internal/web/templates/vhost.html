@@ -77,7 +77,7 @@
   {{end}}
   {{if and $v.Databases (.Can "db.manage")}}
   <h3>Import and export</h3>
-  <p class="muted">Upload <code>.sql</code> or <code>.sql.gz</code> dumps over SFTP into <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>; exports are written there too, compressed. An import runs as <code>{{$v.ID}}</code>, so it reaches only this vhost's databases.</p>
+  <p class="muted">Upload <code>.sql</code>, <code>.sql.gz</code>, <code>.sql.bz2</code> or <code>.zip</code> dumps over SFTP into <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>; exports are written there too, compressed. An import runs as <code>{{$v.ID}}</code>, so it reaches only this vhost's databases.</p>
   <ul class="items">{{range .Data.Dumps}}<li><code>{{.Name}}</code> <span class="muted">{{mb .Size}} · {{time .ModTime}}</span></li>{{else}}<li class="muted">No dumps in <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>.</li>{{end}}</ul>
   {{with .Data.Dumps}}<form method="post" action="/vhosts/{{$v.ID}}/databases/import" class="inline" data-confirm="Import this dump? With Replace ticked, everything in the database is deleted first; otherwise the dump runs on top of what is there.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">

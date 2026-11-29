@@ -1,11 +1,16 @@
 package ops
 
 import (
+	"archive/zip"
+	"bufio"
+	"compress/bzip2"
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -160,15 +165,11 @@ func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 		return nil, api.Errorf(api.CodeInvalidArgument, "%s/%s cannot be read", DumpsDir, args.File)
 	}
 	defer src.Close()
-	var in io.Reader = src
-	if strings.HasSuffix(args.File, ".gz") {
-		gz, err := gzip.NewReader(src)
-		if err != nil {
-			return nil, api.Errorf(api.CodeInvalidArgument, "%s is not a gzip file", args.File)
-		}
-		defer gz.Close()
-		in = gz
+	in, closeIn, err := dumpReader(src, args.File)
+	if err != nil {
+		return nil, api.Errorf(api.CodeInvalidArgument, "%s: %v", args.File, err)
 	}
+	defer closeIn()
 	if args.Replace {
 		sql, err := mariadb.RecreateDatabase(name)
 		if err != nil {
@@ -186,6 +187,52 @@ func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 		return nil, dumpFailed(h, "importing "+args.File+" into "+name, err)
 	}
 	return DumpResult{Database: name, File: args.File}, nil
+}
+
+// dumpReader returns the SQL in a dump, by its name: plain .sql, .sql.gz, .sql.bz2, or a .zip
+// holding exactly one .sql file. It checks the format before anything reads further, so a
+// mislabelled file is refused before an import with Replace empties the database.
+func dumpReader(src *os.File, name string) (io.Reader, func(), error) {
+	nothing := func() {}
+	switch {
+	case strings.HasSuffix(name, ".sql.gz"):
+		gz, err := gzip.NewReader(src)
+		if err != nil {
+			return nil, nothing, errors.New("not a gzip file")
+		}
+		return gz, func() { _ = gz.Close() }, nil
+	case strings.HasSuffix(name, ".sql.bz2"):
+		br := bufio.NewReader(src)
+		if magic, err := br.Peek(3); err != nil || string(magic) != "BZh" {
+			return nil, nothing, errors.New("not a bzip2 file")
+		}
+		return bzip2.NewReader(br), nothing, nil
+	case strings.HasSuffix(name, ".zip"):
+		fi, err := src.Stat()
+		if err != nil {
+			return nil, nothing, err
+		}
+		zr, err := zip.NewReader(src, fi.Size())
+		if err != nil {
+			return nil, nothing, errors.New("not a zip file")
+		}
+		var sqlFiles []*zip.File
+		for _, f := range zr.File {
+			if !f.FileInfo().IsDir() && strings.HasSuffix(strings.ToLower(f.Name), ".sql") {
+				sqlFiles = append(sqlFiles, f)
+			}
+		}
+		if len(sqlFiles) != 1 {
+			return nil, nothing, fmt.Errorf("a zip must hold exactly one .sql file, this one holds %d", len(sqlFiles))
+		}
+		rc, err := sqlFiles[0].Open()
+		if err != nil {
+			return nil, nothing, fmt.Errorf("%s in the zip cannot be read", sqlFiles[0].Name)
+		}
+		return rc, func() { _ = rc.Close() }, nil
+	default:
+		return src, nothing, nil
+	}
 }
 
 func exportDatabase(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args DBArgs) (any, error) {
