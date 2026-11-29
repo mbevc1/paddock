@@ -22,7 +22,7 @@ import (
 const (
 	cookieName      = "__Host-pd_session"
 	ownerIdle       = 30 * time.Minute
-	adminIdle       = 15 * time.Minute
+	adminIdle       = 20 * time.Minute
 	absoluteLife    = 12 * time.Hour
 	stepUpWindow    = 5 * time.Minute
 	touchInterval   = time.Minute

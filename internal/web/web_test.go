@@ -374,9 +374,15 @@ func TestSessionExpiry(t *testing.T) {
 	admin.login("root-admin", ownerPassword)
 	admin.do("POST", "/login/totp", url.Values{"code": {"123456"}})
 
-	h.now = h.now.Add(16 * time.Minute)
+	h.now = h.now.Add(19 * time.Minute)
+	for name, b := range map[string]*browser{"owner": owner, "admin": admin} {
+		if rec := b.do("GET", "/security", nil); rec.Code != http.StatusOK {
+			t.Errorf("%s after 19 idle minutes = %d", name, rec.Code)
+		}
+	}
+	h.now = h.now.Add(21 * time.Minute)
 	if rec := owner.do("GET", "/security", nil); rec.Code != http.StatusOK {
-		t.Errorf("owner after 16 idle minutes = %d", rec.Code)
+		t.Errorf("owner after 21 idle minutes = %d", rec.Code)
 	}
 	wantRedirect(t, admin.do("GET", "/security", nil), "/login")
 

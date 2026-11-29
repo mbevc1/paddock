@@ -473,7 +473,7 @@ Collaborators are phase 3.
 ### 11.3 Sessions and requests
 
 - Session token: 32 random bytes, stored as SHA-256 in `web.db`. Cookie `__Host-pd_session`, `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`.
-- Owners: 30 min idle, 12 h absolute. Admins: 15 min idle, 12 h absolute. Rotate the token on login and privilege change.
+- Owners: 30 min idle, 12 h absolute. Admins: 20 min idle, 12 h absolute. Rotate the token on login and privilege change.
 - State-changing requests: `Origin` must equal the panel origin, plus a per-session CSRF token (form field or `X-CSRF-Token` header).
 - Rate limiting per IP and per account with exponential backoff (1 s doubling to 15 min).
 - Step-up (re-enter password or TOTP if the last check is older than 5 min): password, email, MFA changes, SSH keys, access accounts, deletions, API tokens.
