@@ -143,6 +143,7 @@ table { width: 100%; border-collapse: collapse; background: var(--card); }
 tbody tr:hover { background: var(--bg); }
 td.row-actions { text-align: right; white-space: nowrap; }
 td.row-actions .inline { margin: 0; }
+td.row-actions .inline + .inline { margin-left: .35rem; }
 td code { white-space: nowrap; }
 th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: .85rem; color: var(--muted); font-weight: 600; }
@@ -159,4 +160,5 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
   section.flush th:last-child, section.flush td:last-child { padding-right: .75rem; }
   td.row-actions { white-space: normal; }
   td.row-actions .inline { display: flex; justify-content: flex-end; margin-bottom: .25rem; }
+  td.row-actions .inline + .inline { margin-left: 0; }
 }

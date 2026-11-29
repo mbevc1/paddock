@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/mbevc1/paddock/internal/agent/ops"
 )
 
 // Page is what every template receives.
@@ -63,11 +65,25 @@ var funcs = template.FuncMap{
 	"pdo": func(db string) string {
 		return "$db = new PDO('mysql:unix_socket=' . getenv('DB_SOCKET') . ';dbname=" + db + "', getenv('DB_USER'));"
 	},
+	"vhostRow": func(p Page, v ops.VhostView, admin, locked bool, next string) VhostRow {
+		return VhostRow{Page: p, V: v, Admin: admin, Locked: locked, Next: next}
+	},
 	// suffix returns the part of a database or DB user name after "<vhost id>_".
 	"suffix": func(name, vhostID string) string { return strings.TrimPrefix(name, vhostID+"_") },
 }
 
-// parsePages builds one template set per page, each with the shared layout.
+// VhostRow is what the shared vhost row buttons in _vhost_row.html need. Admin is an admin
+// not acting as an owner; Locked says admin actions need a TOTP code; Next is the page to
+// return to.
+type VhostRow struct {
+	Page   Page
+	V      ops.VhostView
+	Admin  bool
+	Locked bool
+	Next   string
+}
+
+// parsePages builds one template set per page, each with the shared layout and partials.
 func parsePages() (map[string]*template.Template, error) {
 	entries, err := fs.Glob(templateFiles, "templates/*.html")
 	if err != nil {
@@ -76,10 +92,10 @@ func parsePages() (map[string]*template.Template, error) {
 	pages := map[string]*template.Template{}
 	for _, e := range entries {
 		name := strings.TrimPrefix(e, "templates/")
-		if name == "layout.html" {
+		if name == "layout.html" || strings.HasPrefix(name, "_") {
 			continue
 		}
-		t, err := template.New(name).Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", e)
+		t, err := template.New(name).Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", "templates/_*.html", e)
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", name, err)
 		}
