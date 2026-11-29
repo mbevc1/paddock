@@ -3,6 +3,9 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -173,8 +176,8 @@ func TestOwnerConnectionLimitReachesExistingDBUsers(t *testing.T) {
 	if err := set(LimitsArgs{MaxDatabases: ptr(4)}); err != nil {
 		t.Fatal(err)
 	}
-	if got := altered(mark); len(got) != 0 {
-		t.Errorf("a change to another limit altered DB users: %q", got)
+	if got := e.run.Commands()[mark:]; len(got) != 0 {
+		t.Errorf("a limit kept only in state.db ran %q", got)
 	}
 
 	mark = len(e.run.Calls())
@@ -194,5 +197,65 @@ func TestOwnerConnectionLimitReachesExistingDBUsers(t *testing.T) {
 	}
 	if l, _ := e.store.GetLimits(ctx, owner.OwnerID); l.MaxUserConnections != 40 {
 		t.Errorf("limits not saved when applying them failed: %+v", l)
+	}
+}
+
+func TestOwnerLimitsReachRunningVhosts(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	admin := adminSession(t, e, web)
+	set := func(limits LimitsArgs) []string {
+		t.Helper()
+		mark := len(e.run.Calls())
+		if err := web.Call(ctx, "owner.limits.set", admin, "", OwnerLimitsArgs{OwnerID: owner.OwnerID, Limits: limits}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return e.run.Commands()[mark:]
+	}
+	read := func(rel string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(e.root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	slice := fmt.Sprintf("etc/systemd/system/paddock-owner-%d.slice", owner.OwnerID)
+
+	cmds := set(LimitsArgs{MemoryMaxMB: ptr(1536), CPUQuotaPct: ptr(150), TasksMax: ptr(300)})
+	if got := read(slice); !strings.Contains(got, "MemoryMax=1536M") || !strings.Contains(got, "CPUQuota=150%") || !strings.Contains(got, "TasksMax=300") {
+		t.Errorf("owner slice after the change:\n%s", got)
+	}
+	if !slices.Contains(cmds, "/usr/bin/systemctl daemon-reload") {
+		t.Errorf("the new slice was not loaded: %q", cmds)
+	}
+
+	cmds = set(LimitsArgs{PMMaxChildren: ptr(4)})
+	if got := read("etc/paddock/fpm/v00001.conf"); !strings.Contains(got, "pm.max_children = 4") {
+		t.Errorf("FPM pool after the change:\n%s", got)
+	}
+	if !slices.Contains(cmds, "/usr/bin/systemctl reload paddock-php83-fpm@v00001.service") {
+		t.Errorf("FPM was not reloaded: %q", cmds)
+	}
+	for _, c := range cmds {
+		if strings.Contains(c, "restart") || strings.Contains(c, "paddock-php83-fpm@.service") {
+			t.Errorf("an owner's limit change ran %q", c)
+		}
+	}
+
+	cmds = set(LimitsArgs{DiskMB: ptr(20480)})
+	if !slices.Contains(cmds, "/usr/sbin/xfs_quota -x -c limit -p bhard=20480m 1 /srv/www") {
+		t.Errorf("the new disk limit was not set: %q", cmds)
+	}
+
+	e.run.OnCall(func(c system.Call) bool { return slices.Contains(c.Argv, xfsReport) }).
+		Return(system.Result{Stdout: []byte("#1  2097152  0  20971520  00 [--------]\n")}, nil)
+	cmds = set(LimitsArgs{DiskMB: ptr(1024)})
+	if !slices.Contains(cmds, "/usr/sbin/xfs_quota -x -c limit -p bhard=2097152k 1 /srv/www") ||
+		slices.Contains(cmds, "/usr/sbin/xfs_quota -x -c limit -p bhard=1024m 1 /srv/www") {
+		t.Errorf("a disk limit below current use did not freeze the vhost: %q", cmds)
+	}
+	if q, _ := e.store.GetQuotaState(ctx, owner.OwnerID); !q.Enforced {
+		t.Error("the owner is not marked over their disk limit")
 	}
 }

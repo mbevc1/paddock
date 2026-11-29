@@ -423,3 +423,29 @@ func TestReconcileAlignsDBConnectionLimits(t *testing.T) {
 		t.Errorf("reconcile ran %q", altered)
 	}
 }
+
+func TestReconcileSetsDiskLimitsUnlessFrozen(t *testing.T) {
+	ctx := context.Background()
+	e, _, owner, _ := activeVhost(t)
+	const limit = "/usr/sbin/xfs_quota -x -c limit -p bhard=10240m 1 /srv/www"
+	mark := len(e.run.Calls())
+	if res, err := Reconcile(ctx, e.store, e.host); err != nil || len(res.Errors) != 0 {
+		t.Fatalf("Reconcile = %+v, %v", res, err)
+	}
+	if cmds := e.run.Commands()[mark:]; !slices.Contains(cmds, limit) {
+		t.Errorf("reconcile did not set the disk limit: %q", cmds)
+	}
+
+	if err := e.store.SetQuotaState(ctx, owner.OwnerID, state.QuotaState{Enforced: true}); err != nil {
+		t.Fatal(err)
+	}
+	mark = len(e.run.Calls())
+	if _, err := Reconcile(ctx, e.store, e.host); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range e.run.Commands()[mark:] {
+		if strings.Contains(c, "limit -p bhard") {
+			t.Errorf("reconcile lifted a frozen vhost's limit: %q", c)
+		}
+	}
+}

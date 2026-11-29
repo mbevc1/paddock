@@ -122,9 +122,7 @@ func displayName(name string) error {
 
 // RegisterOwners adds owner.create, owner.update, owner.delete, and owner.limits.set.
 //
-// Limit changes are recorded here; rendering them into owner slices and FPM pools happens
-// when vhosts are applied or reconciled. A new connection limit reaches the owner's DB users
-// at once.
+// A limit change reaches the owner's running vhosts at once: see applyOwnerLimits.
 func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "owner.create", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerCreateArgs](c)
@@ -196,35 +194,51 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		if err := store.SetLimits(ctx, args.OwnerID, limits); err != nil {
 			return nil, err
 		}
-		if limits.MaxUserConnections == current.MaxUserConnections {
-			return nil, nil
-		}
-		return nil, applyConnectionLimit(ctx, store, h, args.OwnerID, limits.MaxUserConnections)
+		return nil, applyOwnerLimits(ctx, store, h, args.OwnerID, current, limits)
 	}})
 }
 
-// applyConnectionLimit sets the owner's DB users to limit. The limits are already saved, so a
-// failure names the vhosts left behind, which the next reconcile retries.
-func applyConnectionLimit(ctx context.Context, store *state.Store, h *Host, ownerID int64, limit int) error {
-	vhosts, err := store.ListVhosts(ctx, ownerID)
-	if err != nil {
-		return err
+// hostLimitsChanged reports whether limits enforced on the host, rather than only checked
+// against state.db, differ.
+func hostLimitsChanged(a, b state.Limits) bool {
+	return a.MemoryMaxMB != b.MemoryMaxMB || a.CPUQuotaPct != b.CPUQuotaPct || a.TasksMax != b.TasksMax ||
+		a.PMMaxChildren != b.PMMaxChildren || a.MaxUserConnections != b.MaxUserConnections || a.DiskMB != b.DiskMB
+}
+
+// applyOwnerLimits brings the owner's vhosts to limits just saved by reconciling them: owner
+// slice, FPM pools, DB connection limits, and XFS limits. A new disk limit re-measures the
+// owner first, so crossing it freezes or releases the vhosts now rather than at the next
+// usage scan. The limits stay saved on failure, and the next reconcile retries.
+func applyOwnerLimits(ctx context.Context, store *state.Store, h *Host, ownerID int64, old, limits state.Limits) error {
+	if !hostLimitsChanged(old, limits) {
+		return nil
+	}
+	left := func(what string) error {
+		return api.Errorf(api.CodeApplyFailed, "limits saved, but %s; a reconcile retries it", what)
+	}
+	diskChanged := old.DiskMB != limits.DiskMB
+	var m measurement
+	if diskChanged {
+		var err error
+		if m, err = measure(ctx, h); err != nil {
+			h.logger().Error("measuring disk use failed", "err", err)
+			return left("measuring disk use failed")
+		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var failed []string
-	for _, sv := range vhosts {
-		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
-			continue
-		}
-		if _, err := alignConnectionLimits(ctx, store, h, sv, limit); err != nil {
-			h.logger().Error("setting DB connection limits failed", "vhost", sv.ID, "err", err)
-			failed = append(failed, sv.ID)
+	if diskChanged {
+		if err := enforceOwner(ctx, store, h, ownerID, m); err != nil {
+			h.logger().Error("checking the new disk limit failed", "owner", ownerID, "err", err)
+			return left("checking disk use against the new limit failed")
 		}
 	}
-	if len(failed) > 0 {
-		return api.Errorf(api.CodeApplyFailed, "limits saved, but the connection limit of %s could not be set; a reconcile retries it",
-			strings.Join(failed, ", "))
+	res, err := reconcileOwner(ctx, store, h, ownerID)
+	if err != nil {
+		return err
+	}
+	if len(res.Errors) > 0 {
+		return left("applying them left " + problems(len(res.Errors)) + ": " + strings.Join(res.Errors, "; "))
 	}
 	return nil
 }
