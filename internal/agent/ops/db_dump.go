@@ -28,11 +28,12 @@ const (
 )
 
 // DBImportArgs are the arguments of db.import: a dump in the vhost's dumps directory and the
-// database, by suffix, it is loaded into.
+// database, by suffix, it is loaded into. Replace empties the database first.
 type DBImportArgs struct {
 	VhostID string `json:"vhost_id"`
 	Suffix  string `json:"suffix"`
 	File    string `json:"file"`
+	Replace bool   `json:"replace"`
 }
 
 // DumpResult names the database and dump of a finished import or export.
@@ -143,6 +144,13 @@ func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 		return nil, err
 	}
 	defer done()
+	// While the quota is enforced the vhost cannot write to its databases, so an import would
+	// fail, and with Replace it would fail after emptying the database.
+	if q, err := store.GetQuotaState(ctx, sv.OwnerID); err != nil {
+		return nil, err
+	} else if q.Enforced {
+		return nil, api.Errorf(api.CodeLimitExceeded, "%v", state.ErrDiskLimit)
+	}
 	src, err := h.FS.OpenDump(BaseWWW, sv.ID, args.File, sv.UID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, api.Errorf(api.CodeNotFound, "%s/%s not found", DumpsDir, args.File)
@@ -160,6 +168,15 @@ func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 		}
 		defer gz.Close()
 		in = gz
+	}
+	if args.Replace {
+		sql, err := mariadb.RecreateDatabase(name)
+		if err != nil {
+			return nil, invalidArg(err)
+		}
+		if _, err := h.db().Exec(ctx, sql); err != nil {
+			return nil, h.applyFailed("emptying "+name, err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()

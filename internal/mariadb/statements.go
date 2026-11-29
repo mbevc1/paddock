@@ -79,6 +79,19 @@ func DropDatabase(name string) (string, error) {
 	return stmts("DROP DATABASE IF EXISTS " + db), nil
 }
 
+// RecreateDatabase empties a database by dropping and creating it again. Its grants outlive
+// the drop, so the vhost keeps exactly the rights it had, including any quota revoke.
+func RecreateDatabase(name string) (string, error) {
+	db, err := Ident(name)
+	if err != nil {
+		return "", err
+	}
+	return stmts(
+		"DROP DATABASE IF EXISTS "+db,
+		fmt.Sprintf("CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", db),
+	), nil
+}
+
 // RevokeDatabase takes the primary user's grant on a database, which outlives a dropped
 // database otherwise. Run it with ExecEach, allowing NoSuchGrant.
 func RevokeDatabase(name, primary string) ([]string, error) {

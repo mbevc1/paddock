@@ -1243,6 +1243,7 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`action="/vhosts/v00006/databases/import" class="inline" data-confirm="Import this dump?`,
 		`<option>shop.sql.gz</option>`,
 		`<option value="shop">v00006_shop</option>`,
+		`<input type="checkbox" name="replace" checked> Replace`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhost page lacks %q", want)
@@ -1261,14 +1262,14 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		path string
 		form url.Values
 	}{
-		{"/vhosts/v00006/databases/import", url.Values{"file": {"shop.sql.gz"}, "database": {"shop"}}},
+		{"/vhosts/v00006/databases/import", url.Values{"file": {"shop.sql.gz"}, "database": {"shop"}, "replace": {"on"}}},
 		{"/vhosts/v00006/databases/shop/export", url.Values{}},
 	} {
 		if rec := b.do("POST", post.path, post.form); rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/jobs/") {
 			t.Errorf("POST %s = %d %q", post.path, rec.Code, rec.Header().Get("Location"))
 		}
 	}
-	if imported != (ops.DBImportArgs{VhostID: "v00006", Suffix: "shop", File: "shop.sql.gz"}) || exported != (ops.DBArgs{VhostID: "v00006", Suffix: "shop"}) {
+	if imported != (ops.DBImportArgs{VhostID: "v00006", Suffix: "shop", File: "shop.sql.gz", Replace: true}) || exported != (ops.DBArgs{VhostID: "v00006", Suffix: "shop"}) {
 		t.Errorf("asked the agent to import %+v and export %+v", imported, exported)
 	}
 }

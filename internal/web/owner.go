@@ -367,7 +367,8 @@ func (s *Server) exportDatabase(w http.ResponseWriter, r *http.Request) {
 // importDatabase loads a dump from the vhost's dumps directory; it can drop and replace
 // tables, so it needs a fresh sign-in like a deletion.
 func (s *Server) importDatabase(w http.ResponseWriter, r *http.Request) {
-	args := ops.DBImportArgs{VhostID: r.PathValue("id"), Suffix: r.PostFormValue("database"), File: r.PostFormValue("file")}
+	args := ops.DBImportArgs{VhostID: r.PathValue("id"), Suffix: r.PostFormValue("database"), File: r.PostFormValue("file"),
+		Replace: r.PostFormValue("replace") != ""}
 	s.startJob(w, r, "db.import", args, vhostPath(r), vhostPath(r))
 }
 

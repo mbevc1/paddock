@@ -184,3 +184,65 @@ func TestDumpsListAndBusyVhost(t *testing.T) {
 		t.Errorf("deleting a vhost during an import = %s %+v", status, apiErr)
 	}
 }
+
+func TestDBImportReplace(t *testing.T) {
+	e, _, _, run := dumpVhost(t)
+	writeDump(t, e, "shop.sql", []byte("CREATE TABLE t (id int);\n"))
+	dropAt := func() (drop, load int) {
+		drop, load = -1, -1
+		for i, c := range e.run.Calls() {
+			if strings.Contains(string(c.Stdin), "DROP DATABASE IF EXISTS `v00001_shop`") {
+				drop = i
+			}
+			if slices.Contains(c.Argv, "--one-database") {
+				load = i
+			}
+		}
+		return drop, load
+	}
+
+	if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: "missing.sql", Replace: true}); status != state.JobFailed || apiErr.Code != api.CodeNotFound {
+		t.Fatalf("import of a missing dump = %s %+v", status, apiErr)
+	}
+	if drop, _ := dropAt(); drop >= 0 {
+		t.Error("a missing dump emptied the database")
+	}
+
+	if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: "shop.sql"}); status != state.JobSucceeded {
+		t.Fatalf("import = %s %+v", status, apiErr)
+	}
+	if drop, _ := dropAt(); drop >= 0 {
+		t.Error("an import without Replace emptied the database")
+	}
+
+	mark := len(e.run.Calls())
+	if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: "shop.sql", Replace: true}); status != state.JobSucceeded {
+		t.Fatalf("import with Replace = %s %+v", status, apiErr)
+	}
+	if drop, load := dropAt(); drop < 0 || load < drop {
+		t.Errorf("Replace did not empty the database before loading the dump (drop %d, load %d)", drop, load)
+	}
+	for _, c := range e.run.Calls()[mark:] {
+		if strings.Contains(string(c.Stdin), "GRANT") && strings.Contains(string(c.Stdin), "v00001\\_shop") {
+			t.Errorf("Replace granted rights again: %q", c.Stdin)
+		}
+	}
+}
+
+func TestDBImportRefusedWhileTheQuotaIsEnforced(t *testing.T) {
+	e, _, _, run := dumpVhost(t)
+	writeDump(t, e, "shop.sql", []byte("x"))
+	sv := vhostState(t, e)
+	if err := e.store.SetQuotaState(context.Background(), sv.OwnerID, state.QuotaState{Enforced: true}); err != nil {
+		t.Fatal(err)
+	}
+	mark := len(e.run.Calls())
+	if status, apiErr, _ := run("db.import", DBImportArgs{VhostID: "v00001", Suffix: "shop", File: "shop.sql", Replace: true}); status != state.JobFailed || apiErr.Code != api.CodeLimitExceeded {
+		t.Errorf("import while the quota is enforced = %s %+v", status, apiErr)
+	}
+	for _, c := range e.run.Calls()[mark:] {
+		if strings.Contains(string(c.Stdin), "DROP DATABASE") || slices.Contains(c.Argv, mariadbBin) {
+			t.Errorf("an import refused for the quota still ran %q", c.Argv)
+		}
+	}
+}
