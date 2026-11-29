@@ -117,6 +117,26 @@ out=$( (check_apache) 2>&1) && fail "check_apache passed a failing configtest"
 apachectl() { echo "Syntax OK"; }
 (check_apache) >/dev/null 2>&1 || fail "check_apache failed a passing configtest"
 unset -f apachectl
+# configure_mariadb runs mariadb-upgrade only when the system tables are older than the server.
+for needed in 0 1; do
+	(
+		calls="$WORK/mariadb-calls"
+		: >"$calls"
+		step() { :; }
+		changed() { return 1; }
+		systemctl() { :; }
+		mariadb() { echo unix_socket; }
+		mariadb-upgrade() {
+			echo "$*" >>"$calls"
+			[[ $1 != --check-if-upgrade-is-needed ]] || return "$needed"
+		}
+		CHANGED=()
+		configure_mariadb
+		grep -qx -- --silent "$calls"
+		[[ $? -eq $needed ]]
+	) || fail "configure_mariadb with mariadb-upgrade --check-if-upgrade-is-needed exiting $needed"
+done
+
 (PATH=/nonexistent check_apache) >/dev/null 2>&1 || fail "check_apache failed without Apache installed"
 
 port_users() { [[ $1 == "$BUSY_PORT" ]] && echo "$BUSY_BY"; }
