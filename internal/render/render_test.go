@@ -208,6 +208,25 @@ func TestRejectsUnvalidatedInput(t *testing.T) {
 	}
 }
 
+func TestJailMountUnitFitsSystemd(t *testing.T) {
+	v, err := NewVhost(12, 3, "8.3", "müller-söhne.de", nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := v.JailMountUnit(), `srv-jail-v00012-xn\x2d\x2dmller\x2dshne\x2dkcb9d.de.mount`; got != want {
+		t.Errorf("IDN jail unit = %q, want %q", got, want)
+	}
+
+	label := strings.Repeat("a-", 31) + "a"
+	long := strings.Join([]string{label, label, label}, ".") + ".com"
+	if _, err := NewVhost(12, 3, "8.3", long, nil, 10); !errors.Is(err, validate.ErrInvalid) || !strings.Contains(err.Error(), "too long for its SFTP folder") {
+		t.Errorf("a domain whose jail unit name is too long: %v", err)
+	}
+	if _, err := NewVhost(12, 3, "8.3", "shop.example.com", []string{long}, 10); err != nil {
+		t.Errorf("a long alias, which needs no jail unit: %v", err)
+	}
+}
+
 func TestMountUnitName(t *testing.T) {
 	for in, want := range map[string]string{
 		"/srv/jail/v00012/shop.example.com": "srv-jail-v00012-shop.example.com.mount",
