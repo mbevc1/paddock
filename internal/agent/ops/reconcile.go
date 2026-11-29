@@ -29,12 +29,39 @@ func registerReconcile(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, err
 		}
 		if len(res.Errors) > 0 {
-			return nil, api.Errorf(api.CodeApplyFailed, "reconcile left %d problems: %s", len(res.Errors), strings.Join(res.Errors, "; "))
+			return nil, api.Errorf(api.CodeApplyFailed, "reconcile left %s: %s", problems(len(res.Errors)), strings.Join(res.Errors, "; "))
 		}
 		return res, nil
 	}
 	r.Register(agent.Op{Name: "reconcile.all", Class: agent.ClassAdmin, Long: true, Handler: handler})
 	r.Register(agent.Op{Name: "reconcile.run", Class: agent.ClassRoot, Handler: handler})
+}
+
+// maxProblem bounds the cause reported for one reconcile problem.
+const maxProblem = 300
+
+// problem names a reconcile step that failed and why, on one line, for the admins' notice.
+// Reconcile's commands handle no secrets, so their messages may be shown.
+func problem(what string, err error) string {
+	if err == nil {
+		return what
+	}
+	msg := err.Error()
+	if e := api.AsError(err); e != nil {
+		msg = e.Message
+	}
+	msg = strings.Join(strings.Fields(msg), " ")
+	if len(msg) > maxProblem {
+		msg = strings.ToValidUTF8(msg[:maxProblem], "") + "..."
+	}
+	return what + ": " + msg
+}
+
+func problems(n int) string {
+	if n == 1 {
+		return "1 problem"
+	}
+	return fmt.Sprintf("%d problems", n)
 }
 
 // reconciler collects one reconcile's file changes.
@@ -74,7 +101,7 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 	rc := &reconciler{h: h, res: &res}
 	fail := func(what string, err error) {
 		h.logger().Error("reconcile: "+what, "err", err)
-		res.Errors = append(res.Errors, what)
+		res.Errors = append(res.Errors, problem(what, err))
 	}
 
 	versions, err := store.ListPHPVersions(ctx)
@@ -113,7 +140,7 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 	var frontChanges []*render.Change
 	for _, sv := range vhosts {
 		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
-			fail(fmt.Sprintf("vhost %s is %s; resolve it before reconciling", sv.ID, sv.Status), errors.New(string(sv.Status)))
+			fail(fmt.Sprintf("vhost %s is %s; resolve it before reconciling", sv.ID, sv.Status), nil)
 			continue
 		}
 		res.Vhosts++
@@ -277,7 +304,8 @@ func removeLegacyJailMount(ctx context.Context, h *Host, id string) error {
 	}
 	unit := legacyJailUnit(id)
 	if err := h.stopUnit(ctx, unit); err != nil {
-		return err
+		return api.Errorf(api.CodeApplyFailed, "unmounting the old site folder failed, so it was left in place; "+
+			"an open SFTP session can hold it: close the session, then run paddock reconcile --all")
 	}
 	if _, err := h.Files.Remove("/etc/systemd/system/" + unit); err != nil {
 		return err
@@ -377,7 +405,7 @@ func ReconcileOnVersionChange(ctx context.Context, store *state.Store, h *Host, 
 		return err
 	}
 	if len(res.Errors) > 0 {
-		msg := fmt.Sprintf("Reconciling vhosts for version %s left %d problems: %s", version, len(res.Errors), strings.Join(res.Errors, "; "))
+		msg := fmt.Sprintf("Reconciling vhosts for version %s left %s: %s", version, problems(len(res.Errors)), strings.Join(res.Errors, "; "))
 		if _, err := store.AppendEvent(ctx, state.Event{Kind: state.EventApplyFailed, Message: msg}); err != nil {
 			return err
 		}
