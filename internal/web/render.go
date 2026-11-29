@@ -55,6 +55,7 @@ var funcs = template.FuncMap{
 	"size":   humanSize,
 	"mb":     func(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) },
 	"join":   strings.Join,
+	"labels": func(domain string) []string { return strings.Split(domain, ".") },
 	"has": func(list []string, v string) bool {
 		for _, x := range list {
 			if x == v {

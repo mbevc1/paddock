@@ -1,5 +1,8 @@
 {{/* Shared by every vhost list. Called with vhostRow: .Page, .V (the vhost), .Admin (an admin
 not acting as an owner), .Locked (admin actions need a TOTP code) and .Next (the page to return to). */}}
+{{/* A domain that may wrap after each dot on narrow screens. */}}
+{{define "domain"}}{{range $i, $l := labels .}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}{{end}}
+
 {{define "vhost-status"}}{{if eq .SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{.Status}}">{{.Status}}</span>{{end}}{{end}}
 
 {{define "vhost-actions"}}{{$p := .Page}}{{$v := .V}}{{$deletable := or (eq $v.Status "active") (eq $v.Status "suspended")}}
