@@ -1189,6 +1189,28 @@ func TestVhostsPageFiltersByStatus(t *testing.T) {
 	}
 }
 
+func TestStatusPageAsksForMariaDBUpgrade(t *testing.T) {
+	h, admin := adminOverviewHarness(t)
+	h.agent.on("db.server.version", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerView{Product: "MariaDB", Version: "10.11.10"}, nil
+	})
+	needed := false
+	h.agent.on("db.server.check", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerCheck{UpgradeNeeded: needed}, nil
+	})
+	const hint = "Run <code>mariadb-upgrade</code> as root on the server"
+	if body := admin.do("GET", "/admin/status", nil).Body.String(); strings.Contains(body, hint) {
+		t.Error("the status page asks for mariadb-upgrade when it is not needed")
+	}
+	needed = true
+	body := admin.do("GET", "/admin/status", nil).Body.String()
+	for _, want := range []string{hint, `10.11.10 <span class="badge suspended">upgrade needed</span>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("status page lacks %q", want)
+		}
+	}
+}
+
 func TestPagesShowTheMariaDBVersion(t *testing.T) {
 	h, b := vhostBrowser(t)
 	h.agent.on("db.server.version", func(*api.Actor, string, json.RawMessage) (any, error) {

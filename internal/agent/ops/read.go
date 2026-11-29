@@ -23,6 +23,12 @@ type VhostView struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+// DBServerCheck is what an admin needs to do to the database server: UpgradeNeeded means its
+// system tables are older than the server, and mariadb-upgrade must run.
+type DBServerCheck struct {
+	UpgradeNeeded bool `json:"upgrade_needed"`
+}
+
 // DBServerView is the database server's product and version.
 type DBServerView struct {
 	Product string `json:"product"`
@@ -210,6 +216,14 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, h.applyFailed("reading the MariaDB version", err)
 		}
 		return DBServerView{Product: "MariaDB", Version: v}, nil
+	}})
+
+	r.Register(agent.Op{Name: "db.server.check", Class: agent.ClassAdmin, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		needed, err := h.db().UpgradeNeeded(ctx)
+		if err != nil {
+			return nil, h.applyFailed("checking MariaDB's system tables", err)
+		}
+		return DBServerCheck{UpgradeNeeded: needed}, nil
 	}})
 
 	r.Register(agent.Op{Name: "php.version.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
