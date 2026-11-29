@@ -396,6 +396,12 @@ configure_mariadb() {
 	if changed /etc/my.cnf.d/; then systemctl restart mariadb.service; fi
 	mariadb -N -e "SELECT priv FROM mysql.global_priv WHERE User = 'root' AND Host = 'localhost'" |
 		grep -q unix_socket || die "MariaDB root does not authenticate with unix_socket"
+	# A MariaDB older than this server's, such as one upgraded from 10.5, leaves its system tables
+	# behind, and reading routines then fails; the check exits 0 only when they need upgrading.
+	if mariadb-upgrade --check-if-upgrade-is-needed >/dev/null 2>&1; then
+		mariadb-upgrade --silent || die "mariadb-upgrade failed; run it by hand to see why"
+		CHANGED+=("MariaDB system tables")
+	fi
 }
 
 enable_services() {
