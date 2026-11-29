@@ -127,7 +127,7 @@ func TestReconcileSuspendedWithAccess(t *testing.T) {
 	cmds := e.run.Commands()[mark:]
 	for _, want := range []string{
 		"/usr/bin/systemctl disable --now paddock-httpd@v00001.service",
-		"/usr/bin/systemctl enable --now srv-jail-v00001-site.mount",
+		"/usr/bin/systemctl enable --now srv-jail-v00001-shop.example.com.mount",
 	} {
 		if !slices.Contains(cmds, want) {
 			t.Errorf("missing %q in %q", want, cmds)
@@ -320,5 +320,47 @@ func TestReconcileOnVersionChangeRetriesAfterStopping(t *testing.T) {
 	}
 	if events, _ := e.store.ListEvents(ctx, 0, 10); len(events) != 1 || !strings.Contains(events[0].Message, "retries at its next start") {
 		t.Errorf("events = %+v", events)
+	}
+}
+
+func TestReconcileMovesTheJailOffSite(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	legacyDir := filepath.Join(e.root, "srv/jail/v00001/site")
+	legacyUnit := filepath.Join(e.root, "etc/systemd/system/srv-jail-v00001-site.mount")
+	if err := os.Mkdir(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyUnit, []byte("[Mount]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mark := len(e.run.Calls())
+	if res, err := Reconcile(ctx, e.store, e.host); err != nil || len(res.Errors) != 0 {
+		t.Fatalf("Reconcile = %+v, %v", res, err)
+	}
+	cmds := e.run.Commands()[mark:]
+	disable := slices.Index(cmds, "/usr/bin/systemctl disable --now srv-jail-v00001-site.mount")
+	enable := slices.Index(cmds, "/usr/bin/systemctl enable --now srv-jail-v00001-shop.example.com.mount")
+	if disable < 0 || enable < disable || !slices.Contains(cmds[disable:enable], "/usr/bin/systemctl daemon-reload") {
+		t.Errorf("commands = %q", cmds)
+	}
+	for _, p := range []string{legacyDir, legacyUnit} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", p, err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(e.root, "srv/jail/v00001/shop.example.com")); err != nil || !fi.IsDir() {
+		t.Errorf("the domain's jail directory = %v, %v", fi, err)
+	}
+
+	mark = len(e.run.Calls())
+	if _, err := Reconcile(ctx, e.store, e.host); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range e.run.Commands()[mark:] {
+		if strings.Contains(c, "-site.mount") {
+			t.Errorf("a second reconcile touched the old mount: %q", c)
+		}
 	}
 }

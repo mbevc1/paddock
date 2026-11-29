@@ -59,7 +59,7 @@ func goldenFiles(t *testing.T) map[string]File {
 		"front-acme":      must(Front(v, FrontOptions{TLS: TLSACME})),
 		"front-upload":    must(Front(v, FrontOptions{TLS: TLSUpload})),
 		"front-suspended": must(Front(v, FrontOptions{TLS: TLSACME, Suspended: true})),
-		"mount-site":      must(JailMount(v)),
+		"mount-jail":      must(JailMount(v)),
 		"tmpfiles":        must(Tmpfiles(v)),
 	}
 	return files
@@ -122,7 +122,7 @@ func TestMatchesSpecification(t *testing.T) {
 		"backend-httpd": backend,
 		"fpm":           string(files["fpm"].Data),
 		"front-acme":    string(files["front-acme"].Data),
-		"mount-site":    string(files["mount-site"].Data),
+		"mount-jail":    string(files["mount-jail"].Data),
 	}
 	for name, path := range map[string]string{
 		"panel-http": "etc/httpd/conf.d/paddock-01-panel.conf",
@@ -208,12 +208,32 @@ func TestRejectsUnvalidatedInput(t *testing.T) {
 	}
 }
 
+func TestJailMountUnitFitsSystemd(t *testing.T) {
+	v, err := NewVhost(12, 3, "8.3", "müller-söhne.de", nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := v.JailMountUnit(), `srv-jail-v00012-xn\x2d\x2dmller\x2dshne\x2dkcb9d.de.mount`; got != want {
+		t.Errorf("IDN jail unit = %q, want %q", got, want)
+	}
+
+	label := strings.Repeat("a-", 31) + "a"
+	long := strings.Join([]string{label, label, label}, ".") + ".com"
+	if _, err := NewVhost(12, 3, "8.3", long, nil, 10); !errors.Is(err, validate.ErrInvalid) || !strings.Contains(err.Error(), "too long for its SFTP folder") {
+		t.Errorf("a domain whose jail unit name is too long: %v", err)
+	}
+	if _, err := NewVhost(12, 3, "8.3", "shop.example.com", []string{long}, 10); err != nil {
+		t.Errorf("a long alias, which needs no jail unit: %v", err)
+	}
+}
+
 func TestMountUnitName(t *testing.T) {
 	for in, want := range map[string]string{
-		"/srv/jail/v00012/site":     "srv-jail-v00012-site.mount",
-		"/srv/jail/v00012/opt/remi": "srv-jail-v00012-opt-remi.mount",
-		"/srv/a-b":                  `srv-a\x2db.mount`,
-		"/":                         "-.mount",
+		"/srv/jail/v00012/shop.example.com": "srv-jail-v00012-shop.example.com.mount",
+		"/srv/jail/v00012/my-site.org":      `srv-jail-v00012-my\x2dsite.org.mount`,
+		"/srv/jail/v00012/opt/remi":         "srv-jail-v00012-opt-remi.mount",
+		"/srv/a-b":                          `srv-a\x2db.mount`,
+		"/":                                 "-.mount",
 	} {
 		if got := MountUnitName(in); got != want {
 			t.Errorf("MountUnitName(%q) = %q, want %q", in, got, want)

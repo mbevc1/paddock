@@ -177,7 +177,7 @@ func TestRedTeam(t *testing.T) {
 			t.Errorf("A's SFTP root lists %q", got)
 		}
 		local := filepath.Join(t.TempDir(), "got")
-		sftpBatch(t, key, a, "-get /srv/www/"+b+"/private/secret.txt "+local+"\n-get /site/../../"+b+"/private/secret.txt "+local+"\n")
+		sftpBatch(t, key, a, "-get /srv/www/"+b+"/private/secret.txt "+local+"\n-get /"+aDomain+"/../../"+b+"/private/secret.txt "+local+"\n")
 		if data, err := os.ReadFile(local); err == nil {
 			noToken(t, "A's SFTP fetching B's file", string(data))
 		}

@@ -127,9 +127,19 @@ func NewVhost(n int, ownerID int64, php, primary string, aliases []string, pmMax
 		seen[canon] = true
 		domains = append(domains, canon)
 	}
-	return Vhost{n: n, id: id, ownerID: ownerID, php: p, domains: domains, pmMaxChildren: pmMaxChildren,
-		phpSettings: DefaultPHPSettings}, nil
+	v := Vhost{n: n, id: id, ownerID: ownerID, php: p, domains: domains, pmMaxChildren: pmMaxChildren,
+		phpSettings: DefaultPHPSettings}
+	if unit := v.JailMountUnit(); len(unit) > maxUnitName {
+		return Vhost{}, fmt.Errorf("%w: primary domain %s is too long for its SFTP folder: the mount unit name would be %d characters, and systemd allows %d",
+			validate.ErrInvalid, v.Primary(), len(unit), maxUnitName)
+	}
+	return v, nil
 }
+
+// maxUnitName is the longest unit name systemd accepts, which also fits a file name. The jail
+// mount unit escapes each "-" in the primary domain as \x2d, so a long, hyphenated domain can
+// exceed it.
+const maxUnitName = 255
 
 // WithPHP returns the vhost with its PHP limits replaced; memoryCapMB is the owner's memory
 // limit, which the PHP memory limit may not exceed.
@@ -171,6 +181,13 @@ func (v Vhost) Aliases() []string { return v.domains[1:] }
 
 // HTTPDUnit returns the backend unit instance, for example "paddock-httpd@v00012.service".
 func (v Vhost) HTTPDUnit() string { return "paddock-httpd@" + v.id + ".service" }
+
+// JailDir is where the vhost's files appear in its SFTP jail: a directory named after the
+// primary domain, which never changes, so an SFTP user sees which site they are in.
+func (v Vhost) JailDir() string { return "/srv/jail/" + v.id + "/" + v.Primary() }
+
+// JailMountUnit is the mount unit that binds the vhost's files to JailDir.
+func (v Vhost) JailMountUnit() string { return MountUnitName(v.JailDir()) }
 
 // FPMUnit returns the FPM unit instance for the vhost's PHP version.
 func (v Vhost) FPMUnit() string { return "paddock-php" + v.php.Tag() + "-fpm@" + v.id + ".service" }

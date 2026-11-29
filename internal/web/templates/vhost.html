@@ -77,8 +77,8 @@
   {{end}}
   {{if and $v.Databases (.Can "db.manage")}}
   <h3>Import and export</h3>
-  <p class="muted">Upload <code>.sql</code> or <code>.sql.gz</code> dumps over SFTP into <code>{{.Data.DumpsDir}}/</code>; exports are written there too, compressed. An import runs as <code>{{$v.ID}}</code>, so it reaches only this vhost's databases.</p>
-  <ul class="items">{{range .Data.Dumps}}<li><code>{{.Name}}</code> <span class="muted">{{mb .Size}} · {{time .ModTime}}</span></li>{{else}}<li class="muted">No dumps in <code>{{.Data.DumpsDir}}/</code>.</li>{{end}}</ul>
+  <p class="muted">Upload <code>.sql</code> or <code>.sql.gz</code> dumps over SFTP into <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>; exports are written there too, compressed. An import runs as <code>{{$v.ID}}</code>, so it reaches only this vhost's databases.</p>
+  <ul class="items">{{range .Data.Dumps}}<li><code>{{.Name}}</code> <span class="muted">{{mb .Size}} · {{time .ModTime}}</span></li>{{else}}<li class="muted">No dumps in <code>{{$v.Primary}}/{{.Data.DumpsDir}}/</code>.</li>{{end}}</ul>
   {{with .Data.Dumps}}<form method="post" action="/vhosts/{{$v.ID}}/databases/import" class="inline" data-confirm="Import this dump? Its statements run against the database and can drop or replace its tables.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Dump <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>
@@ -110,9 +110,9 @@
   <p>Upload files over SFTP; SCP clients work too, since they speak SFTP. There is no shell access.</p>
   {{with $v.Access}}{{$host := $p.Data.SSHHost}}
   <div class="connect">
-    <p>Account <code>{{.Account}}</code>, server <code>{{$host}}</code>, port 22. Files go into <code>public/</code>, the web root.</p>
+    <p>Account <code>{{.Account}}</code>, server <code>{{$host}}</code>, port 22. The site is the <code>{{$v.Primary}}/</code> folder; files go into <code>{{$v.Primary}}/public/</code>, the web root.</p>
     <pre><code>sftp {{.Account}}@{{$host}}</code></pre>
-    <pre><code>scp -r ./site/* {{.Account}}@{{$host}}:public/</code></pre>
+    <pre><code>scp -r ./* {{.Account}}@{{$host}}:{{$v.Primary}}/public/</code></pre>
     {{with $p.Data.HostKeys}}
     <p class="muted">On the first connection, check that the client shows one of these server fingerprints:</p>
     <ul class="items">{{range .}}<li><span class="badge">{{.Type}}</span> <code>{{.Fingerprint}}</code></li>{{end}}</ul>

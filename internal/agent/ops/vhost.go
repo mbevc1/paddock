@@ -386,7 +386,7 @@ func applyVhost(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, v 
 		return h.applyFailed("creating the jail", err)
 	}
 	undo.add(func(context.Context) error { return h.FS.RemoveTree(BaseJail, id) })
-	if err := h.FS.Mkdir(BaseJail, id+"/site", 0o755, 0, 0); err != nil {
+	if err := h.FS.Mkdir(BaseJail, id+"/"+v.Primary(), 0o755, 0, 0); err != nil {
 		return h.applyFailed("creating the jail", err)
 	}
 
@@ -401,8 +401,7 @@ func applyVhost(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, v 
 	undo.add(func(ctx context.Context) error { return h.run(ctx, systemctl, "daemon-reload") })
 
 	// A failed enable --now can leave the unit enabled, so its undo is registered first.
-	mount := render.MountUnitName(BaseJail + "/" + id + "/site")
-	for _, unit := range []string{mount, v.FPMUnit(), v.HTTPDUnit()} {
+	for _, unit := range []string{v.JailMountUnit(), v.FPMUnit(), v.HTTPDUnit()} {
 		undo.add(func(ctx context.Context) error { return h.run(ctx, systemctl, "disable", "--now", unit) })
 		if err := step("starting "+unit, systemctl, "enable", "--now", unit); err != nil {
 			return err
@@ -508,8 +507,7 @@ func (h *Host) stopUnit(ctx context.Context, unit string) error {
 
 func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, v render.Vhost) error {
 	id, uid := sv.ID, strconv.Itoa(sv.UID)
-	mount := render.MountUnitName(BaseJail + "/" + id + "/site")
-	for _, unit := range []string{v.HTTPDUnit(), v.FPMUnit(), mount} {
+	for _, unit := range []string{v.HTTPDUnit(), v.FPMUnit(), v.JailMountUnit()} {
 		if err := h.stopUnit(ctx, unit); err != nil {
 			return err
 		}
@@ -586,7 +584,7 @@ func ownFiles(v render.Vhost) []string {
 		"/etc/systemd/system/" + v.FPMUnit() + ".d/10-sandbox.conf",
 		fmt.Sprintf("/etc/systemd/system/user-%d.slice.d/limits.conf", v.UID()),
 		"/etc/tmpfiles.d/paddock-" + v.ID() + ".conf",
-		"/etc/systemd/system/" + render.MountUnitName(BaseJail+"/"+v.ID()+"/site"),
+		"/etc/systemd/system/" + v.JailMountUnit(),
 	}
 }
 
