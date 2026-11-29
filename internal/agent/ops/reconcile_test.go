@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -183,7 +184,7 @@ func TestReconcileKeepsTheRunningConfigWhenACheckFails(t *testing.T) {
 	e.run.On("/usr/sbin/httpd", "-t").Fail("Syntax error").Times(1)
 	mark := len(e.run.Calls())
 	res, err := Reconcile(ctx, e.store, e.host)
-	if err != nil || len(res.Errors) != 1 || res.Errors[0] != "units of v00001" {
+	if err != nil || len(res.Errors) != 1 || res.Errors[0] != "units of v00001: checking the backend config of v00001 failed: fake exited with code 1" {
 		t.Fatalf("Reconcile = %+v, %v", res, err)
 	}
 	if b, _ := os.ReadFile(backend); string(b) != "# hand edit\n" {
@@ -267,6 +268,42 @@ func TestReconcileOperations(t *testing.T) {
 	}
 }
 
+func TestReconcileExplainsABusyOldJailMount(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	if err := os.Mkdir(filepath.Join(e.root, "srv/jail/v00001/site"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.run.On("/usr/bin/systemctl", "disable", "--now", "srv-jail-v00001-site.mount").Fail("target is busy").Times(1)
+	res, err := Reconcile(ctx, e.store, e.host)
+	if err != nil || len(res.Errors) != 1 || !strings.Contains(res.Errors[0], "an open SFTP session can hold it") {
+		t.Fatalf("Reconcile = %+v, %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, "srv/jail/v00001/site")); err != nil {
+		t.Errorf("the busy old jail directory was removed: %v", err)
+	}
+}
+
+func TestReconcileProblemsCarryTheirCause(t *testing.T) {
+	long := strings.Repeat("x", maxProblem+50)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{nil, "step"},
+		{errors.New("line one\nline  two"), "step: line one line two"},
+		{api.Errorf(api.CodeApplyFailed, "reloading failed"), "step: reloading failed"},
+		{errors.New(long), "step: " + long[:maxProblem] + "..."},
+	} {
+		if got := problem("step", tc.err); got != tc.want {
+			t.Errorf("problem(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+	}
+	if problems(1) != "1 problem" || problems(3) != "3 problems" {
+		t.Error("problem counts are not pluralized")
+	}
+}
+
 func TestReconcileOnVersionChange(t *testing.T) {
 	ctx := context.Background()
 	e, _, _, _ := activeVhost(t)
@@ -296,7 +333,7 @@ func TestReconcileOnVersionChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(events) != 1 || events[0].Kind != state.EventApplyFailed || events[0].OwnerID != 0 ||
-		!strings.Contains(events[0].Message, "version 0.5.2 left 1 problems: vhost v00001 is failed") {
+		!strings.Contains(events[0].Message, "version 0.5.2 left 1 problem: vhost v00001 is failed; resolve it before reconciling") {
 		t.Errorf("events = %+v", events)
 	}
 	if v, _ := e.store.ReconciledVersion(ctx); v != "0.5.2" {
