@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -322,5 +324,39 @@ func TestDBInfo(t *testing.T) {
 	if err := web.Call(context.Background(), "db.info", owner, "", VhostIDArgs{VhostID: "v00001"}, &got); err != nil || len(got) != 1 ||
 		got["v00001_shop"] != (DatabaseInfo{SizeBytes: 3145728, Tables: 12, Collation: "utf8mb4_unicode_ci", MyISAM: 2}) {
 		t.Errorf("db.info = %v, %v", got, err)
+	}
+}
+
+func TestDBDumpsDelete(t *testing.T) {
+	e, web, owner, _ := dumpVhost(t)
+	writeDump(t, e, "old.sql.gz", []byte("x"))
+	del := func(file string) error {
+		return web.Call(context.Background(), "db.dumps.delete", owner, "", DumpArgs{VhostID: "v00001", File: file}, nil)
+	}
+
+	e.host.mu.Lock()
+	e.host.dumping = map[string]bool{"v00001": true}
+	e.host.mu.Unlock()
+	if err := del("old.sql.gz"); api.AsError(err) == nil || api.AsError(err).Code != api.CodeConflict {
+		t.Errorf("deleting during an import or export: %v", err)
+	}
+	e.host.mu.Lock()
+	e.host.dumping = nil
+	e.host.mu.Unlock()
+
+	if err := del("old.sql.gz"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, "srv/www/v00001", DumpsDir, "old.sql.gz")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the dump is still there: %v", err)
+	}
+	for file, code := range map[string]api.Code{"old.sql.gz": api.CodeNotFound, "../x.sql": api.CodeInvalidArgument} {
+		if err := del(file); api.AsError(err) == nil || api.AsError(err).Code != code {
+			t.Errorf("deleting %s: %v, want %s", file, err, code)
+		}
+	}
+	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: owner.OwnerID + 1}
+	if err := web.Call(context.Background(), "db.dumps.delete", other, "", DumpArgs{VhostID: "v00001", File: "x.sql"}, nil); api.AsError(err) == nil || api.AsError(err).Code != api.CodeNotFound {
+		t.Errorf("another owner deleting: %v", err)
 	}
 }

@@ -41,13 +41,19 @@ type DBImportArgs struct {
 	Replace bool   `json:"replace"`
 }
 
+// DumpArgs name a dump in a vhost's dumps directory.
+type DumpArgs struct {
+	VhostID string `json:"vhost_id"`
+	File    string `json:"file"`
+}
+
 // DumpResult names the database and dump of a finished import or export.
 type DumpResult struct {
 	Database string `json:"database"`
 	File     string `json:"file"`
 }
 
-// registerDumps adds db.info, db.dumps.list, db.import, and db.export. Imports and exports run
+// registerDumps adds db.info, db.dumps.list, db.dumps.delete, db.import, and db.export. Imports and exports run
 // as the vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user,
 // so they reach only the databases granted to it.
 func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
@@ -92,6 +98,38 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return exportDatabase(ctx, store, h, c.Actor, args)
 	}})
+	r.Register(agent.Op{Name: "db.dumps.delete", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[DumpArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return nil, deleteDump(ctx, store, h, c.Actor, args)
+	}})
+}
+
+// deleteDump removes a dump, unless an import or export is running: it may be reading or
+// writing that file.
+func deleteDump(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args DumpArgs) error {
+	if err := validate.DumpFile(args.File); err != nil {
+		return invalidArg(err)
+	}
+	sv, err := usableVhost(ctx, store, h, actor, args.VhostID)
+	if err != nil {
+		return err
+	}
+	defer h.mu.Unlock()
+	if h.dumping[sv.ID] {
+		return api.Errorf(api.CodeConflict, "an import or export of %s is running", sv.ID)
+	}
+	switch err := h.FS.DeleteDump(BaseWWW, sv.ID, args.File, sv.UID); {
+	case errors.Is(err, fs.ErrNotExist):
+		return api.Errorf(api.CodeNotFound, "dump %s not found", args.File)
+	case errors.Is(err, validate.ErrInvalid):
+		return api.Errorf(api.CodeInvalidArgument, "%s is not a dump this panel can delete", args.File)
+	case err != nil:
+		return h.applyFailed("deleting a dump", err)
+	}
+	return nil
 }
 
 // DatabaseInfo describes one of a vhost's databases.

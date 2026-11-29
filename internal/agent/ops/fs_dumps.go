@@ -191,3 +191,27 @@ func (f *HostFS) RemoveDump(base, vhostDir, name string, uid int) error {
 	}
 	return nil
 }
+
+// DeleteDump deletes a dump the owner asked to remove. Like ListDumps, it touches only a
+// regular file owned by uid.
+func (f *HostFS) DeleteDump(base, vhostDir, name string, uid int) error {
+	if err := validate.DumpFile(name); err != nil {
+		return err
+	}
+	dir, err := f.openDumps(base, vhostDir, uid, false)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	var st unix.Stat_t
+	if err := unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return &fs.PathError{Op: "stat", Path: name, Err: err}
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || !f.owns(st.Uid, uid) {
+		return fmt.Errorf("%w: %s is not a regular file owned by uid %d", validate.ErrInvalid, name, uid)
+	}
+	if err := unix.Unlinkat(int(dir.Fd()), name, 0); err != nil {
+		return &fs.PathError{Op: "remove", Path: name, Err: err}
+	}
+	return nil
+}

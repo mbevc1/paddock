@@ -1249,6 +1249,8 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`<h3>Import and export</h3>`,
 		`over SFTP into <code>shop.example.com/dumps/</code>`,
 		`<li><code>shop.sql.gz</code> <span class="muted">3.0 MB`,
+		`action="/vhosts/v00006/dumps/delete" class="inline" data-confirm="Delete shop.sql.gz? It cannot be recovered."`,
+		`<input type="hidden" name="file" value="shop.sql.gz">`,
 		`action="/vhosts/v00006/databases/import" class="inline" data-confirm="Import this dump?`,
 		`<option>shop.sql.gz</option>`,
 		`<option value="shop">v00006_shop</option>`,
@@ -1265,6 +1267,13 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 
 	var imported ops.DBImportArgs
 	var exported ops.DBArgs
+	var deleted ops.DumpArgs
+	h.agent.on("db.dumps.delete", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		return nil, json.Unmarshal(raw, &deleted)
+	})
+	if rec := b.do("POST", "/vhosts/v00006/dumps/delete", url.Values{"file": {"shop.sql.gz"}}); rec.Code != http.StatusSeeOther || deleted != (ops.DumpArgs{VhostID: "v00006", File: "shop.sql.gz"}) {
+		t.Errorf("deleting a dump = %d, asked the agent to delete %+v", rec.Code, deleted)
+	}
 	h.agent.on("db.import", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
 		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, json.Unmarshal(raw, &imported)
 	})

@@ -38,6 +38,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDatabase})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/{suffix}/export", Perm: PermDatabases, Handler: s.exportDatabase})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/databases/import", Perm: PermDatabases, StepUp: true, Handler: s.importDatabase})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dumps/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDump})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers", Perm: PermDatabases, Handler: s.createDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/password", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
@@ -403,6 +404,10 @@ func (s *Server) importDatabase(w http.ResponseWriter, r *http.Request) {
 	args := ops.DBImportArgs{VhostID: r.PathValue("id"), Suffix: r.PostFormValue("database"), File: r.PostFormValue("file"),
 		Replace: r.PostFormValue("replace") != ""}
 	s.startJob(w, r, "db.import", args, vhostPath(r), vhostPath(r))
+}
+
+func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {
+	s.simpleAction(w, r, "db.dumps.delete", ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")}, "Dump deleted.")
 }
 
 func (s *Server) deleteDBUser(w http.ResponseWriter, r *http.Request) {
