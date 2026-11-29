@@ -50,6 +50,7 @@ var funcs = template.FuncMap{
 		}
 		return t.UTC().Format("2006-01-02 15:04 UTC")
 	},
+	"date":   func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 	"static": staticURL,
 	"size":   humanSize,
 	"mb":     func(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) },

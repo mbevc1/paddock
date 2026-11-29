@@ -963,8 +963,10 @@ func TestVhostPageShowsHowToConnectToEachDatabase(t *testing.T) {
 			t.Errorf("vhost page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "MyISAM") {
-		t.Error("vhost page warns about MyISAM tables it does not have")
+	for _, unwanted := range []string{"MyISAM", "utf8mb3"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("vhost page mentions %s tables it does not have", unwanted)
+		}
 	}
 }
 
@@ -1245,7 +1247,7 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		return map[string]ops.Connections{"v00006": {Open: 1, Limit: 20}, "v00006_report": {Open: 5, Limit: 5}}, nil
 	})
 	h.agent.on("db.info", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return map[string]ops.DatabaseInfo{"v00006_shop": {SizeBytes: 48 << 10, Tables: 12, Collation: "utf8mb4_unicode_ci", MyISAM: 2}}, nil
+		return map[string]ops.DatabaseInfo{"v00006_shop": {SizeBytes: 48 << 10, Tables: 12, Collation: "utf8mb4_unicode_ci", MyISAM: 2, UTF8MB3: 1}}, nil
 	})
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
 	for _, want := range []string{
@@ -1259,9 +1261,10 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 		`<option>shop.sql.gz</option>`,
 		`<option value="shop">v00006_shop</option>`,
 		`<td class="nowrap">48 KB</td><td class="wider-only">12</td><td class="wider-only">utf8mb4_unicode_ci</td>`,
-		`<td class="wide-only">` + lastExport.UTC().Format("2006-01-02 15:04 UTC") + `</td>`,
+		`<td class="wide-only nowrap"><span title="` + lastExport.UTC().Format("2006-01-02 15:04 UTC") + `">` + lastExport.UTC().Format("2006-01-02") + `</span></td>`,
 		`<input type="checkbox" name="replace" checked> Replace`,
-		`v00006_shop</code> <span class="badge warn" title="2 MyISAM tables">MyISAM</span></td>`,
+		`v00006_shop</code> <span class="badge warn" title="2 MyISAM tables">MyISAM</span> <span class="badge" title="1 table in utf8mb3">utf8mb3</span></td>`,
+		`<p class="muted">Databases marked utf8mb3`,
 		`<p class="banner">Databases marked MyISAM`,
 		`user <code>v00006</code> (<span class="muted nowrap">1 of 20 connections</span>), with no password`,
 		`<span class="badge">read</span> <span class="muted nowrap">5 of 5 connections</span> <span class="badge warn">at limit</span>`,

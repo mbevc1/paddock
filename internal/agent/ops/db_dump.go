@@ -138,6 +138,8 @@ type DatabaseInfo struct {
 	Tables    int    `json:"tables"`
 	Collation string `json:"collation"`
 	MyISAM    int    `json:"myisam"`
+	// UTF8MB3 counts tables that cannot store four-byte characters such as emoji.
+	UTF8MB3 int `json:"utf8mb3"`
 }
 
 // databaseInfo describes each of the vhost's databases; one MariaDB does not report stays zero.
@@ -159,7 +161,7 @@ func databaseInfo(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 		return nil, h.applyFailed("reading database details", err)
 	}
 	for _, row := range rows {
-		if len(row) != 5 {
+		if len(row) != 6 {
 			return nil, fmt.Errorf("unexpected database row %q", row)
 		}
 		if _, ok := info[row[0]]; !ok {
@@ -177,7 +179,11 @@ func databaseInfo(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 		if err != nil {
 			return nil, fmt.Errorf("MyISAM table count %q: %w", row[4], err)
 		}
-		info[row[0]] = DatabaseInfo{SizeBytes: size, Tables: tables, Collation: row[1], MyISAM: myisam}
+		utf8mb3, err := strconv.Atoi(row[5])
+		if err != nil {
+			return nil, fmt.Errorf("utf8mb3 table count %q: %w", row[5], err)
+		}
+		info[row[0]] = DatabaseInfo{SizeBytes: size, Tables: tables, Collation: row[1], MyISAM: myisam, UTF8MB3: utf8mb3}
 	}
 	return info, nil
 }

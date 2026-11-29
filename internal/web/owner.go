@@ -310,6 +310,16 @@ func (d VhostPageData) MyISAM() bool {
 	return false
 }
 
+// UTF8MB3 reports whether any database has a table in three-byte UTF-8.
+func (d VhostPageData) UTF8MB3() bool {
+	for _, i := range d.DBInfo {
+		if i.UTF8MB3 > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // PHPBounds are the limits the PHP settings form offers, which the agent enforces.
 type PHPBounds struct {
 	MinMemoryMB, MaxUploadMB, MaxExecutionS int

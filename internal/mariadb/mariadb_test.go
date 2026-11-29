@@ -108,6 +108,10 @@ func TestStatements(t *testing.T) {
 	if err != nil || !strings.Contains(sql, `LIKE 'v00012\\_%'`) {
 		t.Errorf("DatabaseSizes = %q, %v", sql, err)
 	}
+	sql, err = DatabaseInfo("v00012")
+	if err != nil || !strings.Contains(sql, `t.table_collation LIKE 'utf8\_%' OR t.table_collation LIKE 'utf8mb3\_%'`) {
+		t.Errorf("DatabaseInfo = %q, %v", sql, err)
+	}
 	sql, err = Connections("v00012")
 	if err != nil || !strings.Contains(sql, `u.user = 'v00012' OR u.user LIKE 'v00012\\_%'`) {
 		t.Errorf("Connections = %q, %v", sql, err)
