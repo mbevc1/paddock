@@ -1,6 +1,6 @@
 {{define "content"}}
 <section class="auth">
-  <img src="/static/logo.svg" alt="" width="48" height="48">
+  <img src="{{static "logo.svg"}}" alt="" width="48" height="48">
   <h1>Sign in to Paddock</h1>
   <form method="post" action="/login" class="stack">
     {{with .Data}}<input type="hidden" name="next" value="{{.}}">{{end}}

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/auth"
@@ -935,24 +936,19 @@ func TestHealthRowLabelsAnUploadedCertificate(t *testing.T) {
 	}
 }
 
+// The domain opens the vhost's page whether or not admin actions are unlocked; acting as the
+// owner is the row's Manage button.
 func TestAdminDashboardDomainsOpenTheVhost(t *testing.T) {
-	_, b := adminOverviewHarness(t)
-	body := b.do("GET", "/dashboard", nil).Body.String()
-	for _, want := range []string{`<form method="post" action="/admin/owners/3/impersonate" class="inline">`,
-		`<input type="hidden" name="next" value="/vhosts/v00001"><button type="submit" class="link">shop.example.com</button></form>`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("admin dashboard does not open the vhost from its domain, lacks %q", want)
-		}
-	}
-}
-
-func TestLockedAdminDashboardShowsDomainsAsText(t *testing.T) {
 	h, b := adminOverviewHarness(t)
+	const want = `<td><a href="/vhosts/v00001">shop.example.com</a> <code class="muted">v00001</code></td>`
+	if body := b.do("GET", "/dashboard", nil).Body.String(); !strings.Contains(body, want) {
+		t.Errorf("admin dashboard lacks %q", want)
+	}
 	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
 	})
-	if body := b.do("GET", "/dashboard", nil).Body.String(); strings.Contains(body, `class="link">shop.example.com`) {
-		t.Error("locked admin dashboard offers a domain link that would need an admin code")
+	if body := b.do("GET", "/dashboard", nil).Body.String(); !strings.Contains(body, want) {
+		t.Errorf("locked admin dashboard lacks %q", want)
 	}
 }
 
@@ -997,7 +993,7 @@ func TestVhostListsShowTheDomainBeforeTheID(t *testing.T) {
 		path string
 		want string
 	}{
-		{admin, "/dashboard", `shop.example.com</button></form> <code class="muted">v00001</code>`},
+		{admin, "/dashboard", `shop.example.com</a> <code class="muted">v00001</code>`},
 		{admin, "/admin/owners/3", `shop.example.com <code class="muted">v00001</code>`},
 		{admin, "/admin/status", `shop.example.com <code class="muted">v00001</code>`},
 		{owner, "/dashboard", `shop.example.com</a> <code class="muted">v00001</code>`},
@@ -1160,6 +1156,21 @@ func TestDashboardsShareTheVhostRowActions(t *testing.T) {
 	}
 	if strings.Contains(body, "/admin/vhosts/") {
 		t.Error("the owner dashboard offers admin actions")
+	}
+}
+
+func TestFinishedJobContinuesWithAButton(t *testing.T) {
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("job.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return agent.JobView{ID: "0123456789abcdef0123456789abcdef", Op: "db.export", Status: state.JobFailed,
+			Error: &api.Error{Code: api.CodeInvalidArgument, Message: "exporting failed"}}, nil
+	})
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	body := b.do("GET", "/jobs/0123456789abcdef0123456789abcdef?next=/vhosts/v00006", nil).Body.String()
+	if !strings.Contains(body, `<a class="button" href="/vhosts/v00006">Continue</a>`) {
+		t.Errorf("finished job page lacks a Continue button:\n%s", body)
 	}
 }
 
