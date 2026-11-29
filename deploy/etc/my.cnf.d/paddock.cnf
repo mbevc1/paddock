@@ -1,2 +1,5 @@
 [mysqld]
 bind-address=127.0.0.1
+# Events run inside the server, outside every vhost's sandbox and limits; vhosts schedule work
+# in their own code instead.
+event_scheduler=DISABLED

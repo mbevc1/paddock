@@ -201,16 +201,9 @@ func exportDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 	}()
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()
-	events, err := h.db().EventsEnabled(ctx)
-	if err != nil {
-		return nil, h.applyFailed("reading the event scheduler setting", err)
-	}
-	dumpArgs := []string{"--single-transaction", "--quick", "--routines", "--triggers"}
-	if events {
-		dumpArgs = append(dumpArgs, "--events")
-	}
 	gz := gzip.NewWriter(out)
-	argv := asVhost(sv, mariadbDumpBin, append(dumpArgs, name)...)
+	// No --events: Paddock's MariaDB disables the event scheduler, and SHOW EVENTS then fails.
+	argv := asVhost(sv, mariadbDumpBin, "--single-transaction", "--quick", "--routines", "--triggers", name)
 	if _, err := h.Run.Run(ctx, argv, system.Opts{Stdout: gz}); err != nil {
 		return nil, dumpFailed(h, "exporting "+name, err)
 	}
