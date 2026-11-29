@@ -178,6 +178,19 @@ func (c Client) Version(ctx context.Context) (string, error) {
 	return v, nil
 }
 
+// EventsEnabled reports whether the server allows events. With event_scheduler set to
+// DISABLED, no event can exist and statements about events, such as SHOW EVENTS, fail.
+func (c Client) EventsEnabled(ctx context.Context) (bool, error) {
+	rows, err := c.Query(ctx, "SELECT @@GLOBAL.event_scheduler;\n")
+	if err != nil {
+		return false, err
+	}
+	if len(rows) != 1 || len(rows[0]) != 1 {
+		return false, fmt.Errorf("unexpected event_scheduler reply %q", rows)
+	}
+	return !strings.EqualFold(rows[0][0], "DISABLED"), nil
+}
+
 // Query runs a statement and splits its batch output into rows of tab-separated fields.
 func (c Client) Query(ctx context.Context, sql string) ([][]string, error) {
 	out, err := c.Exec(ctx, sql)
