@@ -15,13 +15,13 @@
   <ul class="items">{{range .Data.Users}}<li>{{.Username}}{{if .TOTPSecret}} <span class="badge">second factor set</span>{{end}}{{if .TOTPRequired}} <span class="badge">second factor required</span>{{end}}
     {{if $.Can "owner.manage"}}<span class="actions"><form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/password" class="inline" data-confirm="Reset the password of {{.Username}}? They are signed out everywhere and must sign in with the new password.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="password" type="password" autocomplete="new-password" minlength="12" class="small" placeholder="Leave empty to generate" aria-label="New password for {{.Username}}">
-      <label><input type="checkbox" name="request_reset" checked> Request reset</label>
+      <label class="check small"><input type="checkbox" name="request_reset" checked> Request reset</label>
       <button type="submit" class="secondary small">Reset password</button></form></span>{{end}}
   </li>{{else}}<li class="muted">None.</li>{{end}}</ul>
   {{if .Can "owner.manage"}}
   <form method="post" action="/admin/owners/{{$o.ID}}/totp" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label><input type="checkbox" name="required"> Require a second factor</label>
+    <label class="check"><input type="checkbox" name="required"> Require a second factor</label>
     <button type="submit">Save</button>
   </form>
   {{end}}
@@ -47,7 +47,7 @@
     <label>FPM children <input name="pm_max_children" type="number" min="1" value="{{$l.PMMaxChildren}}"></label>
     <label>DB connections <input name="max_user_connections" type="number" min="1" value="{{$l.MaxUserConnections}}"></label>
     <fieldset><legend>PHP versions (none ticked: all installed)</legend>
-      {{range .Data.PHPVersions}}<label><input type="checkbox" name="php_versions" value="{{.}}"{{if has $l.PHPVersions .}} checked{{end}}> {{.}}{{if retired .}} (retired){{end}}</label>{{end}}
+      {{range .Data.PHPVersions}}<label class="check"><input type="checkbox" name="php_versions" value="{{.}}"{{if has $l.PHPVersions .}} checked{{end}}> {{.}}{{if retired .}} (retired){{end}}</label>{{end}}
     </fieldset>
     <label>Your TOTP code (optional) <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>
     <button type="submit">Save limits</button>

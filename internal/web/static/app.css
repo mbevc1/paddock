@@ -93,10 +93,12 @@ form { margin: 0; }
 label { display: grid; gap: .25rem; font-size: .92rem; color: var(--muted); }
 label > input, label > select, label > textarea { color: var(--fg); width: 100%; min-width: 0; }
 .inline label > input { width: auto; }
+/* A label holding a checkbox or radio (class check) sits on one row with it. A class, not the
+   has selector, so browsers without that selector lay it out the same. */
+label.check { display: flex; align-items: center; gap: .5rem; color: var(--fg); }
 /* As tall as the inputs and buttons beside it, so the box sits level with them. */
-.inline > label:has(> input[type=checkbox]) { min-height: calc(1.5em + .8rem + 2px); }
-.inline:has(> .small) > label:has(> input[type=checkbox]) { min-height: 0; align-self: center; font-size: .88rem; }
-label:has(> input[type=checkbox]), label:has(> input[type=radio]) { display: flex; align-items: center; gap: .5rem; color: var(--fg); }
+.inline > label.check { min-height: calc(1.5em + .8rem + 2px); }
+.inline > label.check.small { min-height: 0; align-self: center; font-size: .88rem; }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem .75rem; margin: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 legend { font-size: .92rem; color: var(--muted); padding: 0 .25rem; }
 input, select, textarea { font: inherit; padding: .4rem .6rem; border: 1px solid var(--field-line); border-radius: .35rem; background: var(--field); color: var(--fg); }
