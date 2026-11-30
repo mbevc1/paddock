@@ -65,6 +65,16 @@ func TestFilesExtract(t *testing.T) {
 	}
 }
 
+func TestHelperPipesPassSELinux(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "selinux", "paddock.cil"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "(allow system_dbusd_t unconfined_service_t (fifo_file (write)))") {
+		t.Error("paddock.cil does not let dbus-broker take the agent's pipes, so systemd-run --pipe fails")
+	}
+}
+
 func TestFilesExtractRefusals(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner := transferVhost(t)
