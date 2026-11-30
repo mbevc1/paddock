@@ -1826,7 +1826,7 @@ func TestVhostPageFiles(t *testing.T) {
 		`action="/vhosts/v00006/files/delete" class="inline" data-confirm="Delete site.zip? It cannot be recovered."`,
 		`action="/vhosts/v00006/files/extract" class="inline"`,
 		`<input name="target" value="public" required`,
-		`<label><input type="checkbox" name="replace"> Replace</label>`,
+		`<label class="check"><input type="checkbox" name="replace"> Replace</label>`,
 		`<option value="site">whole site: public/ and private/</option>`,
 	} {
 		if !strings.Contains(body, want) {

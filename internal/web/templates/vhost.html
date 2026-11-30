@@ -102,7 +102,7 @@
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Archive <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>
     <label>into <input name="target" value="public" required pattern="(public|private)(/[^/]+)*" size="14"></label>
-    <label><input type="checkbox" name="replace"> Replace</label>
+    <label class="check"><input type="checkbox" name="replace"> Replace</label>
     <button type="submit">Extract</button>
   </form>{{end}}
   <form method="post" action="/vhosts/{{$v.ID}}/files/export" class="inline">
