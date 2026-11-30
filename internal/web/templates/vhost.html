@@ -53,6 +53,41 @@
 </section>
 
 <section>
+  <h2>Cron jobs</h2>
+  <p class="muted">A job runs a PHP script in this vhost with its PHP {{$v.PHPVersion}}, as <code>{{$v.ID}}</code>, on the server's clock. A run stops after an hour.</p>
+  {{with $p.Data.Cron}}<table>
+    <thead><tr><th>Script</th><th>Schedule</th><th class="wider-only">Last run</th><th></th></tr></thead>
+    <tbody>{{range $j := .}}<tr>
+      <td class="wrap"><code>{{$j.Script}}{{range $j.Args}} {{.}}{{end}}</code>{{if not $j.Enabled}} <span class="badge suspended">paused</span>{{end}}{{if $j.Running}} <span class="badge active">running</span>{{end}}</td>
+      <td>{{$j.Schedule}}{{if and $j.Enabled (not $j.NextRun.IsZero)}}<br><small class="muted">next {{time $j.NextRun}}</small>{{end}}</td>
+      <td class="wider-only nowrap">{{if $j.LastRun.IsZero}}<span class="muted">never</span>{{else}}{{time $j.LastRun}} {{if eq $j.LastResult "success"}}<span class="badge active">ok</span>{{else if eq $j.LastResult "exit-code"}}<span class="badge failed">exit {{$j.ExitStatus}}</span>{{else if $j.LastResult}}<span class="badge failed">{{$j.LastResult}}</span>{{end}}{{end}}</td>
+      <td class="row-actions"><a class="button secondary small" href="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/log">Log</a>
+        {{if $p.Can "vhost.manage"}}{{if eq $v.Status "active"}}<form method="post" action="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/run" class="inline">
+        <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary small">Run now</button></form>{{end}}
+        {{if $j.Enabled}}<form method="post" action="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/pause" class="inline">
+        <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="warn small">Pause</button></form>
+        {{else}}<form method="post" action="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/resume" class="inline">
+        <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="go small">Resume</button></form>{{end}}
+        <form method="post" action="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/delete" class="inline" data-confirm="Delete the cron job running {{$j.Script}}?">
+        <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger small">Delete</button></form>{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table>{{else}}<p class="muted">No cron jobs.</p>{{end}}
+  {{if .Can "vhost.manage"}}
+  <form method="post" action="/vhosts/{{$v.ID}}/cron" class="grid">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Script <input name="script" required placeholder="public/wp-cron.php"></label>
+    <label>Arguments <input name="args" placeholder="schedule:run"></label>
+    <label>Runs <select name="every">{{range cronIntervals}}<option value="every:{{.}}"{{if eq . 5}} selected{{end}}>every {{if eq . 1}}minute{{else}}{{.}} minutes{{end}}</option>{{end}}
+      <option value="hourly">hourly</option><option value="daily">daily</option><option value="weekly">weekly</option></select></label>
+    <label>At <input name="at" type="time" value="03:00"></label>
+    <label>On <select name="day">{{range cronWeekdays}}<option>{{.}}</option>{{end}}</select></label>
+    <button type="submit">Add job</button>
+  </form>
+  <p class="muted">The script path is inside the vhost, such as <code>public/wp-cron.php</code> or <code>artisan</code>. Hourly runs use the minutes of At; weekly runs use At and On.</p>
+  {{end}}
+</section>
+
+<section>
   <h2 class="with-badge">Databases{{with $p.Data.DBServer.Version}} <span class="badge server">{{$p.Data.DBServer.Product}} {{.}}</span>{{end}}</h2>
   {{if $v.Databases}}<p>PHP on this vhost connects over the socket as user <code>{{$v.ID}}</code>{{with index $p.Data.Connections $v.ID}} ({{template "db-connections" .}}){{end}}, with no password; <code>DB_SOCKET</code> and <code>DB_USER</code> are set in its environment. Extra DB users log in with their password.</p>{{end}}
   {{with $v.Databases}}<table>

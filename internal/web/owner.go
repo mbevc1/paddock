@@ -28,6 +28,12 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts", Perm: PermVhosts, Handler: s.createVhost})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}", Perm: PermVhosts, Handler: s.vhostPage})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/logs", Perm: PermVhosts, Handler: s.vhostLogsPage})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron", Perm: PermVhosts, Handler: s.createCron})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}/run", Perm: PermVhosts, Handler: s.runCron})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}/pause", Perm: PermVhosts, Handler: s.setCronEnabled(false)})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}/resume", Perm: PermVhosts, Handler: s.setCronEnabled(true)})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}/delete", Perm: PermVhosts, Handler: s.deleteCron})
+	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/cron/{job}/log", Perm: PermVhosts, Handler: s.cronLogPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/aliases", Perm: PermVhosts, Handler: s.updateAliases})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php", Perm: PermVhosts, Handler: s.switchPHP})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php/settings", Perm: PermVhosts, Handler: s.setPHPSettings})
@@ -263,6 +269,9 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		}
 		data.LastExport = lastExports(d.Databases, data.Dumps)
 	}
+	if err := s.agentCall(r, "cron.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Cron); err != nil {
+		s.log.Warn("listing cron jobs failed", "vhost", d.ID, "err", err)
+	}
 	if len(d.Databases) > 0 || len(d.DBUsers) > 0 {
 		if err := s.agentCall(r, "dbuser.connections", ops.VhostIDArgs{VhostID: d.ID}, &data.Connections); err != nil {
 			s.log.Warn("reading DB connections failed", "vhost", d.ID, "err", err)
@@ -298,6 +307,8 @@ type VhostPageData struct {
 	DBInfo map[string]ops.DatabaseInfo
 	// LastExport is when each database was last exported into the dumps directory.
 	LastExport map[string]time.Time
+	// Cron is the vhost's cron jobs; nil when they could not be listed.
+	Cron []ops.CronJobView
 	// Connections maps each DB user to its connections; a user missing from it shows none.
 	Connections map[string]*ops.Connections
 }

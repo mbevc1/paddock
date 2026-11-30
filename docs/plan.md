@@ -81,6 +81,8 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `dbuser.create`, `dbuser.delete`, `dbuser.password.reset` | owner | vhost_id, name suffix, grants |
 | `dbuser.connections` | owner | vhost_id; open connections and limit per DB user |
 | `db.dumps.open`, `db.dumps.delete` | owner | vhost_id, file in the vhost's `dumps/` directory |
+| `cron.create`, `cron.update` | owner | vhost_id, job_id (update), schedule, script, args, enabled |
+| `cron.list`, `cron.delete`, `cron.run`, `cron.log` | owner | vhost_id, job_id (not list) |
 | `access.create`, `access.delete` | owner | vhost_id, password or keys |
 | `access.key.add`, `access.key.remove` | owner | account, public key |
 | `cert.status`, `cert.upload` | owner | vhost_id, PEM chain and key |
@@ -122,6 +124,7 @@ Usernames are never derived from domains.
 | `memory_max_mb`, `cpu_quota_pct`, `tasks_max` | owner slice | 2048, 200, 512 |
 | `pm_max_children` | per vhost FPM pool | 10 |
 | `max_user_connections` | per DB user | 20 |
+| `max_cron_jobs` | cron jobs across all vhosts | 5 |
 
 ## 6. Filesystem layout
 
@@ -192,7 +195,7 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-Shared sandbox drop-in, written for each unit instance of the vhost (`paddock-httpd@v00012.service.d/10-sandbox.conf`, `paddock-php83-fpm@v00012.service.d/10-sandbox.conf`, and the vhost's timers):
+Shared sandbox drop-in, written for each unit instance of the vhost (`paddock-httpd@v00012.service.d/10-sandbox.conf`, `paddock-php83-fpm@v00012.service.d/10-sandbox.conf`); each cron job's service carries the same section inline:
 
 ```ini
 [Service]
@@ -781,6 +784,9 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
 - [ ] **T2.9 Package signing.** Signing key held outside GitHub or in a protected `release` environment with required reviewers; `rpmsign --addsign` for RPMs, detached signature for `repodata/repomd.xml` and `SHA256SUMS`; public key `RPM-GPG-KEY-paddock` on Pages with its fingerprint in `README.md` and pinned in `bootstrap.sh`; repo file switched to `gpgcheck=1`, `repo_gpgcheck=1`. Existing servers switch when `bootstrap.sh` is rerun.
     - Acceptance: a tampered RPM or repository metadata fails `dnf install` on a test VM.
 - [ ] **T2.10 Security review.** External review of agent and panel; fix findings before phase 3.
+- [ ] **T2.11 Cron jobs.** Owners schedule PHP scripts per vhost, within `max_cron_jobs`.
+    - Done: a job is a script path inside the vhost plus arguments (no shell), and a schedule of `every Nm` (1, 2, 5, 10, 15 or 30), `hourly at :MM`, `daily at HH:MM` or `weekly on Day at HH:MM` in the server's time zone; the agent builds `OnCalendar=` itself, and arguments admit no character systemd would split, unquote or expand. Each job is `paddock-cron-<vhost>-<id>.service` and `.timer`: the service runs the script with the vhost's PHP CLI as the vhost user, in the vhost's sandbox and the owner's slice, with the pool's PHP settings and DB environment, stops a run after an hour, and logs to the journal; runs at least 5 minutes apart get a fixed random delay of up to 30 s. Disable and suspend stop a vhost's jobs, enable and resume start them, a PHP switch or new PHP settings rewrite them, delete removes them, and reconcile restores them. The vhost page lists jobs with their schedule, next run, last run and result, and offers Run now, Pause, Resume, Delete and a log page with the journal's last 50 lines.
+    - Deferred: editing a job's schedule or script in the panel (`cron.update` supports it; the page offers pause and resume only); checks on the VM.
 
 ## Phase 3: extensions
 
