@@ -95,6 +95,7 @@ label > input, label > select, label > textarea { color: var(--fg); width: 100%;
 .inline label > input { width: auto; }
 /* As tall as the inputs and buttons beside it, so the box sits level with them. */
 .inline > label:has(> input[type=checkbox]) { min-height: calc(1.5em + .8rem + 2px); }
+.inline:has(> .small) > label:has(> input[type=checkbox]) { min-height: 0; align-self: center; font-size: .88rem; }
 label:has(> input[type=checkbox]), label:has(> input[type=radio]) { display: flex; align-items: center; gap: .5rem; color: var(--fg); }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem .75rem; margin: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 legend { font-size: .92rem; color: var(--muted); padding: 0 .25rem; }
