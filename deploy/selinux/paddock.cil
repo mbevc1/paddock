@@ -10,3 +10,6 @@
 ; mod_md reaches Let's Encrypt on 443 and the front proxies each vhost's backend on 127.x:81,
 ; both HTTP ports; without this the host's booleans decide, and they may be off.
 (allow httpd_t http_port_t (tcp_socket (name_connect)))
+; systemd-run --pipe hands the helper's stdout and stderr to systemd through dbus-broker; without
+; this the kernel drops pipes the agent created, a denial the policy hides, and the broker hangs up.
+(allow system_dbusd_t unconfined_service_t (fifo_file (write)))
