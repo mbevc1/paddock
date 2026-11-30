@@ -64,6 +64,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerDumps(r, store, h)
 	registerPHPSettings(r, store, h)
 	registerCron(r, store, h)
+	registerTransfer(r, store, h)
 	r.Register(agent.Op{Name: "vhost.create", Class: agent.ClassOwner, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostCreateArgs](c)
@@ -234,7 +235,7 @@ func renderedVhost(ctx context.Context, store *state.Store, sv state.Vhost) (ren
 var vhostSubdirs = []struct {
 	name string
 	mode fs.FileMode
-}{{"public", 0o750}, {"private", 0o700}, {"logs", 0o700}, {"tmp", 0o700}, {"sessions", 0o700}, {DumpsDir, 0o700}}
+}{{"public", 0o750}, {"private", 0o700}, {"logs", 0o700}, {"tmp", 0o700}, {"sessions", 0o700}, {DumpsDir, 0o700}, {TransferDir, 0o700}}
 
 // createVhost runs the §8 create sequence. Each completed step registers its undo, and a
 // failure runs them in reverse, so a failed create leaves nothing behind but a used number.

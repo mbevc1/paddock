@@ -195,6 +195,16 @@ func Username(name string) error {
 	return nil
 }
 
+var transferFilePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(zip|tar|tar\.gz|tgz|tar\.bz2)$`)
+
+// TransferFile checks the name of a site archive in a vhost's transfer directory.
+func TransferFile(name string) error {
+	if !transferFilePattern.MatchString(name) {
+		return invalid("archive %q: use letters, digits, ., _ and - ending in .zip, .tar, .tar.gz, .tgz or .tar.bz2", name)
+	}
+	return nil
+}
+
 var dumpFilePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(sql|sql\.gz|sql\.bz2|zip)$`)
 
 // DumpFile checks the name of a database dump in a vhost's dumps directory: a plain name

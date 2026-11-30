@@ -32,6 +32,7 @@ func commands() []command {
 		{"reconcile", "re-render and re-apply everything from state.db (root)", runReconcile},
 		{"admin", "add an admin, reset an admin's TOTP, or reset a password (root)", runAdmin},
 		{"agent-notify", "as root, ask the agent to activate certificates mod_md renewed", runAgentNotify},
+		{"transfer", "extract or create a site archive (run by the agent as a vhost's user)", runTransfer},
 		{"version", "print the version", printVersion},
 	}
 }

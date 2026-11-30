@@ -90,3 +90,20 @@ func TestWriterList(t *testing.T) {
 		t.Errorf("List of a missing dir = %q, %v", got, err)
 	}
 }
+
+func TestSandboxPropertiesMatchTheDropIn(t *testing.T) {
+	v, _ := reference(t)
+	props, err := SandboxProperties(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dropIns, err := SandboxDropIns(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Fields(strings.TrimPrefix(string(dropIns[0].Data), "[Service]"))
+	got := strings.Fields(strings.Join(props, " "))
+	if !slices.Equal(got, want) || !slices.Contains(props, "Slice=paddock-owner-3.slice") || !slices.Contains(props, "NoNewPrivileges=yes") {
+		t.Errorf("properties = %q", props)
+	}
+}
