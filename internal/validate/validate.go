@@ -99,6 +99,25 @@ var PHPVersions = []string{"8.2", "8.3", "8.4", "8.5"}
 // PHPVersionList names the supported versions for messages, for example "8.2, 8.3, 8.4, 8.5".
 func PHPVersionList() string { return strings.Join(PHPVersions, ", ") }
 
+// RetiredPHPVersions are listed versions past their end of life. A vhost on one keeps running
+// and can switch away, and an admin can still remove it or repair its install, but it cannot be
+// installed anew or chosen for a vhost. A version leaves PHPVersions only after this.
+var RetiredPHPVersions = []string{}
+
+// PHPRetired reports whether a listed version is retired.
+func PHPRetired(v string) bool { return slices.Contains(RetiredPHPVersions, v) }
+
+// CurrentPHPVersions returns the listed versions that are not retired, oldest first.
+func CurrentPHPVersions() []string {
+	var out []string
+	for _, v := range PHPVersions {
+		if !PHPRetired(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // PHPVersion checks a PHP version such as "8.3".
 func PHPVersion(v string) error {
 	if !slices.Contains(PHPVersions, v) {

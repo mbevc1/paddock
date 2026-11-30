@@ -55,6 +55,7 @@ var funcs = template.FuncMap{
 	"date":          func(t time.Time) string { return t.UTC().Format("2006-01-02") },
 	"static":        staticURL,
 	"phpVersions":   func() []string { return validate.PHPVersions },
+	"retired":       validate.PHPRetired,
 	"cronIntervals": func() []int { return validate.CronIntervals },
 	"cronWeekdays":  func() []string { return validate.CronWeekdays },
 	"size":          humanSize,

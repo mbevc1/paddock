@@ -2,6 +2,7 @@ package validate
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -188,5 +189,17 @@ func TestPHPLimits(t *testing.T) {
 	for _, c := range [][4]int{{31, 2, 30, 2048}, {4096, 2, 30, 2048}, {128, 0, 30, 2048}, {128, 513, 30, 2048},
 		{128, 2, 0, 2048}, {128, 2, 301, 2048}, {-1, 2, 30, 2048}} {
 		assertInvalid(t, PHPLimits(c[0], c[1], c[2], c[3]))
+	}
+}
+
+func TestRetiredPHPVersions(t *testing.T) {
+	before := RetiredPHPVersions
+	t.Cleanup(func() { RetiredPHPVersions = before })
+	RetiredPHPVersions = []string{"8.2"}
+	if !PHPRetired("8.2") || PHPRetired("8.3") || PHPVersion("8.2") != nil {
+		t.Error("a retired version must stay a supported one")
+	}
+	if got := CurrentPHPVersions(); slices.Contains(got, "8.2") || len(got) != len(PHPVersions)-1 {
+		t.Errorf("CurrentPHPVersions = %q", got)
 	}
 }

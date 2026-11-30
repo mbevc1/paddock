@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
@@ -134,6 +135,10 @@ func canonicalDomains(primary string, aliases []string) (string, []string, error
 func checkPHPAllowed(ctx context.Context, store *state.Store, limits state.Limits, version string) error {
 	if err := validate.PHPVersion(version); err != nil {
 		return api.Errorf(api.CodeInvalidArgument, "%v", err)
+	}
+	if validate.PHPRetired(version) {
+		return api.Errorf(api.CodeInvalidArgument, "PHP %s is retired and gets no more security fixes; choose %s",
+			version, strings.Join(validate.CurrentPHPVersions(), ", "))
 	}
 	installed, err := store.ListPHPVersions(ctx)
 	if err != nil {

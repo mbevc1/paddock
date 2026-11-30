@@ -438,12 +438,25 @@ func (s *Server) rotateSession(w http.ResponseWriter, r *http.Request, impersona
 	return s.store.MarkSessionAuth(r.Context(), next.Session.TokenHash, id.Session.AuthAt)
 }
 
+// PHPPageData is the installed PHP versions and how many vhosts use each.
+type PHPPageData struct {
+	Installed []string
+	Vhosts    map[string]int
+}
+
 func (s *Server) phpPage(w http.ResponseWriter, r *http.Request) {
-	var versions []string
-	if !s.adminRead(w, r, "php.version.list", struct{}{}, &versions) {
+	d := PHPPageData{Vhosts: map[string]int{}}
+	if !s.adminRead(w, r, "php.version.list", struct{}{}, &d.Installed) {
 		return
 	}
-	s.render(w, r, http.StatusOK, "php.html", Page{Title: "PHP versions", Data: versions})
+	var vhosts []ops.VhostView
+	if !s.adminRead(w, r, "vhost.list", ops.VhostListArgs{}, &vhosts) {
+		return
+	}
+	for _, v := range vhosts {
+		d.Vhosts[v.PHPVersion]++
+	}
+	s.render(w, r, http.StatusOK, "php.html", Page{Title: "PHP versions", Data: d})
 }
 
 func (s *Server) suspendVhost(w http.ResponseWriter, r *http.Request) {
