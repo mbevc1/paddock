@@ -2,11 +2,11 @@
 <h1>PHP versions</h1>
 <section class="flush">
   <table>
-    <thead><tr><th>Installed</th><th>Vhosts</th></tr></thead>
-    <tbody>{{range .Data.Installed}}<tr><td>{{.}}{{if retired .}} <span class="badge suspended">retired</span>{{end}}</td><td>{{index $.Data.Vhosts .}}</td></tr>
-    {{else}}<tr><td colspan="2" class="muted">None yet.</td></tr>{{end}}</tbody>
+    <thead><tr><th>Installed</th><th>Security fixes until</th><th>Vhosts</th></tr></thead>
+    <tbody>{{range .Data.Installed}}<tr><td>{{.}}{{if retired .}} <span class="badge suspended">retired</span>{{end}}</td><td class="nowrap">{{phpEnd .}}</td><td>{{index $.Data.Vhosts .}}</td></tr>
+    {{else}}<tr><td colspan="3" class="muted">None yet.</td></tr>{{end}}</tbody>
   </table>
-  <p class="muted">A retired version gets no more security fixes. Its vhosts keep running, but it cannot be installed again or chosen for a vhost; switch its vhosts to a newer version, then remove it.</p>
+  <p class="muted">A version retires the day after its security fixes end. Its vhosts keep running, but it cannot be installed again or chosen for a vhost; switch its vhosts to a newer version, then remove it.</p>
 </section>
 {{if .Can "php.manage"}}
 <form method="post" action="/admin/php" class="inline">

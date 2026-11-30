@@ -4,35 +4,42 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
 )
 
-func retire(t *testing.T, versions ...string) {
+// retireBy sets the date retirement is judged at, so versions whose security support ended
+// before it count as retired.
+func retireBy(t *testing.T, day string) {
 	t.Helper()
-	before := validate.RetiredPHPVersions
-	validate.RetiredPHPVersions = versions
-	t.Cleanup(func() { validate.RetiredPHPVersions = before })
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := validate.PHPClock
+	validate.PHPClock = func() time.Time { return d }
+	t.Cleanup(func() { validate.PHPClock = before })
 }
 
 func TestRetiredPHPInstall(t *testing.T) {
 	e := newEnv(t)
 	web := e.client(webUID)
 	admin := adminSession(t, e, web)
-	retire(t, "8.4")
+	retireBy(t, "2029-01-01")
 	v := runJob(t, web, "php.version.install", admin, PHPVersionArgs{Version: "8.4"})
 	wantJobError(t, v, api.CodeInvalidArgument)
 	if len(e.run.Calls()) != 0 || len(installed(t, e)) != 0 {
 		t.Error("a refused install of a retired version touched the host or state")
 	}
 
-	retire(t)
+	retireBy(t, "2026-11-30")
 	if v := runJob(t, web, "php.version.install", admin, PHPVersionArgs{Version: "8.4"}); v.Status != state.JobSucceeded {
 		t.Fatal(v)
 	}
-	retire(t, "8.4")
+	retireBy(t, "2029-01-01")
 	if v := runJob(t, web, "php.version.install", admin, PHPVersionArgs{Version: "8.4"}); v.Status != state.JobSucceeded {
 		t.Errorf("repairing an installed retired version: %+v", v)
 	}
@@ -44,7 +51,7 @@ func TestRetiredPHPInstall(t *testing.T) {
 func TestRetiredPHPForVhosts(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, _ := activeVhost(t)
-	retire(t, "8.3")
+	retireBy(t, "2028-01-01")
 
 	v := runJob(t, web, "vhost.php.switch", owner, VhostPHPSwitchArgs{VhostID: "v00001", Version: "8.3"})
 	wantJobError(t, v, api.CodeInvalidArgument)

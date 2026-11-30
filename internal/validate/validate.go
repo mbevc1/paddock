@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -92,20 +93,55 @@ func DBUserName(vhostID, suffix string) (string, error) {
 	return vhostID + "_" + suffix, nil
 }
 
-// PHPVersions are the PHP versions Paddock supports, oldest first: each is a Remi package set
+// PHPRelease is a supported PHP version and the last day upstream fixes security issues in
+// it: 31 December four years after its first release, by php.net's rule from 8.1 on.
+type PHPRelease struct {
+	Version     string
+	SecurityEnd string // YYYY-MM-DD
+}
+
+// PHPReleases are the PHP versions Paddock supports, oldest first: each is a Remi package set
 // (phpNN-php-*) that an admin may install. It is the only list of them.
-var PHPVersions = []string{"8.2", "8.3", "8.4", "8.5"}
+var PHPReleases = []PHPRelease{
+	{"8.2", "2026-12-31"},
+	{"8.3", "2027-12-31"},
+	{"8.4", "2028-12-31"},
+	{"8.5", "2029-12-31"},
+}
+
+// PHPVersions are the versions of PHPReleases.
+var PHPVersions = func() []string {
+	out := make([]string, len(PHPReleases))
+	for i, r := range PHPReleases {
+		out[i] = r.Version
+	}
+	return out
+}()
 
 // PHPVersionList names the supported versions for messages, for example "8.2, 8.3, 8.4, 8.5".
 func PHPVersionList() string { return strings.Join(PHPVersions, ", ") }
 
-// RetiredPHPVersions are listed versions past their end of life. A vhost on one keeps running
-// and can switch away, and an admin can still remove it or repair its install, but it cannot be
-// installed anew or chosen for a vhost. A version leaves PHPVersions only after this.
-var RetiredPHPVersions = []string{}
+// PHPClock gives the time retirement is judged at; tests replace it.
+var PHPClock = time.Now
 
-// PHPRetired reports whether a listed version is retired.
-func PHPRetired(v string) bool { return slices.Contains(RetiredPHPVersions, v) }
+// PHPSecurityEnd returns the last day of security fixes for a listed version, or "".
+func PHPSecurityEnd(v string) string {
+	for _, r := range PHPReleases {
+		if r.Version == v {
+			return r.SecurityEnd
+		}
+	}
+	return ""
+}
+
+// PHPRetired reports whether a listed version is past its security end, in UTC. A vhost on a
+// retired version keeps running and can switch away, and an admin can still remove it or
+// repair its install, but it cannot be installed anew or chosen for a vhost. A version leaves
+// PHPReleases only once no server has it installed.
+func PHPRetired(v string) bool {
+	end := PHPSecurityEnd(v)
+	return end != "" && PHPClock().UTC().Format(time.DateOnly) > end
+}
 
 // CurrentPHPVersions returns the listed versions that are not retired, oldest first.
 func CurrentPHPVersions() []string {

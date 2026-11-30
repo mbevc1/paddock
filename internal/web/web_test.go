@@ -1753,15 +1753,19 @@ func TestDownloadDump(t *testing.T) {
 	}
 }
 
-func retire(t *testing.T, versions ...string) {
+func retireBy(t *testing.T, day string) {
 	t.Helper()
-	before := validate.RetiredPHPVersions
-	validate.RetiredPHPVersions = versions
-	t.Cleanup(func() { validate.RetiredPHPVersions = before })
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := validate.PHPClock
+	validate.PHPClock = func() time.Time { return d }
+	t.Cleanup(func() { validate.PHPClock = before })
 }
 
 func TestPHPPageShowsVersionsAndTheirVhosts(t *testing.T) {
-	retire(t, "8.2")
+	retireBy(t, "2027-01-01")
 	h, admin := adminOverviewHarness(t)
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.2", "8.3"}, nil })
 	body := admin.do("GET", "/admin/php", nil).Body.String()
@@ -1775,8 +1779,8 @@ func TestPHPPageShowsVersionsAndTheirVhosts(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<select name="version">` + options.String() + `</select>`,
-		`<td>8.2 <span class="badge suspended">retired</span></td><td>1</td>`,
-		`<td>8.3</td><td>1</td>`,
+		`<td>8.2 <span class="badge suspended">retired</span></td><td class="nowrap">2026-12-31</td><td>1</td>`,
+		`<td>8.3</td><td class="nowrap">2027-12-31</td><td>1</td>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("PHP page lacks %q", want)
@@ -1785,12 +1789,12 @@ func TestPHPPageShowsVersionsAndTheirVhosts(t *testing.T) {
 }
 
 func TestRetiredPHPIsOfferedOnlyToVhostsOnIt(t *testing.T) {
-	retire(t, "8.4")
+	retireBy(t, "2029-01-01")
 	h, b := vhostBrowser(t)
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4", "8.5"}, nil })
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
 	for _, want := range []string{
-		`<p class="banner">PHP 8.4 is retired and gets no more security fixes.`,
+		`<p class="banner">PHP 8.4 got its last security fixes on 2028-12-31 and is retired.`,
 		`<select name="php"><option value="8.4" selected>8.4 (retired)</option><option>8.5</option></select>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -1801,7 +1805,7 @@ func TestRetiredPHPIsOfferedOnlyToVhostsOnIt(t *testing.T) {
 		t.Error("the new vhost form offers a retired version")
 	}
 
-	retire(t)
+	retireBy(t, "2026-11-30")
 	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); strings.Contains(body, "retired") {
 		t.Error("the vhost page mentions retirement with nothing retired")
 	}

@@ -56,6 +56,7 @@ var funcs = template.FuncMap{
 	"static":        staticURL,
 	"phpVersions":   func() []string { return validate.PHPVersions },
 	"retired":       validate.PHPRetired,
+	"phpEnd":        validate.PHPSecurityEnd,
 	"cronIntervals": func() []int { return validate.CronIntervals },
 	"cronWeekdays":  func() []string { return validate.CronWeekdays },
 	"size":          humanSize,

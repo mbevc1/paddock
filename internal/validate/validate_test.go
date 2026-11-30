@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hostile inputs shared by the name validators.
@@ -193,13 +194,39 @@ func TestPHPLimits(t *testing.T) {
 }
 
 func TestRetiredPHPVersions(t *testing.T) {
-	before := RetiredPHPVersions
-	t.Cleanup(func() { RetiredPHPVersions = before })
-	RetiredPHPVersions = []string{"8.2"}
+	before := PHPClock
+	t.Cleanup(func() { PHPClock = before })
+	at := func(day string) {
+		d, err := time.Parse(time.DateOnly, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		PHPClock = func() time.Time { return d.Add(23*time.Hour + 59*time.Minute) }
+	}
+	at("2026-12-31")
+	if PHPRetired("8.2") || !slices.Equal(CurrentPHPVersions(), PHPVersions) {
+		t.Error("8.2 is retired on its last day of security fixes")
+	}
+	at("2027-01-01")
 	if !PHPRetired("8.2") || PHPRetired("8.3") || PHPVersion("8.2") != nil {
-		t.Error("a retired version must stay a supported one")
+		t.Error("8.2 must be retired, and still supported, the day after its security end")
 	}
 	if got := CurrentPHPVersions(); slices.Contains(got, "8.2") || len(got) != len(PHPVersions)-1 {
 		t.Errorf("CurrentPHPVersions = %q", got)
+	}
+	if PHPRetired("7.4") || PHPSecurityEnd("7.4") != "" {
+		t.Error("an unlisted version has a security end")
+	}
+}
+
+func TestPHPReleasesEndOnTheLastDayOfAYear(t *testing.T) {
+	for i, r := range PHPReleases {
+		end, err := time.Parse(time.DateOnly, r.SecurityEnd)
+		if err != nil || end.Month() != time.December || end.Day() != 31 {
+			t.Errorf("%s: security end %q is not 31 December", r.Version, r.SecurityEnd)
+		}
+		if i > 0 && r.SecurityEnd <= PHPReleases[i-1].SecurityEnd {
+			t.Errorf("%s ends no later than %s", r.Version, PHPReleases[i-1].Version)
+		}
 	}
 }
