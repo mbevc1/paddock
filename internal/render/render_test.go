@@ -62,6 +62,15 @@ func goldenFiles(t *testing.T) map[string]File {
 		"mount-jail":      must(JailMount(v)),
 		"tmpfiles":        must(Tmpfiles(v)),
 	}
+	job, err := NewCronJob(3, "every 5m", "private/app/artisan", []string{"schedule:run", "--quiet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cron, err := CronUnits(v, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["cron-service"], files["cron-timer"] = cron[0], cron[1]
 	return files
 }
 

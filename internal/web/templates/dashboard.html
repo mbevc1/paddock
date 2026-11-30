@@ -56,6 +56,7 @@
   <a class="tile" href="/vhosts"><span class="tile-label">Vhosts</span><span class="tile-value">{{len $.Data.Vhosts}}<small> / {{.Limits.MaxVhosts}}</small></span></a>
   <div class="tile"><span class="tile-label">Databases</span><span class="tile-text">up to {{.Limits.MaxDatabases}}</span></div>
   <div class="tile"><span class="tile-label">SFTP accounts</span><span class="tile-text">up to {{.Limits.MaxAccessAccounts}}</span></div>
+  <div class="tile"><span class="tile-label">Cron jobs</span><span class="tile-text">up to {{.Limits.MaxCronJobs}}</span></div>
   {{end}}
 </div>
 <section class="flush">

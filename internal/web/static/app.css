@@ -112,7 +112,7 @@ button.secondary:hover { background: var(--accent-soft); filter: none; }
 button.danger, .danger button { background: var(--err); border-color: var(--err); color: var(--err-fg); }
 button.warn { background: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn-fg); }
 button.go { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
-button.small, input.small { padding: .15rem .6rem; font-size: .88rem; }
+button.small, .button.small, input.small { padding: .15rem .6rem; font-size: .88rem; }
 
 /* Lists of items, each with its actions at the row's end. */
 ul.items { list-style: none; padding: 0; margin: 0 0 .75rem; border-top: 1px solid var(--line); }
@@ -148,6 +148,7 @@ td.row-actions { text-align: right; white-space: nowrap; }
 td.row-actions .inline { margin: 0; }
 td.row-actions .inline + .inline { margin-left: .35rem; }
 td code, td.nowrap { white-space: nowrap; }
+td.wrap code { white-space: normal; word-break: normal; overflow-wrap: anywhere; }
 th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: .85rem; color: var(--muted); font-weight: 600; }
 .unread { font-weight: 600; }

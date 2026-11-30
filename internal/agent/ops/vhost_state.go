@@ -201,6 +201,15 @@ func switchPHP(ctx context.Context, store *state.Store, h *Host, actor *api.Acto
 		return fail(err)
 	}
 
+	jobs, err := store.ListCronJobs(ctx, sv.N)
+	if err != nil {
+		return fail(err)
+	}
+	undo.add(func(ctx context.Context) error { return applyCron(ctx, h, sv, oldV, jobs) })
+	if err := applyCron(ctx, h, sv, newV, jobs); err != nil {
+		return fail(err)
+	}
+
 	undo.add(func(ctx context.Context) error { return h.run(ctx, systemctl, "enable", "--now", oldV.FPMUnit()) })
 	if err := step("stopping "+oldV.FPMUnit(), systemctl, "disable", "--now", oldV.FPMUnit()); err != nil {
 		return fail(err)
@@ -274,6 +283,18 @@ func suspendVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 			return h.applyFailed("stopping "+unit, err)
 		}
 	}
+	jobs, err := store.ListCronJobs(ctx, sv.N)
+	if err != nil {
+		undo.run(ctx)
+		return err
+	}
+	suspended := sv
+	suspended.Status = state.VhostSuspended
+	undo.add(func(ctx context.Context) error { return applyCron(ctx, h, sv, v, jobs) })
+	if err := applyCron(ctx, h, suspended, v, jobs); err != nil {
+		undo.run(ctx)
+		return err
+	}
 	if err := store.SetVhostSuspension(ctx, sv.N, by); err != nil {
 		undo.run(ctx)
 		return err
@@ -339,6 +360,18 @@ func resumeVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhos
 		return err
 	}
 	if err := applyFront(ctx, h, undo, v, opts); err != nil {
+		undo.run(ctx)
+		return err
+	}
+	jobs, err := store.ListCronJobs(ctx, sv.N)
+	if err != nil {
+		undo.run(ctx)
+		return err
+	}
+	active := sv
+	active.Status = state.VhostActive
+	undo.add(func(ctx context.Context) error { return applyCron(ctx, h, sv, v, jobs) })
+	if err := applyCron(ctx, h, active, v, jobs); err != nil {
 		undo.run(ctx)
 		return err
 	}

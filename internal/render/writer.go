@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/mbevc1/paddock/internal/validate"
 )
@@ -82,6 +84,29 @@ func (w Writer) Write(f File) (*Change, error) {
 	}
 	c.changed = true
 	return c, nil
+}
+
+// List returns the host paths of the regular files in dir whose names start with prefix; a
+// missing dir holds none.
+func (w Writer) List(dir, prefix string) ([]string, error) {
+	full, err := w.resolve(dir)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(full)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), prefix) {
+			out = append(out, path.Join(dir, e.Name()))
+		}
+	}
+	return out, nil
 }
 
 // Remove deletes the file at a host path; a missing file is not an error. The returned

@@ -62,6 +62,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerLogs(r, store, h)
 	registerDumps(r, store, h)
 	registerPHPSettings(r, store, h)
+	registerCron(r, store, h)
 	r.Register(agent.Op{Name: "vhost.create", Class: agent.ClassOwner, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostCreateArgs](c)
@@ -511,6 +512,9 @@ func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 		if err := h.stopUnit(ctx, unit); err != nil {
 			return err
 		}
+	}
+	if err := applyCron(ctx, h, sv, v, nil); err != nil {
+		return err
 	}
 
 	front, err := render.Front(v, render.FrontOptions{TLS: render.TLSACME})

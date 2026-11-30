@@ -1,0 +1,13 @@
+[Unit]
+Description=Paddock cron job {{.JobID}} of {{.ID}}: {{.Schedule}}
+
+[Timer]
+OnCalendar={{.OnCalendar}}
+{{- if .Spread}}
+RandomizedDelaySec=30s
+FixedRandomDelay=yes
+{{- end}}
+Unit={{.Unit}}.service
+
+[Install]
+WantedBy=timers.target

@@ -113,6 +113,17 @@ func setPHPSettings(ctx context.Context, store *state.Store, h *Host, actor *api
 			return restore(h.applyFailed("reloading "+v.FPMUnit(), err))
 		}
 	}
+	// Cron jobs run the CLI with the pool's memory limit.
+	jobs, err := store.ListCronJobs(ctx, sv.N)
+	if err != nil {
+		return restore(err)
+	}
+	if err := applyCron(ctx, h, next, v, jobs); err != nil {
+		if old, rerr := renderedVhost(ctx, store, sv); rerr == nil {
+			restoreCron(ctx, h, sv, old, jobs)
+		}
+		return restore(err)
+	}
 	if err := store.SetVhostPHPSettings(ctx, sv.N, settings); err != nil {
 		return restore(err)
 	}

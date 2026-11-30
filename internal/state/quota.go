@@ -16,6 +16,7 @@ const (
 	ResourceDatabases      Resource = "database"
 	ResourceDBUsers        Resource = "DB user"
 	ResourceAccessAccounts Resource = "access account"
+	ResourceCronJobs       Resource = "cron job"
 )
 
 // LimitError reports an owner at their limit for a resource.
@@ -33,6 +34,8 @@ var quotaQueries = map[Resource]struct{ limit, count string }{
 	ResourceDBUsers: {"max_db_users", `SELECT count(*) FROM db_users u JOIN vhosts v ON v.n = u.vhost_n
 		WHERE v.owner_id = ?`},
 	ResourceAccessAccounts: {"max_access_accounts", `SELECT count(*) FROM access_accounts a JOIN vhosts v ON v.n = a.vhost_n
+		WHERE v.owner_id = ?`},
+	ResourceCronJobs: {"max_cron_jobs", `SELECT count(*) FROM cron_jobs c JOIN vhosts v ON v.n = c.vhost_n
 		WHERE v.owner_id = ?`},
 }
 
