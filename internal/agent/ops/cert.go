@@ -34,9 +34,25 @@ type CertUploadArgs struct {
 type CertStatus struct {
 	Source   state.CertSource `json:"source"`
 	NotAfter *time.Time       `json:"not_after,omitempty"`
-	// State and Error come from mod_md for ACME certificates.
-	State string `json:"state,omitempty"`
-	Error string `json:"error,omitempty"`
+	// The rest comes from mod_md for ACME certificates; runs are as mod_md writes them.
+	State   string       `json:"state,omitempty"`
+	Error   string       `json:"error,omitempty"`
+	LastRun string       `json:"last_run,omitempty"`
+	NextRun string       `json:"next_run,omitempty"`
+	Errors  int          `json:"errors,omitempty"`
+	Log     []MDLogEntry `json:"log,omitempty"`
+}
+
+// MDLogEntry is one step of a renewal as mod_md records it.
+type MDLogEntry struct {
+	When   string `json:"when"`
+	Type   string `json:"type"`
+	Detail string `json:"detail"`
+}
+
+// CertLogView is the front Apache's recent mod_md lines about one vhost's domains.
+type CertLogView struct {
+	Lines []string `json:"lines"`
 }
 
 // MDRenewedArgs are the arguments of front.md-renewed.
@@ -54,11 +70,15 @@ type MDDomain struct {
 	Staged bool
 	// RenewalRun identifies the renewal, so each one is activated once.
 	RenewalRun string
+	NextRun    string
+	Errors     int
+	Log        []MDLogEntry
 }
 
 // registerCerts adds cert.upload, cert.acme and cert.status (owner) and front.md-renewed (root, for
 // paddock agent-notify run by hand; the usage scan activates renewals on its own).
 func registerCerts(r *agent.Registry, store *state.Store, h *Host) {
+	registerCertLog(r, store, h)
 	r.Register(agent.Op{Name: "cert.upload", Class: agent.ClassOwner, Secrets: []string{"key_pem"},
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[CertUploadArgs](c)
@@ -297,6 +317,7 @@ func certStatus(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 			continue
 		}
 		out.State, out.Error = d.State, d.Error
+		out.LastRun, out.NextRun, out.Errors, out.Log = d.RenewalRun, d.NextRun, d.Errors, d.Log
 		if !d.NotAfter.IsZero() {
 			out.NotAfter = &d.NotAfter
 		}
@@ -358,6 +379,11 @@ func parseMDStatus(body []byte) ([]MDDomain, error) {
 		if renewal, ok := m["renewal"].(map[string]any); ok {
 			d.Staged = renewal["finished"] == true
 			d.RenewalRun = str(renewal["last-run"])
+			d.NextRun = str(renewal["next-run"])
+			if n, ok := renewal["errors"].(float64); ok {
+				d.Errors = int(n)
+			}
+			d.Log = mdLog(renewal["log"])
 			if last, ok := renewal["last"].(map[string]any); ok {
 				d.Error = str(last["problem"])
 				if d.Error == "" {
@@ -400,6 +426,21 @@ func certUntil(v any) time.Time {
 		}
 	}
 	return earliest
+}
+
+// mdLog reads a renewal's log, which mod_md writes as {"entries": [...]}, newest first.
+func mdLog(v any) []MDLogEntry {
+	if m, ok := v.(map[string]any); ok {
+		v = m["entries"]
+	}
+	list, _ := v.([]any)
+	var out []MDLogEntry
+	for _, e := range list {
+		if m, ok := e.(map[string]any); ok {
+			out = append(out, MDLogEntry{When: str(m["when"]), Type: str(m["type"]), Detail: str(m["detail"])})
+		}
+	}
+	return out
 }
 
 func str(v any) string {

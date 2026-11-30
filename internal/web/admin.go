@@ -526,22 +526,27 @@ type HealthRow struct {
 	Problem   bool
 }
 
-func healthRow(v ops.VhostHealth, owners map[int64]string, now time.Time) HealthRow {
-	row := HealthRow{VhostHealth: v, OwnerName: owners[v.OwnerID]}
-	c := v.Cert
+// certPill summarizes a certificate as a badge label and class, and whether it needs attention.
+func certPill(c ops.CertStatus, now time.Time) (label, class string, problem bool) {
 	switch {
 	case c.Error != "":
-		row.CertLabel, row.CertClass, row.Problem = "error", "failed", true
+		label, class, problem = "error", "failed", true
 	case c.NotAfter == nil:
-		row.CertLabel = "pending"
+		label = "pending"
 	case c.NotAfter.Sub(now) < ops.CertWarnWindow:
-		row.CertLabel, row.CertClass, row.Problem = "expires "+c.NotAfter.UTC().Format(time.DateOnly), "failed", true
+		label, class, problem = "expires "+c.NotAfter.UTC().Format(time.DateOnly), "failed", true
 	default:
-		row.CertLabel, row.CertClass = "valid until "+c.NotAfter.UTC().Format(time.DateOnly), "active"
+		label, class = "valid until "+c.NotAfter.UTC().Format(time.DateOnly), "active"
 	}
 	if c.Source == state.CertUpload && c.Error == "" {
-		row.CertLabel = "uploaded, " + row.CertLabel
+		label = "uploaded, " + label
 	}
+	return label, class, problem
+}
+
+func healthRow(v ops.VhostHealth, owners map[int64]string, now time.Time) HealthRow {
+	row := HealthRow{VhostHealth: v, OwnerName: owners[v.OwnerID]}
+	row.CertLabel, row.CertClass, row.Problem = certPill(v.Cert, now)
 	for _, u := range []ops.UnitState{v.Backend, v.FPM} {
 		if u == ops.UnitInactive || u == ops.UnitUnknown {
 			row.Problem = true

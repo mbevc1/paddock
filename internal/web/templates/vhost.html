@@ -222,7 +222,7 @@
 
 <section>
   <h2>Certificate</h2>
-  <p>Source: {{$v.Cert.Source}}{{with $v.Cert.NotAfter}}, valid until {{time .}}{{end}}.</p>
+  <p>{{if eq $v.Cert.Source "upload"}}Uploaded certificate{{else}}Let's Encrypt{{end}} <a class="badge{{with .Data.CertClass}} {{.}}{{end}}" href="/vhosts/{{$v.ID}}/cert" title="Certificate status and log">{{.Data.CertLabel}}</a>{{with $v.Cert.Error}} <span class="muted">{{.}}</span>{{end}} · <a href="/vhosts/{{$v.ID}}/cert">Status and log</a></p>
   {{if .Can "cert.manage"}}
   <form method="post" action="/vhosts/{{$v.ID}}/cert" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
