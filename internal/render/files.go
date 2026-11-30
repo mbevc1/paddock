@@ -46,6 +46,25 @@ func SandboxDropIns(v Vhost) ([]File, error) {
 	return out, nil
 }
 
+// SandboxProperties returns the vhost's sandbox as systemd-run --property values, so a
+// one-off command runs confined like the vhost's own units.
+func SandboxProperties(v Vhost) ([]string, error) {
+	if err := v.valid(); err != nil {
+		return nil, err
+	}
+	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "[") {
+			out = append(out, line)
+		}
+	}
+	return out, nil
+}
+
 // OwnerSlice renders an owner's slice unit.
 func OwnerSlice(l Limits) (File, error) {
 	if err := l.valid(); err != nil {

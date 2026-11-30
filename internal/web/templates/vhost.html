@@ -89,6 +89,31 @@
 </section>
 
 <section>
+  <h2>Files</h2>
+  <p class="muted">Upload a <code>.zip</code>, <code>.tar.gz</code>, <code>.tgz</code>, <code>.tar.bz2</code> or <code>.tar</code> over SFTP into <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code> and extract it here: one archive uploads much faster than many small files. Exports are written there too. Both run as <code>{{$v.ID}}</code>, so they reach only this vhost's files.</p>
+  <ul class="items">{{range .Data.Archives}}<li><code>{{.Name}}</code> <span class="muted">{{size .Size}} · {{time .ModTime}}</span>
+    {{if $p.Can "vhost.manage"}}<span class="actions"><form method="post" action="/vhosts/{{$v.ID}}/files/download" class="inline">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}"><button type="submit" class="secondary small">Download</button></form>
+    <form method="post" action="/vhosts/{{$v.ID}}/files/delete" class="inline" data-confirm="Delete {{.Name}}? It cannot be recovered.">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}"><button type="submit" class="danger small">Delete</button></form></span>{{end}}</li>
+  {{else}}<li class="muted">No archives in <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code>.</li>{{end}}</ul>
+  {{if .Can "vhost.manage"}}
+  {{with .Data.Archives}}<form method="post" action="/vhosts/{{$v.ID}}/files/extract" class="inline" data-confirm="Extract this archive? Files with the same path are overwritten; with Replace ticked, everything in the folder is deleted first.">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+    <label>Archive <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>
+    <label>into <input name="target" value="public" required pattern="(public|private)(/[^/]+)*" size="14"></label>
+    <label><input type="checkbox" name="replace"> Replace</label>
+    <button type="submit">Extract</button>
+  </form>{{end}}
+  <form method="post" action="/vhosts/{{$v.ID}}/files/export" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Export <select name="scope"><option value="public">public/ only</option><option value="site">whole site: public/ and private/</option></select></label>
+    <button type="submit" class="secondary">Export</button>
+  </form>
+  {{end}}
+</section>
+
+<section>
   <h2 class="with-badge">Databases{{with $p.Data.DBServer.Version}} <span class="badge server">{{$p.Data.DBServer.Product}} {{.}}</span>{{end}}</h2>
   {{if $v.Databases}}<p>PHP on this vhost connects over the socket as user <code>{{$v.ID}}</code>{{with index $p.Data.Connections $v.ID}} ({{template "db-connections" .}}){{end}}, with no password; <code>DB_SOCKET</code> and <code>DB_USER</code> are set in its environment. Extra DB users log in with their password.</p>{{end}}
   {{with $v.Databases}}<table>

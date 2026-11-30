@@ -477,6 +477,7 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 		"/vhosts/v00001/delete", "/vhosts/v00001/databases/app/delete", "/vhosts/v00001/dbusers/ro/delete",
 		"/vhosts/v00001/dbusers/ro/password", "/vhosts/v00001/dbpassword", "/vhosts/v00001/databases/import",
 		"/vhosts/v00001/dumps/delete", "/vhosts/v00001/dumps/download",
+		"/vhosts/v00001/files/extract", "/vhosts/v00001/files/download", "/vhosts/v00001/files/delete",
 		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})
@@ -1808,5 +1809,67 @@ func TestRetiredPHPIsOfferedOnlyToVhostsOnIt(t *testing.T) {
 	retireBy(t, "2026-11-30")
 	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); strings.Contains(body, "retired") {
 		t.Error("the vhost page mentions retirement with nothing retired")
+	}
+}
+
+func TestVhostPageFiles(t *testing.T) {
+	h, b := vhostBrowser(t)
+	h.agent.on("files.archives.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.DumpFile{{Name: "site.zip", Size: 5 << 20, ModTime: h.now}}, nil
+	})
+	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	for _, want := range []string{
+		`<h2>Files</h2>`,
+		`over SFTP into <code>shop.example.com/transfer/</code>`,
+		`<li><code>site.zip</code> <span class="muted">5.0 MB`,
+		`action="/vhosts/v00006/files/download" class="inline">`,
+		`action="/vhosts/v00006/files/delete" class="inline" data-confirm="Delete site.zip? It cannot be recovered."`,
+		`action="/vhosts/v00006/files/extract" class="inline"`,
+		`<input name="target" value="public" required`,
+		`<label><input type="checkbox" name="replace"> Replace</label>`,
+		`<option value="site">whole site: public/ and private/</option>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("vhost page lacks %q", want)
+		}
+	}
+
+	var extracted ops.TransferExtractArgs
+	var exported ops.TransferExportArgs
+	var deleted ops.DumpArgs
+	h.agent.on("files.extract", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, json.Unmarshal(raw, &extracted)
+	})
+	h.agent.on("files.export", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, json.Unmarshal(raw, &exported)
+	})
+	h.agent.on("files.archives.delete", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		return nil, json.Unmarshal(raw, &deleted)
+	})
+	for path, form := range map[string]url.Values{
+		"/vhosts/v00006/files/extract": {"file": {"site.zip"}, "target": {" /public/shop/ "}, "replace": {"on"}},
+		"/vhosts/v00006/files/export":  {"scope": {"site"}},
+		"/vhosts/v00006/files/delete":  {"file": {"site.zip"}},
+	} {
+		if rec := b.do("POST", path, form); rec.Code != http.StatusSeeOther {
+			t.Errorf("POST %s = %d", path, rec.Code)
+		}
+	}
+	if extracted != (ops.TransferExtractArgs{VhostID: "v00006", File: "site.zip", Target: "public/shop", Replace: true}) ||
+		exported != (ops.TransferExportArgs{VhostID: "v00006", Scope: "site"}) || deleted != (ops.DumpArgs{VhostID: "v00006", File: "site.zip"}) {
+		t.Errorf("agent got extract %+v, export %+v, delete %+v", extracted, exported, deleted)
+	}
+
+	path := filepath.Join(t.TempDir(), "site.zip")
+	if err := os.WriteFile(path, []byte("PK"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.agent.onFile("files.archives.open", func(json.RawMessage) (*os.File, any, error) {
+		f, err := os.Open(path)
+		return f, ops.DumpFile{Name: "site.zip", Size: 2, ModTime: h.now}, err
+	})
+	if rec := b.do("POST", "/vhosts/v00006/files/download", url.Values{"file": {"site.zip"}}); rec.Code != http.StatusOK ||
+		rec.Body.String() != "PK" || rec.Header().Get("Content-Disposition") != "attachment; filename=site.zip" {
+		t.Errorf("download = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Disposition"))
 	}
 }

@@ -81,6 +81,9 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `dbuser.create`, `dbuser.delete`, `dbuser.password.reset` | owner | vhost_id, name suffix, grants |
 | `dbuser.connections` | owner | vhost_id; open connections and limit per DB user |
 | `db.dumps.open`, `db.dumps.delete` | owner | vhost_id, file in the vhost's `dumps/` directory |
+| `files.archives.list`, `files.archives.open`, `files.archives.delete` | owner | vhost_id, file in the vhost's `transfer/` directory (not list) |
+| `files.extract` | owner | vhost_id, file, target (`public` or `private`, or a folder in them), replace |
+| `files.export` | owner | vhost_id, scope (`public` or `site`) |
 | `cron.create`, `cron.update` | owner | vhost_id, job_id (update), schedule, script, args, enabled |
 | `cron.list`, `cron.delete`, `cron.run`, `cron.log` | owner | vhost_id, job_id (not list) |
 | `access.create`, `access.delete` | owner | vhost_id, password or keys |
@@ -131,7 +134,8 @@ Usernames are never derived from domains.
 ```
 /srv/www/                       root:root        0711   own LV, XFS, mounted prjquota
 /srv/www/v00012/                v00012:v00012    0700   vhost home, XFS project 12
-  public/  private/  logs/  tmp/  sessions/              all v00012:v00012 0700 (public 0750)
+  public/  private/  logs/  tmp/  sessions/  dumps/  transfer/
+                                                         all v00012:v00012 0700 (public 0750)
 /srv/jail/v00012/               root:root        0755   SFTP chroot
   site/                         bind mount of /srv/www/v00012
 /run/paddock/                   root:root        0755   agent.sock
@@ -791,6 +795,9 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
 
 ## Phase 3: extensions
 
+- [ ] **T2.12 Site archives.** Owners upload one archive over SFTP and extract it, or export their site as one, since many small files upload slowly.
+    - Done: each vhost has a `transfer/` directory. `files.extract` unpacks a `.zip`, `.tar`, `.tar.gz`/`.tgz` or `.tar.bz2` from it into `public` or `private` or a folder inside them, merging (overwriting files with the same path) or replacing (unpacked into a staging folder beside the target, then swapped in, so a failure leaves the site as it was). `files.export` packs `public` or `public` and `private` into `transfer/<scope>-<time>.tar.gz`; archives can be downloaded (a file the agent opened, §4) and deleted. Both run `paddock transfer` through `systemd-run` as the vhost user, in the vhost's sandbox and its owner's slice at nice 10 and idle IO, so an archive can only write what that user could upload, and the work counts against the owner's limits; the subcommand refuses root. An archive is read in full before anything is written and refused if an entry has an absolute path or `..`, is a link pointing outside it, a hard link, a device or a FIFO, or if it holds more than 200,000 entries or more than the owner's disk limit (at most 20 GB); every write goes through an `os.Root`, existing links at an entry's path are replaced rather than written through, and modes become 0644 or 0755 without setuid. The target is relabelled with `restorecon` afterwards. Both refuse while the owner is over their disk limit and share the busy mark of database imports and exports. Extract, download and delete need step-up.
+    - Deferred: `.tar.xz` (needs a module outside the allowed list); stripping a single top-level folder an archive wraps everything in; checks on the VM.
 - [ ] **T3.1 Passkeys.** WebAuthn registration and login.
 - [ ] **T3.2 Collaborators.** Invited users restricted to selected vhosts.
 - [ ] **T3.3 Egress rules.** Per-vhost nftables `meta skuid` allowlists and mail port blocks.
