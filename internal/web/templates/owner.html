@@ -47,7 +47,7 @@
     <label>FPM children <input name="pm_max_children" type="number" min="1" value="{{$l.PMMaxChildren}}"></label>
     <label>DB connections <input name="max_user_connections" type="number" min="1" value="{{$l.MaxUserConnections}}"></label>
     <fieldset><legend>PHP versions (none ticked: all installed)</legend>
-      {{range .Data.PHPVersions}}<label><input type="checkbox" name="php_versions" value="{{.}}"{{if has $l.PHPVersions .}} checked{{end}}> {{.}}</label>{{end}}
+      {{range .Data.PHPVersions}}<label><input type="checkbox" name="php_versions" value="{{.}}"{{if has $l.PHPVersions .}} checked{{end}}> {{.}}{{if retired .}} (retired){{end}}</label>{{end}}
     </fieldset>
     <label>Your TOTP code (optional) <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>
     <button type="submit">Save limits</button>

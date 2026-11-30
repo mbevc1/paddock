@@ -1,10 +1,17 @@
 {{define "content"}}
 <h1>PHP versions</h1>
-<p>Installed: {{join .Data ", "}}</p>
+<section class="flush">
+  <table>
+    <thead><tr><th>Installed</th><th>Security fixes until</th><th>Vhosts</th></tr></thead>
+    <tbody>{{range .Data.Installed}}<tr><td>{{.}}{{if retired .}} <span class="badge suspended">retired</span>{{end}}</td><td class="nowrap">{{phpEnd .}}</td><td>{{index $.Data.Vhosts .}}</td></tr>
+    {{else}}<tr><td colspan="3" class="muted">None yet.</td></tr>{{end}}</tbody>
+  </table>
+  <p class="muted">A version retires the day after its security fixes end. Its vhosts keep running, but it cannot be installed again or chosen for a vhost; switch its vhosts to a newer version, then remove it.</p>
+</section>
 {{if .Can "php.manage"}}
 <form method="post" action="/admin/php" class="inline">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <select name="version">{{range phpVersions}}<option>{{.}}</option>{{end}}</select>
+  <select name="version">{{range phpVersions}}<option value="{{.}}">{{.}}{{if retired .}} (retired){{end}}</option>{{end}}</select>
   <select name="action"><option value="install">Install</option><option value="remove">Remove</option></select>
   <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">
   <button type="submit">Apply</button>

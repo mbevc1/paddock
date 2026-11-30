@@ -77,6 +77,9 @@ func installPHP(ctx context.Context, store *state.Store, h *Host, p render.PHP) 
 		return err
 	}
 	recorded := slices.Contains(versions, p.Version())
+	if validate.PHPRetired(p.Version()) && !recorded {
+		return api.Errorf(api.CodeInvalidArgument, "PHP %s is retired and can no longer be installed", p.Version())
+	}
 	pkgs, err := h.Platform.PHPPackages(p.Version())
 	if err != nil {
 		return err

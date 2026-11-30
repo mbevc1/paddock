@@ -32,10 +32,11 @@
 
 <section>
   <h2>PHP</h2>
+  {{if retired $v.PHPVersion}}<p class="banner">PHP {{$v.PHPVersion}} got its last security fixes on {{phpEnd $v.PHPVersion}} and is retired. Switch this vhost to a newer version.</p>{{end}}
   {{if .Can "vhost.manage"}}
   <form method="post" action="/vhosts/{{$v.ID}}/php" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <select name="php">{{range .Data.PHPVersions}}<option{{if eq . $v.PHPVersion}} selected{{end}}>{{.}}</option>{{end}}</select>
+    <select name="php">{{range .Data.PHPVersions}}{{if eq . $v.PHPVersion}}<option value="{{.}}" selected>{{.}}{{if retired .}} (retired){{end}}</option>{{else if not (retired .)}}<option>{{.}}</option>{{end}}{{end}}</select>
     <button type="submit">Switch PHP</button>
   </form>
   {{with $v.PHP}}{{$b := $p.Data.PHPBounds}}

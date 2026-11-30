@@ -1753,15 +1753,60 @@ func TestDownloadDump(t *testing.T) {
 	}
 }
 
-func TestPHPPageOffersEverySupportedVersion(t *testing.T) {
+func retireBy(t *testing.T, day string) {
+	t.Helper()
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := validate.PHPClock
+	validate.PHPClock = func() time.Time { return d }
+	t.Cleanup(func() { validate.PHPClock = before })
+}
+
+func TestPHPPageShowsVersionsAndTheirVhosts(t *testing.T) {
+	retireBy(t, "2027-01-01")
 	h, admin := adminOverviewHarness(t)
-	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.3"}, nil })
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.2", "8.3"}, nil })
 	body := admin.do("GET", "/admin/php", nil).Body.String()
 	var options strings.Builder
 	for _, v := range validate.PHPVersions {
-		options.WriteString("<option>" + v + "</option>")
+		label := v
+		if v == "8.2" {
+			label += " (retired)"
+		}
+		options.WriteString(`<option value="` + v + `">` + label + "</option>")
 	}
-	if want := `<select name="version">` + options.String() + `</select>`; !strings.Contains(body, want) {
-		t.Errorf("PHP page lacks %q", want)
+	for _, want := range []string{
+		`<select name="version">` + options.String() + `</select>`,
+		`<td>8.2 <span class="badge suspended">retired</span></td><td class="nowrap">2026-12-31</td><td>1</td>`,
+		`<td>8.3</td><td class="nowrap">2027-12-31</td><td>1</td>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("PHP page lacks %q", want)
+		}
+	}
+}
+
+func TestRetiredPHPIsOfferedOnlyToVhostsOnIt(t *testing.T) {
+	retireBy(t, "2029-01-01")
+	h, b := vhostBrowser(t)
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4", "8.5"}, nil })
+	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	for _, want := range []string{
+		`<p class="banner">PHP 8.4 got its last security fixes on 2028-12-31 and is retired.`,
+		`<select name="php"><option value="8.4" selected>8.4 (retired)</option><option>8.5</option></select>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("vhost page lacks %q", want)
+		}
+	}
+	if body := b.do("GET", "/vhosts/new", nil).Body.String(); !strings.Contains(body, `<select name="php"><option>8.5</option></select>`) {
+		t.Error("the new vhost form offers a retired version")
+	}
+
+	retireBy(t, "2026-11-30")
+	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); strings.Contains(body, "retired") {
+		t.Error("the vhost page mentions retirement with nothing retired")
 	}
 }
