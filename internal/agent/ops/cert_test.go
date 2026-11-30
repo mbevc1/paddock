@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -173,7 +174,8 @@ func TestParseMDStatus(t *testing.T) {
 	   "cert":{"rsa":{"valid":{"from":"Tue, 17 Nov 2026 10:00:00 GMT","until":"Mon, 15 Feb 2027 10:00:00 GMT"}},
 	           "secp256r1":{"valid":{"until":"Sun, 14 Feb 2027 10:00:00 GMT"}}}},
 	  {"name":"new.example.com","state":1,
-	   "renewal":{"last":{"status":"error","problem":"urn:ietf:params:acme:error:dns"}}},
+	   "renewal":{"errors":3,"next-run":"Tue, 01 Dec 2026 10:00:00 GMT","last":{"status":"error","problem":"urn:ietf:params:acme:error:dns"},
+	              "log":{"entries":[{"when":"Mon, 30 Nov 2026 10:00:00 GMT","type":"message-errored","detail":"DNS problem: NXDOMAIN"},"junk"]}}},
 	  {"name":"staged.example.com","state":1,
 	   "renewal":{"finished":true,"last-run":"Thu, 19 Nov 2026 19:34:36 GMT","last":{"status":0}}}]}`
 	got, err := parseMDStatus([]byte(body))
@@ -182,10 +184,11 @@ func TestParseMDStatus(t *testing.T) {
 	}
 	want := []MDDomain{
 		{Name: "shop.example.com", State: "certificate(rsa) is valid", NotAfter: time.Date(2027, 2, 14, 10, 0, 0, 0, time.UTC)},
-		{Name: "new.example.com", State: "1", Error: "urn:ietf:params:acme:error:dns"},
+		{Name: "new.example.com", State: "1", Error: "urn:ietf:params:acme:error:dns", NextRun: "Tue, 01 Dec 2026 10:00:00 GMT", Errors: 3,
+			Log: []MDLogEntry{{When: "Mon, 30 Nov 2026 10:00:00 GMT", Type: "message-errored", Detail: "DNS problem: NXDOMAIN"}}},
 		{Name: "staged.example.com", State: "1", Staged: true, RenewalRun: "Thu, 19 Nov 2026 19:34:36 GMT"},
 	}
-	if !slices.Equal(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("parseMDStatus:\n got %+v\nwant %+v", got, want)
 	}
 	if _, err := parseMDStatus([]byte("<html>")); err == nil {
@@ -290,5 +293,53 @@ func TestCertBackToACMEConfigtestFailureKeepsUpload(t *testing.T) {
 	}
 	if c, _ := e.store.GetCert(ctx, 1); c.Source != state.CertUpload {
 		t.Errorf("cert source = %s", c.Source)
+	}
+}
+
+func TestCertLog(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	logPath := filepath.Join(t.TempDir(), "error_log")
+	e.host.FrontErrorLog = logPath
+	var log CertLogView
+	if err := web.Call(ctx, "cert.log", owner, "", VhostIDArgs{VhostID: "v00001"}, &log); err != nil || len(log.Lines) != 0 {
+		t.Fatalf("cert.log without a log = %+v, %v", log, err)
+	}
+	lines := []string{
+		"[Mon Nov 30 10:00:00 2026] [md:error] [pid 1] AH10056: processing shop.example.com: DNS problem: NXDOMAIN",
+		"[Mon Nov 30 10:00:01 2026] [md:error] [pid 1] AH10056: processing myshop.example.com: other owner",
+		"[Mon Nov 30 10:00:02 2026] [ssl:warn] [pid 1] shop.example.com: not a mod_md line",
+		"[Mon Nov 30 10:00:03 2026] [md:notice] [pid 1] www.shop.example.com: the alias",
+		"[Mon Nov 30 10:00:04 2026] [md:info] [pid 1] shop.example.com.evil.test: someone else",
+		"[Mon Nov 30 10:00:05 2026] [md:info] [pid 1] AH10059: The Managed Domain shop.example.com has been setup and changes will be activated on next (graceful) server restart.",
+		"[Mon Nov 30 10:00:06 2026] [md:notice] [pid 1] renewed shop.example.com.",
+	}
+	if err := os.WriteFile(logPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := web.Call(ctx, "cert.log", owner, "", VhostIDArgs{VhostID: "v00001"}, &log); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{lines[0], lines[3], lines[5], lines[6]}; !slices.Equal(log.Lines, want) {
+		t.Errorf("cert.log =\n%q\nwant\n%q", log.Lines, want)
+	}
+	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: owner.OwnerID + 1}
+	wantCode(t, web.Call(ctx, "cert.log", other, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeNotFound)
+}
+
+func TestCertStatusCarriesTheRenewal(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	e.host.MDStatus = func(context.Context) ([]MDDomain, error) {
+		return []MDDomain{{Name: "shop.example.com", State: "renewing", Error: "DNS problem", RenewalRun: "Mon, 30 Nov 2026 10:00:00 GMT",
+			NextRun: "Tue, 01 Dec 2026 10:00:00 GMT", Errors: 2, Log: []MDLogEntry{{When: "w", Type: "message-errored", Detail: "d"}}}}, nil
+	}
+	var st CertStatus
+	if err := web.Call(ctx, "cert.status", owner, "", VhostIDArgs{VhostID: "v00001"}, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Error != "DNS problem" || st.LastRun != "Mon, 30 Nov 2026 10:00:00 GMT" || st.NextRun != "Tue, 01 Dec 2026 10:00:00 GMT" ||
+		st.Errors != 2 || len(st.Log) != 1 || st.Log[0].Detail != "d" {
+		t.Errorf("cert.status = %+v", st)
 	}
 }

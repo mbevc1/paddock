@@ -43,6 +43,8 @@ type Host struct {
 	WaitSocket func(ctx context.Context, vhostID, socket string) error
 	// MDStatus reports mod_md's managed domains; nil reads md-status from the front Apache.
 	MDStatus func(ctx context.Context) ([]MDDomain, error)
+	// FrontErrorLog is the front Apache's error log; empty means /var/log/httpd/error_log.
+	FrontErrorLog string
 	// SSHDir holds sshd's host keys; empty means /etc/ssh.
 	SSHDir string
 
