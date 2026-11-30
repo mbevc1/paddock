@@ -84,6 +84,7 @@ type LimitsView struct {
 	TasksMax           int      `json:"tasks_max"`
 	PMMaxChildren      int      `json:"pm_max_children"`
 	MaxUserConnections int      `json:"max_user_connections"`
+	MaxCronJobs        int      `json:"max_cron_jobs"`
 }
 
 // VhostListArgs filter vhost.list; admins may name an owner, owners see their own.
@@ -109,7 +110,7 @@ func limitsView(l state.Limits) LimitsView {
 		php = []string{}
 	}
 	return LimitsView{l.MaxVhosts, l.DiskMB, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts, php,
-		l.MemoryMaxMB, l.CPUQuotaPct, l.TasksMax, l.PMMaxChildren, l.MaxUserConnections}
+		l.MemoryMaxMB, l.CPUQuotaPct, l.TasksMax, l.PMMaxChildren, l.MaxUserConnections, l.MaxCronJobs}
 }
 
 func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostView, error) {

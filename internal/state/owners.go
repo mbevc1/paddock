@@ -22,6 +22,7 @@ type Limits struct {
 	TasksMax           int
 	PMMaxChildren      int
 	MaxUserConnections int
+	MaxCronJobs        int
 }
 
 // DefaultLimits returns the §5 defaults.
@@ -37,6 +38,7 @@ func DefaultLimits() Limits {
 		TasksMax:           512,
 		PMMaxChildren:      10,
 		MaxUserConnections: 20,
+		MaxCronJobs:        5,
 	}
 }
 
@@ -143,17 +145,18 @@ func (s *Store) SetLimits(ctx context.Context, ownerID int64, l Limits) error {
 func setLimits(ctx context.Context, tx *sql.Tx, ownerID int64, l Limits) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO limits (owner_id, max_vhosts, disk_mb, max_databases,
 		max_db_users, max_access_accounts, php_versions, memory_max_mb, cpu_quota_pct,
-		tasks_max, pm_max_children, max_user_connections)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		tasks_max, pm_max_children, max_user_connections, max_cron_jobs)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (owner_id) DO UPDATE SET max_vhosts = excluded.max_vhosts, disk_mb = excluded.disk_mb,
 		max_databases = excluded.max_databases, max_db_users = excluded.max_db_users,
 		max_access_accounts = excluded.max_access_accounts,
 		php_versions = excluded.php_versions, memory_max_mb = excluded.memory_max_mb,
 		cpu_quota_pct = excluded.cpu_quota_pct, tasks_max = excluded.tasks_max,
-		pm_max_children = excluded.pm_max_children, max_user_connections = excluded.max_user_connections`,
+		pm_max_children = excluded.pm_max_children, max_user_connections = excluded.max_user_connections,
+		max_cron_jobs = excluded.max_cron_jobs`,
 		ownerID, l.MaxVhosts, l.DiskMB, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts,
 		strings.Join(l.PHPVersions, ","), l.MemoryMaxMB, l.CPUQuotaPct, l.TasksMax, l.PMMaxChildren,
-		l.MaxUserConnections)
+		l.MaxUserConnections, l.MaxCronJobs)
 	if isConstraint(err) {
 		return fmt.Errorf("%w: limits out of range", ErrConflict)
 	}
@@ -166,9 +169,9 @@ func (s *Store) GetLimits(ctx context.Context, ownerID int64) (Limits, error) {
 	var php string
 	err := s.db.QueryRowContext(ctx, `SELECT max_vhosts, disk_mb, max_databases, max_db_users,
 		max_access_accounts, php_versions, memory_max_mb, cpu_quota_pct, tasks_max,
-		pm_max_children, max_user_connections FROM limits WHERE owner_id = ?`, ownerID).
+		pm_max_children, max_user_connections, max_cron_jobs FROM limits WHERE owner_id = ?`, ownerID).
 		Scan(&l.MaxVhosts, &l.DiskMB, &l.MaxDatabases, &l.MaxDBUsers, &l.MaxAccessAccounts,
-			&php, &l.MemoryMaxMB, &l.CPUQuotaPct, &l.TasksMax, &l.PMMaxChildren, &l.MaxUserConnections)
+			&php, &l.MemoryMaxMB, &l.CPUQuotaPct, &l.TasksMax, &l.PMMaxChildren, &l.MaxUserConnections, &l.MaxCronJobs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Limits{}, fmt.Errorf("%w: limits for owner %d", ErrNotFound, ownerID)
 	}
