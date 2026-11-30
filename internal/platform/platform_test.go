@@ -96,6 +96,14 @@ func TestEL9(t *testing.T) {
 	if _, err := p.PHPPackages("7.4"); err == nil {
 		t.Error("PHPPackages(7.4) succeeded")
 	}
+	// Remi's EL9 php85 repository has no php85-php-opcache: OPcache is part of PHP 8.5.
+	for v, wantOpcache := range map[string]bool{"8.4": true, "8.5": false} {
+		pkgs, err := p.PHPPackages(v)
+		tag := strings.ReplaceAll(v, ".", "")
+		if err != nil || slices.Contains(pkgs, "php"+tag+"-php-opcache") != wantOpcache || len(pkgs) < 10 {
+			t.Errorf("PHPPackages(%s) = %q, %v", v, pkgs, err)
+		}
+	}
 	for _, v := range validate.PHPVersions {
 		tag := strings.ReplaceAll(v, ".", "")
 		pkgs, err := p.PHPPackages(v)

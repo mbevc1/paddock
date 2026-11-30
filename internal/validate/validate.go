@@ -94,9 +94,9 @@ func DBUserName(vhostID, suffix string) (string, error) {
 
 // PHPVersions are the PHP versions Paddock supports, oldest first: each is a Remi package set
 // (phpNN-php-*) that an admin may install. It is the only list of them.
-var PHPVersions = []string{"8.2", "8.3", "8.4"}
+var PHPVersions = []string{"8.2", "8.3", "8.4", "8.5"}
 
-// PHPVersionList names the supported versions for messages, for example "8.2, 8.3, 8.4".
+// PHPVersionList names the supported versions for messages, for example "8.2, 8.3, 8.4, 8.5".
 func PHPVersionList() string { return strings.Join(PHPVersions, ", ") }
 
 // PHPVersion checks a PHP version such as "8.3".
