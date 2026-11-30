@@ -28,6 +28,10 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts", Perm: PermVhosts, Handler: s.createVhost})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}", Perm: PermVhosts, Handler: s.vhostPage})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/logs", Perm: PermVhosts, Handler: s.vhostLogsPage})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/files/extract", Perm: PermVhosts, StepUp: true, Handler: s.extractArchive})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/files/export", Perm: PermVhosts, Handler: s.exportSite})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/files/download", Perm: PermVhosts, StepUp: true, Handler: s.downloadArchive})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/files/delete", Perm: PermVhosts, StepUp: true, Handler: s.deleteArchive})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron", Perm: PermVhosts, Handler: s.createCron})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}/run", Perm: PermVhosts, Handler: s.runCron})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}/pause", Perm: PermVhosts, Handler: s.setCronEnabled(false)})
@@ -251,7 +255,11 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		s.agentFailed(w, r, "/vhosts", err)
 		return VhostPageData{}, false
 	}
-	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds, DumpsDir: ops.DumpsDir}
+	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds,
+		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir}
+	if err := s.agentCall(r, "files.archives.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Archives); err != nil {
+		s.log.Warn("listing archives failed", "vhost", d.ID, "err", err)
+	}
 	if d.Access != nil {
 		if err := s.agentCall(r, "host.ssh.keys", struct{}{}, &data.HostKeys); err != nil {
 			s.log.Warn("reading SSH host keys failed", "err", err)
@@ -303,6 +311,9 @@ type VhostPageData struct {
 	// Dumps are the files in the vhost's dumps directory; nil when they could not be listed.
 	Dumps    []ops.DumpFile
 	DumpsDir string
+	// Archives are the files in the vhost's transfer directory; nil when they could not be listed.
+	Archives    []ops.DumpFile
+	TransferDir string
 	// DBInfo describes each database; nil when it could not be read.
 	DBInfo map[string]ops.DatabaseInfo
 	// LastExport is when each database was last exported into the dumps directory.
@@ -439,8 +450,13 @@ func (s *Server) importDatabase(w http.ResponseWriter, r *http.Request) {
 // downloadDump streams a dump from a file the agent opened, so the web process reads only that
 // file. A database copy is as sensitive as a delete, hence step-up.
 func (s *Server) downloadDump(w http.ResponseWriter, r *http.Request) {
+	s.download(w, r, "db.dumps.open")
+}
+
+// download streams a file the agent opened with op from the vhost's dumps or transfer folder.
+func (s *Server) download(w http.ResponseWriter, r *http.Request, op string) {
 	var meta ops.DumpFile
-	f, err := s.agent.CallFile(r.Context(), "db.dumps.open", identityFrom(r).Actor(), "",
+	f, err := s.agent.CallFile(r.Context(), op, identityFrom(r).Actor(), "",
 		ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")}, &meta)
 	if err != nil {
 		s.agentFailed(w, r, vhostPath(r), err)
@@ -455,6 +471,24 @@ func (s *Server) downloadDump(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {
 	s.simpleAction(w, r, "db.dumps.delete", ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")}, "Dump deleted.")
+}
+
+func (s *Server) extractArchive(w http.ResponseWriter, r *http.Request) {
+	args := ops.TransferExtractArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file"),
+		Target: strings.Trim(strings.TrimSpace(r.PostFormValue("target")), "/"), Replace: r.PostFormValue("replace") != ""}
+	s.startJob(w, r, "files.extract", args, vhostPath(r), vhostPath(r))
+}
+
+func (s *Server) exportSite(w http.ResponseWriter, r *http.Request) {
+	s.startJob(w, r, "files.export", ops.TransferExportArgs{VhostID: r.PathValue("id"), Scope: r.PostFormValue("scope")}, vhostPath(r), vhostPath(r))
+}
+
+func (s *Server) downloadArchive(w http.ResponseWriter, r *http.Request) {
+	s.download(w, r, "files.archives.open")
+}
+
+func (s *Server) deleteArchive(w http.ResponseWriter, r *http.Request) {
+	s.simpleAction(w, r, "files.archives.delete", ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")}, "Archive deleted.")
 }
 
 func (s *Server) deleteDBUser(w http.ResponseWriter, r *http.Request) {
