@@ -90,6 +90,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `access.key.add`, `access.key.remove` | owner | account, public key |
 | `cert.status`, `cert.upload` | owner | vhost_id, PEM chain and key |
 | `cert.acme` | owner | vhost_id; moves a vhost from an uploaded certificate back to `mod_md` and deletes the uploaded files |
+| `cert.log` | owner | vhost_id; the last mod_md lines of the front error log that name the vhost's domains |
 | `vhost.log.tail` | owner | vhost_id, log (`access`, `error`, `php`, `fpm`), lines (1 to 1000); the end of that log, at most 256 KiB |
 | `pma.session.create` | owner | vhost_id, database |
 | `usage.get` | owner | vhost_id or owner_id |
@@ -705,6 +706,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - To verify on the VM (added to `docs/poc-results.md`): the `md-status` JSON layout, and whether tenant PHP can read `md-status` on loopback.
     - Changed after a real host: mod_md runs `MDNotifyCmd` as `apache`, so `front.md-renewed` refused it and renewed certificates stayed staged until a reload. `MDNotifyCmd` is gone; the usage scan activates finished renewals (`renewal.finished` in `md-status`) once each. `paddock agent-notify md-renewed` remains for root.
     - Done: `cert.acme` returns a vhost from an uploaded certificate to `mod_md`. It rewrites the front for ACME (`configtest`, graceful reload, restored on failure), records the source, then deletes the uploaded chain and key. Until Let's Encrypt issues a certificate, `mod_md` serves its temporary self-signed one; the usage scan activates the issued certificate.
+    - Done: `cert.status` also carries the renewal's last and next run, failed attempts and its log entries from `md-status` where the mod_md release reports them, and `cert.log` returns up to 100 mod_md lines from the end of `/var/log/httpd/error_log` that name one of the vhost's domains as a whole name. A certificate page (`/vhosts/{id}/cert`) shows both; the status pill on the vhost page and on the admin Status page links to it.
 - [ ] **T1.13 MariaDB.** `internal/mariadb`: identifier quoting, grant escaping with the 64-character check, `db.*` and `dbuser.*` ops, usage query, quota enforcement per §9.
     - Acceptance: unit tests for escaping; integration test proves cross-vhost access is denied and quota revocation works.
     - Status: `internal/mariadb` quotes identifiers and string literals, escapes `_` in grants with the 64-character check, and runs SQL through the `mariadb` client on stdin (no driver is an allowed module), so passwords never reach argv. Operations: `db.create`, `db.delete`, `dbuser.create`, `dbuser.delete`, `dbuser.password.reset`; `vhost.create` now creates the primary DB user and `vhost.delete` drops the vhost's databases and DB users. `test/integration/vhost_test.go` checks cross-vhost access on the VM; quota revocation comes with T1.15. Neither has run yet, so the task stays open.

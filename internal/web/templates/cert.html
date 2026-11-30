@@ -1,0 +1,41 @@
+{{define "content"}}
+{{$d := .Data}}{{$v := $d.Vhost}}{{$c := $d.Cert}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <span aria-current="page">Certificate</span></nav>
+<div class="page-head">
+  <h1>Certificate</h1>
+  <div class="actions"><a class="button secondary" href="/vhosts/{{$v.ID}}/cert">Refresh</a></div>
+</div>
+<p class="meta">{{if eq $c.Source "upload"}}Uploaded certificate{{else}}Let's Encrypt{{end}} <span class="badge{{with $d.CertClass}} {{.}}{{end}}">{{$d.CertLabel}}</span></p>
+<section>
+  <h2>Status</h2>
+  <table>
+    <tbody>
+      <tr><th>Domains</th><td class="break">{{$v.Primary}}{{range $v.Aliases}}, {{.}}{{end}}</td></tr>
+      <tr><th>Valid until</th><td>{{with $c.NotAfter}}{{time .}}{{else}}<span class="muted">no certificate yet</span>{{end}}</td></tr>
+      {{if ne $c.Source "upload"}}
+      <tr><th>State</th><td>{{with $c.State}}{{.}}{{else}}<span class="muted">unknown</span>{{end}}</td></tr>
+      <tr><th>Last renewal run</th><td>{{with $c.LastRun}}{{.}}{{else}}<span class="muted">none recorded</span>{{end}}</td></tr>
+      <tr><th>Next renewal run</th><td>{{with $c.NextRun}}{{.}}{{else}}<span class="muted">none scheduled</span>{{end}}</td></tr>
+      <tr><th>Failed attempts</th><td>{{$c.Errors}}</td></tr>
+      {{end}}
+      {{with $c.Error}}<tr><th>Last error</th><td class="break"><span class="badge failed">error</span> {{.}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{if eq $c.Source "upload"}}<p class="muted">The panel does not renew an uploaded certificate; upload a new one before it expires, or switch to Let's Encrypt on the vhost page.</p>
+  {{else}}<p class="muted">Let's Encrypt certificates renew on their own about 30 days before they expire. A failure here is often a domain that does not point at this server yet.</p>{{end}}
+</section>
+{{with $c.Log}}
+<section>
+  <h2>Renewal steps</h2>
+  <ul class="items">{{range .}}<li><span class="muted">{{.When}}</span> <span class="badge{{if eq .Type "message-errored"}} failed{{end}}">{{.Type}}</span> {{.Detail}}</li>{{end}}</ul>
+</section>
+{{end}}
+<section>
+  <h2>Apache log</h2>
+  {{if not $d.LogOK}}<p class="muted">The log could not be read.</p>
+  {{else}}{{with $d.Lines}}<p class="muted">The last {{len .}} mod_md lines from the front Apache's error log that name this vhost's domains.</p>
+  <pre class="log"><code>{{range .}}{{.}}
+{{end}}</code></pre>
+  {{else}}<p class="muted">No mod_md lines name this vhost's domains in the recent log.</p>{{end}}{{end}}
+</section>
+{{end}}

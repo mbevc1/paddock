@@ -61,6 +61,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/keys", Perm: PermAccess, StepUp: true, Handler: s.addKey})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/keys/remove", Perm: PermAccess, StepUp: true, Handler: s.removeKey})
 
+	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/cert", Perm: PermCerts, Handler: s.certPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cert", Perm: PermCerts, Handler: s.uploadCert})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cert/acme", Perm: PermCerts, Handler: s.useACME})
 }
@@ -257,6 +258,10 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 	}
 	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds,
 		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir}
+	if err := s.agentCall(r, "cert.status", ops.VhostIDArgs{VhostID: d.ID}, &data.Vhost.Cert); err != nil {
+		s.log.Warn("reading the certificate status failed", "vhost", d.ID, "err", err)
+	}
+	data.CertLabel, data.CertClass, _ = certPill(data.Vhost.Cert, s.now())
 	if err := s.agentCall(r, "files.archives.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Archives); err != nil {
 		s.log.Warn("listing archives failed", "vhost", d.ID, "err", err)
 	}
@@ -311,6 +316,8 @@ type VhostPageData struct {
 	// Dumps are the files in the vhost's dumps directory; nil when they could not be listed.
 	Dumps    []ops.DumpFile
 	DumpsDir string
+	// CertLabel and CertClass are the certificate's status badge.
+	CertLabel, CertClass string
 	// Archives are the files in the vhost's transfer directory; nil when they could not be listed.
 	Archives    []ops.DumpFile
 	TransferDir string
@@ -584,4 +591,35 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 	}
 	d.Admin = ov
 	s.render(w, r, http.StatusOK, "dashboard.html", Page{Title: "Dashboard", Data: d})
+}
+
+// CertData is what the certificate page shows.
+type CertData struct {
+	Vhost                ops.VhostView
+	Cert                 ops.CertStatus
+	CertLabel, CertClass string
+	Lines                []string
+	// LogOK is false when the agent could not read the front error log.
+	LogOK bool
+}
+
+func (s *Server) certPage(w http.ResponseWriter, r *http.Request) {
+	var d CertData
+	args := ops.VhostIDArgs{VhostID: r.PathValue("id")}
+	if err := s.agentCall(r, "vhost.get", args, &d.Vhost); err != nil {
+		s.agentFailed(w, r, "/vhosts", err)
+		return
+	}
+	if err := s.agentCall(r, "cert.status", args, &d.Cert); err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	d.CertLabel, d.CertClass, _ = certPill(d.Cert, s.now())
+	var log ops.CertLogView
+	if err := s.agentCall(r, "cert.log", args, &log); err != nil {
+		s.log.Warn("reading the certificate log failed", "vhost", d.Vhost.ID, "err", err)
+	} else {
+		d.Lines, d.LogOK = log.Lines, true
+	}
+	s.render(w, r, http.StatusOK, "cert.html", Page{Title: "Certificate · " + d.Vhost.Primary, Data: d})
 }

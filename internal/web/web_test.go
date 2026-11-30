@@ -949,10 +949,10 @@ func TestStatusPageShowsVhostHealth(t *testing.T) {
 	body := b.do("GET", "/admin/status", nil).Body.String()
 	for _, want := range []string{
 		`<span class="tile-label">Problems</span><span class="tile-value">3</span>`,
-		`<span class="badge active">valid until 2027-02-15</span>`,
-		`<span class="badge failed">expires 2026-11-25</span>`,
-		`<span class="badge failed">error</span> <span class="muted">urn:ietf:params:acme:error:dns</span>`,
-		`<span class="badge">pending</span>`,
+		`<a class="badge active" href="/vhosts/v00001/cert" title="Certificate status and log">valid until 2027-02-15</a>`,
+		`<a class="badge failed" href="/vhosts/v00003/cert" title="Certificate status and log">expires 2026-11-25</a>`,
+		`<a class="badge failed" href="/vhosts/v00002/cert" title="Certificate status and log">error</a> <span class="muted">urn:ietf:params:acme:error:dns</span>`,
+		`<a class="badge" href="/vhosts/v00004/cert" title="Certificate status and log">pending</a>`,
 		`<span class="badge active">running</span>`, `<span class="badge failed">stopped</span>`,
 		`<a href="/admin/owners/4">Blue Fox</a>`,
 	} {
@@ -1871,5 +1871,42 @@ func TestVhostPageFiles(t *testing.T) {
 	if rec := b.do("POST", "/vhosts/v00006/files/download", url.Values{"file": {"site.zip"}}); rec.Code != http.StatusOK ||
 		rec.Body.String() != "PK" || rec.Header().Get("Content-Disposition") != "attachment; filename=site.zip" {
 		t.Errorf("download = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Disposition"))
+	}
+}
+
+func TestCertificatePage(t *testing.T) {
+	h, b := vhostBrowser(t)
+	until := h.now.Add(5 * 24 * time.Hour)
+	status := ops.CertStatus{Source: "acme", NotAfter: &until, State: "renewing", Error: "DNS problem: NXDOMAIN looking up A for shop.example.com",
+		LastRun: "Mon, 30 Nov 2026 10:00:00 GMT", NextRun: "Tue, 01 Dec 2026 10:00:00 GMT", Errors: 3,
+		Log: []ops.MDLogEntry{{When: "Mon, 30 Nov 2026 10:00:00 GMT", Type: "message-errored", Detail: "<b>DNS</b> problem"}}}
+	h.agent.on("cert.status", func(*api.Actor, string, json.RawMessage) (any, error) { return status, nil })
+	h.agent.on("cert.log", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.CertLogView{Lines: []string{"[md:error] AH10056: processing shop.example.com: <script>"}}, nil
+	})
+
+	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	if want := `Let's Encrypt <a class="badge failed" href="/vhosts/v00006/cert" title="Certificate status and log">error</a> <span class="muted">DNS problem: NXDOMAIN looking up A for shop.example.com</span>`; !strings.Contains(body, want) {
+		t.Errorf("vhost page lacks %q", want)
+	}
+
+	body = b.do("GET", "/vhosts/v00006/cert", nil).Body.String()
+	for _, want := range []string{
+		`<h1>Certificate</h1>`,
+		`<tr><th>Next renewal run</th><td>Tue, 01 Dec 2026 10:00:00 GMT</td></tr>`,
+		`<tr><th>Failed attempts</th><td>3</td></tr>`,
+		`<span class="badge failed">message-errored</span> &lt;b&gt;DNS&lt;/b&gt; problem`,
+		`processing shop.example.com: &lt;script&gt;`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("certificate page lacks %q", want)
+		}
+	}
+
+	h.agent.on("cert.log", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeApplyFailed, "boom")
+	})
+	if body := b.do("GET", "/vhosts/v00006/cert", nil).Body.String(); !strings.Contains(body, "The log could not be read.") {
+		t.Error("a log failure is not shown")
 	}
 }
