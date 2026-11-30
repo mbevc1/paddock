@@ -1,0 +1,12 @@
+# path: /etc/systemd/system/paddock-cron-v00012-3.timer
+[Unit]
+Description=Paddock cron job 3 of v00012: every 5m
+
+[Timer]
+OnCalendar=*:0/5:00
+RandomizedDelaySec=30s
+FixedRandomDelay=yes
+Unit=paddock-cron-v00012-3.service
+
+[Install]
+WantedBy=timers.target

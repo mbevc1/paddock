@@ -1,0 +1,17 @@
+[Unit]
+Description=Paddock cron job {{.JobID}} of {{.ID}}
+
+[Service]
+Type=exec
+User={{.ID}}
+Group={{.ID}}
+WorkingDirectory=/srv/www/{{.ID}}{{.Dir}}
+Environment=DB_HOST=localhost DB_SOCKET={{.DBSocket}} DB_USER={{.ID}}
+ExecStart=/opt/remi/php{{.Tag}}/root/usr/bin/php -d memory_limit={{.MemoryLimitMB}}M -d open_basedir=/srv/www/{{.ID}}/ -d sys_temp_dir=/srv/www/{{.ID}}/tmp -d upload_tmp_dir=/srv/www/{{.ID}}/tmp -d session.save_path=/srv/www/{{.ID}}/sessions -d error_log=/srv/www/{{.ID}}/logs/php-error.log -d pdo_mysql.default_socket={{.DBSocket}} -d mysqli.default_socket={{.DBSocket}} /srv/www/{{.ID}}/{{.Script}}{{range .Args}} {{.}}{{end}}
+RuntimeMaxSec={{.RuntimeMax}}
+Nice=10
+IOSchedulingClass=idle
+CapabilityBoundingSet=
+SyslogIdentifier={{.Unit}}
+
+{{template "sandbox.tmpl" .}}
