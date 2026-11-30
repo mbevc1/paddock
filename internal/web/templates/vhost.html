@@ -156,7 +156,7 @@
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Dump <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>
     <label>into <select name="database">{{range $v.Databases}}<option value="{{suffix . $v.ID}}">{{.}}</option>{{end}}</select></label>
-    <label><input type="checkbox" name="replace" checked> Replace</label>
+    <label class="check"><input type="checkbox" name="replace" checked> Replace</label>
     <button type="submit">Import</button>
   </form>{{end}}
   {{end}}

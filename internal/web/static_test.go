@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"io/fs"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -49,5 +51,32 @@ func TestStaticFilesAreVersioned(t *testing.T) {
 	sum := sha256.Sum256(css)
 	if want := "/static/app.css?v=" + hex.EncodeToString(sum[:6]); staticURL("app.css") != want {
 		t.Errorf("staticURL(app.css) = %q, want %q", staticURL("app.css"), want)
+	}
+}
+
+// Browsers without :has(), such as Firefox before 121, would stack a checkbox above its text.
+func TestCheckboxLabelsDoNotNeedHas(t *testing.T) {
+	css, err := fs.ReadFile(staticFiles, "static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(css, []byte(":has(")) {
+		t.Error("app.css uses :has()")
+	}
+	choice := regexp.MustCompile(`<label([^>]*)>\s*<input type="(checkbox|radio)"`)
+	pages, err := fs.Glob(templateFiles, "templates/*.html")
+	if err != nil || len(pages) == 0 {
+		t.Fatalf("templates: %v, %v", pages, err)
+	}
+	for _, page := range pages {
+		b, err := fs.ReadFile(templateFiles, page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range choice.FindAllSubmatch(b, -1) {
+			if !regexp.MustCompile(`class="[^"]*\bcheck\b`).Match(m[1]) {
+				t.Errorf("%s: a %s label lacks class check: %s", page, m[2], m[0])
+			}
+		}
 	}
 }
