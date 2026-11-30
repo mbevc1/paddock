@@ -23,7 +23,7 @@ Work through the tasks in part 2 in order. Tick a task's checkbox when every acc
 | --- | --- | --- |
 | Apache httpd 2.4, `event` MPM | AppStream | front instance (TLS, `mod_md`, proxy) plus one backend instance per vhost |
 | `mod_md` | AppStream | ACME for customer vhosts, front only |
-| PHP-FPM 8.2, 8.3, 8.4 | Remi (`phpNN-php-fpm`) | one FPM master per vhost |
+| PHP-FPM, versions in `validate.PHPVersions` | Remi (`phpNN-php-fpm`) | one FPM master per vhost |
 | MariaDB 10.11 | AppStream module `mariadb:10.11` | databases |
 | OpenSSH | BaseOS | SFTP jails |
 | fail2ban | EPEL | sshd bans |
@@ -69,7 +69,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | --- | --- | --- |
 | `owner.create`, `owner.update`, `owner.delete` | admin | name, limits |
 | `owner.limits.set` | admin | owner_id, limits |
-| `php.version.install`, `php.version.remove` | admin | version (`8.2`, `8.3`, `8.4`) |
+| `php.version.install`, `php.version.remove` | admin | version, one of `validate.PHPVersions` |
 | `vhost.create` | owner | owner_id, primary domain, aliases, php version |
 | `vhost.update` | owner | vhost_id, aliases |
 | `vhost.php.settings` | owner | vhost_id, memory limit (32 MB to the owner's memory limit), upload size (1 to 512 MB), max execution time (1 to 300 s); rewrites the FPM pool, checks it, reloads a running master |
@@ -683,6 +683,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
 - [ ] **T1.9 PHP versions.** `php.version.install` and `php.version.remove` via dnf (Remi packages), render the FPM unit template per version, refuse removal while vhosts use the version.
     - Acceptance: fake-runner tests for both paths; integration test installs 8.4 on the VM.
     - Status: fake-runner tests pass for install, remove, refusal while in use, and rollback after a failure at each step. `test/integration/php_test.go` installs and removes 8.4 through an in-process agent; it has not run on a VM yet, so the task stays open.
+    - Done: `validate.PHPVersions` is the only list of supported versions; the platform's package names and binary paths, the agent's checks and messages, and the admin PHP page all read it. Supporting a new version means adding it there in a release. A version must stay in the list while any server still has it installed: the agent renders, switches away from, and removes only listed versions. PHP 8.5 is supported; from 8.5 OPcache is part of PHP and Remi ships no `opcache` package, so the platform leaves it out of the package set (`builtInFrom`).
 - [ ] **T1.10 Vhost create and delete.** Full lifecycle from §8 with step-by-step rollback.
     - Acceptance: fake-runner tests inject a failure at each step and assert complete rollback; integration test creates a vhost, serves `phpinfo()` through the front, deletes it, and leaves no user, unit, mount, or config behind.
     - Status: fake-runner tests fail each of the 15 create commands in turn, and the FPM socket wait, and check that files, directories, state, and every completed step are undone. Delete tests cover scoping, confirmation, a unit that will not stop, and a rerun after a partial failure. `test/integration/vhost_test.go` covers the VM half; it has not run yet, so the task stays open.

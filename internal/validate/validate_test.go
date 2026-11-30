@@ -77,12 +77,12 @@ func TestDBUserName(t *testing.T) {
 }
 
 func TestPHPVersion(t *testing.T) {
-	for _, v := range []string{"8.2", "8.3", "8.4"} {
+	for _, v := range []string{"8.2", "8.3", "8.4", "8.5"} {
 		if err := PHPVersion(v); err != nil {
 			t.Errorf("PHPVersion(%q): %v", v, err)
 		}
 	}
-	for _, v := range append([]string{"7.4", "8", "8.3.0", "8.5", "83", " 8.3"}, hostile...) {
+	for _, v := range append([]string{"7.4", "8", "8.3.0", "8.6", "83", " 8.3"}, hostile...) {
 		assertInvalid(t, PHPVersion(v))
 	}
 }

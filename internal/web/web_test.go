@@ -27,6 +27,7 @@ import (
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/auth"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/validate"
 	"github.com/mbevc1/paddock/internal/web/store"
 )
 
@@ -1749,5 +1750,18 @@ func TestDownloadDump(t *testing.T) {
 
 	if rec := b.do("POST", "/vhosts/v00006/dumps/download", url.Values{"file": {"gone.sql"}}); rec.Code != http.StatusNotFound {
 		t.Errorf("downloading a missing dump = %d", rec.Code)
+	}
+}
+
+func TestPHPPageOffersEverySupportedVersion(t *testing.T) {
+	h, admin := adminOverviewHarness(t)
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.3"}, nil })
+	body := admin.do("GET", "/admin/php", nil).Body.String()
+	var options strings.Builder
+	for _, v := range validate.PHPVersions {
+		options.WriteString("<option>" + v + "</option>")
+	}
+	if want := `<select name="version">` + options.String() + `</select>`; !strings.Contains(body, want) {
+		t.Errorf("PHP page lacks %q", want)
 	}
 }

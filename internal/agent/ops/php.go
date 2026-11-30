@@ -9,6 +9,7 @@ import (
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/validate"
 )
 
 // PHPVersionArgs are the arguments of php.version.install and php.version.remove.
@@ -28,7 +29,7 @@ func phpArgs(c *agent.Call) (render.PHP, error) {
 	}
 	p, err := render.NewPHP(args.Version)
 	if err != nil {
-		return render.PHP{}, api.Errorf(api.CodeInvalidArgument, "version must be 8.2, 8.3, or 8.4")
+		return render.PHP{}, api.Errorf(api.CodeInvalidArgument, "version must be one of %s", validate.PHPVersionList())
 	}
 	return p, nil
 }

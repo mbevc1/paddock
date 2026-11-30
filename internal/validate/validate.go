@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -91,12 +92,17 @@ func DBUserName(vhostID, suffix string) (string, error) {
 	return vhostID + "_" + suffix, nil
 }
 
-var phpVersions = map[string]bool{"8.2": true, "8.3": true, "8.4": true}
+// PHPVersions are the PHP versions Paddock supports, oldest first: each is a Remi package set
+// (phpNN-php-*) that an admin may install. It is the only list of them.
+var PHPVersions = []string{"8.2", "8.3", "8.4", "8.5"}
+
+// PHPVersionList names the supported versions for messages, for example "8.2, 8.3, 8.4, 8.5".
+func PHPVersionList() string { return strings.Join(PHPVersions, ", ") }
 
 // PHPVersion checks a PHP version such as "8.3".
 func PHPVersion(v string) error {
-	if !phpVersions[v] {
-		return invalid("PHP version %q must be one of 8.2, 8.3, 8.4", v)
+	if !slices.Contains(PHPVersions, v) {
+		return invalid("PHP version %q must be one of %s", v, PHPVersionList())
 	}
 	return nil
 }

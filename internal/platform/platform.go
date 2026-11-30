@@ -10,6 +10,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/mbevc1/paddock/internal/validate"
 )
 
 // ErrUnsupported reports an operating system Paddock does not run on.
@@ -34,17 +36,35 @@ type Platform struct {
 
 var phpExtensions = []string{"fpm", "cli", "mysqlnd", "opcache", "gd", "mbstring", "xml", "intl", "pecl-zip", "bcmath", "pecl-apcu"}
 
-var supportedPHP = map[string]bool{"8.2": true, "8.3": true, "8.4": true}
+// builtInFrom names extensions PHP compiles in from a version on, for which Remi ships no
+// package: OPcache is part of PHP from 8.5.
+var builtInFrom = map[string]string{"opcache": "8.5"}
+
+// builtIn reports whether PHP version has ext compiled in.
+func builtIn(version, ext string) bool {
+	from, ok := builtInFrom[ext]
+	if !ok {
+		return false
+	}
+	vMajor, vMinor, err := parseVersion(version)
+	if err != nil {
+		return false
+	}
+	fMajor, fMinor, _ := parseVersion(from)
+	return vMajor > fMajor || vMajor == fMajor && vMinor >= fMinor
+}
 
 // PHPPackages returns the Remi packages for a PHP version such as "8.3".
 func (p Platform) PHPPackages(version string) ([]string, error) {
-	if !supportedPHP[version] {
-		return nil, fmt.Errorf("unsupported PHP version %q", version)
+	if err := validate.PHPVersion(version); err != nil {
+		return nil, err
 	}
 	prefix := "php" + strings.ReplaceAll(version, ".", "") + "-php-"
-	pkgs := make([]string, len(phpExtensions))
-	for i, ext := range phpExtensions {
-		pkgs[i] = prefix + ext
+	var pkgs []string
+	for _, ext := range phpExtensions {
+		if !builtIn(version, ext) {
+			pkgs = append(pkgs, prefix+ext)
+		}
 	}
 	return pkgs, nil
 }
@@ -69,8 +89,8 @@ func (p Platform) InstalledArgv(pkgs []string) []string {
 
 // PHPFPMBinary returns the Remi php-fpm binary for a version such as "8.3".
 func (p Platform) PHPFPMBinary(version string) (string, error) {
-	if !supportedPHP[version] {
-		return "", fmt.Errorf("unsupported PHP version %q", version)
+	if err := validate.PHPVersion(version); err != nil {
+		return "", err
 	}
 	return "/opt/remi/php" + strings.ReplaceAll(version, ".", "") + "/root/usr/sbin/php-fpm", nil
 }
