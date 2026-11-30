@@ -215,6 +215,13 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 		if err := alignDiskLimit(ctx, store, h, p.sv, limits.DiskMB); err != nil {
 			fail("disk limit of "+p.sv.ID, err)
 		}
+		jobs, err := store.ListCronJobs(ctx, p.sv.N)
+		if err == nil {
+			err = applyCron(ctx, h, p.sv, p.v, jobs)
+		}
+		if err != nil {
+			fail("cron jobs of "+p.sv.ID, err)
+		}
 	}
 
 	if len(frontChanges) > 0 {
