@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mbevc1/paddock/internal/validate"
 )
 
 const alma95 = `NAME="AlmaLinux"
@@ -93,6 +95,16 @@ func TestEL9(t *testing.T) {
 	}
 	if _, err := p.PHPPackages("7.4"); err == nil {
 		t.Error("PHPPackages(7.4) succeeded")
+	}
+	for _, v := range validate.PHPVersions {
+		tag := strings.ReplaceAll(v, ".", "")
+		pkgs, err := p.PHPPackages(v)
+		if err != nil || !slices.Contains(pkgs, "php"+tag+"-php-fpm") {
+			t.Errorf("PHPPackages(%s) = %q, %v", v, pkgs, err)
+		}
+		if bin, err := p.PHPFPMBinary(v); err != nil || bin != "/opt/remi/php"+tag+"/root/usr/sbin/php-fpm" {
+			t.Errorf("PHPFPMBinary(%s) = %q, %v", v, bin, err)
+		}
 	}
 }
 

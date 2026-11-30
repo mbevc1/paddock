@@ -99,7 +99,7 @@ func (a LimitsArgs) apply(base state.Limits) (state.Limits, error) {
 		seen := map[string]bool{}
 		for _, v := range *a.PHPVersions {
 			if err := validate.PHPVersion(v); err != nil || seen[v] {
-				return state.Limits{}, api.Errorf(api.CodeInvalidArgument, "php_versions must list distinct versions from 8.2, 8.3, 8.4")
+				return state.Limits{}, api.Errorf(api.CodeInvalidArgument, "php_versions must list distinct versions from %s", validate.PHPVersionList())
 			}
 			seen[v] = true
 		}
