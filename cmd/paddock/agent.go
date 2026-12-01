@@ -23,6 +23,7 @@ import (
 const (
 	defaultStatePath = "/var/lib/paddock/agent/state.db"
 	usageInterval    = 10 * time.Minute
+	certInterval     = time.Minute
 )
 
 func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
@@ -67,6 +68,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	ops.RegisterVhosts(srv.Registry, store, host)
 	ops.RegisterPMA(srv.Registry, store, host)
 	go ops.UsageLoop(ctx, store, host, usageInterval, log)
+	go ops.CertLoop(ctx, store, host, certInterval, log)
 	go ops.PMACheckLoop(ctx, store, host, ops.PMACheckInterval, log)
 	go ops.PMACleanupLoop(ctx, store, host, ops.PMACleanupInterval, log)
 

@@ -150,3 +150,9 @@ func TestPMAPageWarnsAboutMissingPHP(t *testing.T) {
 		t.Error("the page offers an update that would fail for want of PHP")
 	}
 }
+
+func TestPMAPageShowsAStagedCertificate(t *testing.T) {
+	view := ops.PMAView{Enabled: true, Hostname: "db.panel.example.com", Cert: &ops.CertStatus{Source: state.CertACME, Staged: true}}
+	_, b := pmaHarness(t, view, nil)
+	wantBody(t, b.do("GET", "/admin/phpmyadmin", nil).Body.String(), `<span class="badge">issued, activating</span>`)
+}

@@ -180,6 +180,7 @@ func pmaCert(ctx context.Context, h *Host, hostname string) *CertStatus {
 		}
 		out.State, out.Error = d.State, d.Error
 		out.LastRun, out.NextRun, out.Errors, out.Log = d.RenewalRun, d.NextRun, d.Errors, d.Log
+		out.Staged = d.Staged
 		if !d.NotAfter.IsZero() {
 			out.NotAfter = &d.NotAfter
 		}

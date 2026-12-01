@@ -531,6 +531,8 @@ func certPill(c ops.CertStatus, now time.Time) (label, class string, problem boo
 	switch {
 	case c.Error != "":
 		label, class, problem = "error", "failed", true
+	case c.NotAfter == nil && c.Staged:
+		label = "issued, activating"
 	case c.NotAfter == nil:
 		label = "pending"
 	case c.NotAfter.Sub(now) < ops.CertWarnWindow:
