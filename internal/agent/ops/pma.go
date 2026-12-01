@@ -454,25 +454,26 @@ func comparePHP(a, b string) int {
 	return 0
 }
 
-// preparePMADirs creates the site's writable folders and its cookie secret.
-func preparePMADirs(h *Host) error {
+// preparePMADirs creates the site's writable folders and its cookie secret, and returns the
+// site user's UID and GID.
+func preparePMADirs(h *Host) (int, int, error) {
 	uid, gid, err := h.pmaUser()
 	if err != nil {
-		return h.applyFailed("looking up "+render.PMAUser, err)
+		return 0, 0, h.applyFailed("looking up "+render.PMAUser, err)
 	}
 	for _, d := range pmaWritable {
 		if err := h.FS.Mkdir(BasePMA, d, 0o700, uid, gid); err != nil {
-			return h.applyFailed("creating "+d, err)
+			return 0, 0, h.applyFailed("creating "+d, err)
 		}
 	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
-		return err
+		return 0, 0, err
 	}
 	if _, err := h.FS.CreateFile(BasePMA, pmaSecret, []byte(hex.EncodeToString(key)+"\n"), 0o640, 0, gid); err != nil {
-		return h.applyFailed("creating the phpMyAdmin secret", err)
+		return 0, 0, h.applyFailed("creating the phpMyAdmin secret", err)
 	}
-	return nil
+	return uid, gid, nil
 }
 
 // enablePMA installs the newest release when none is, then serves the site at the hostname.
@@ -543,7 +544,8 @@ func enablePMA(ctx context.Context, store *state.Store, h *Host, args PMAEnableA
 // through the front Apache. oldPHP is the version the site ran on before, whose FPM unit stops
 // when the version changes. A failed step restores the files it wrote.
 func applyPMASite(ctx context.Context, h *Host, site render.PMASite, oldPHP string) error {
-	if err := preparePMADirs(h); err != nil {
+	uid, gid, err := preparePMADirs(h)
+	if err != nil {
 		return err
 	}
 	if err := h.run(ctx, restorecon, "-RF", BasePMA); err != nil {
@@ -573,7 +575,8 @@ func applyPMASite(ctx context.Context, h *Host, site render.PMASite, oldPHP stri
 	if err != nil {
 		return err
 	}
-	if err := h.run(ctx, setpriv, "--reuid="+render.PMAUser, "--regid="+render.PMAUser, "--clear-groups", "--",
+	// php-fpm -t refuses to test a pool without a user when run as root.
+	if err := h.run(ctx, setpriv, "--reuid="+strconv.Itoa(uid), "--regid="+strconv.Itoa(gid), "--clear-groups", "--",
 		fpm, "-t", "--fpm-config", "/etc/paddock/fpm/"+render.PMAUser+".conf"); err != nil {
 		return fail("checking the phpMyAdmin FPM config", err)
 	}

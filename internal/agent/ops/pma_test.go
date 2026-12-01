@@ -159,7 +159,7 @@ func TestPMAEnable(t *testing.T) {
 	for _, want := range []string{
 		"/usr/bin/gpgv --keyring /usr/share/paddock/phpmyadmin.keyring /var/lib/paddock/phpmyadmin/downloads/phpMyAdmin-5.2.3-all-languages.tar.gz.asc /var/lib/paddock/phpmyadmin/downloads/phpMyAdmin-5.2.3-all-languages.tar.gz",
 		"/usr/sbin/restorecon -RF /var/lib/paddock/phpmyadmin/releases/5.2.3",
-		"/usr/bin/setpriv --reuid=paddock-pma --regid=paddock-pma --clear-groups -- /opt/remi/php84/root/usr/sbin/php-fpm -t --fpm-config /etc/paddock/fpm/paddock-pma.conf",
+		"/usr/bin/setpriv --reuid=990 --regid=991 --clear-groups -- /opt/remi/php84/root/usr/sbin/php-fpm -t --fpm-config /etc/paddock/fpm/paddock-pma.conf",
 		"/usr/bin/systemctl restart paddock-php84-fpm@paddock-pma.service",
 		"/usr/bin/systemctl restart paddock-httpd@paddock-pma.service",
 		"/usr/bin/systemctl reload httpd.service",
