@@ -1,10 +1,16 @@
 {{define "content"}}
+{{$d := .Data}}
 <h1>Confirm it is you</h1>
-<p>This action needs your password again.</p>
+<p>{{if $d.TOTP}}This action needs a code from your authenticator, or your password.{{else}}This action needs your password again.{{end}}{{if $d.Action}} It then goes ahead.{{end}}</p>
 <form method="post" action="/reauth" class="stack">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <input type="hidden" name="next" value="{{.Data}}">
-  <label>Password <input name="password" type="password" autocomplete="current-password" required autofocus></label>
+  <input type="hidden" name="next" value="{{$d.Next}}">
+  {{with $d.Action}}<input type="hidden" name="action" value="{{.}}">{{end}}
+  {{range $d.Fields}}<input type="hidden" name="carry.{{.Name}}" value="{{.Value}}">
+  {{end}}
+  {{if $d.TOTP}}<label>Authenticator code <input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" autofocus></label>
+  <label>or password <input name="password" type="password" autocomplete="current-password"></label>
+  {{else}}<label>Password <input name="password" type="password" autocomplete="current-password" required autofocus></label>{{end}}
   <button type="submit">Confirm</button>
 </form>
 {{end}}

@@ -273,26 +273,42 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) reauthPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "reauth.html", Page{Title: "Confirm it is you", Data: safeNext(r.URL.Query().Get("next"))})
+	d := StepUpData{Next: safeNext(r.URL.Query().Get("next")), TOTP: hasTOTP(identityFrom(r).User)}
+	s.render(w, r, http.StatusOK, "reauth.html", Page{Title: "Confirm it is you", Data: d})
 }
 
-// reauth refreshes the session's step-up time after a password check.
+// reauth refreshes the session's step-up time after a check of the password or, for users with
+// an authenticator, a TOTP code. It then repeats the request the check interrupted, if any.
 func (s *Server) reauth(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
-	next := safeNext(r.PostFormValue("next"))
+	d := stepUpFromForm(r, id.User)
+	fail := func(msg string) {
+		w.Header().Set("Cache-Control", "no-store")
+		s.render(w, r, http.StatusUnauthorized, "reauth.html", Page{Title: "Confirm it is you", Error: msg, Data: d})
+	}
 	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(id.User.Username)}
 	if wait := s.limiter.Wait(keys...); wait > 0 {
-		s.render(w, r, http.StatusUnauthorized, "reauth.html", Page{Title: "Confirm it is you", Error: waitMessage(wait), Data: next})
+		fail(waitMessage(wait))
 		return
 	}
-	ok, _, err := auth.VerifyPassword(r.PostFormValue("password"), id.User.PasswordHash)
+	var ok bool
+	var err error
+	if code := strings.TrimSpace(r.PostFormValue("code")); code != "" {
+		ok, err = s.checkSecondFactor(r, id.User, code, "")
+	} else {
+		ok, _, err = auth.VerifyPassword(r.PostFormValue("password"), id.User.PasswordHash)
+	}
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	if !ok {
 		s.limiter.Fail(keys...)
-		s.render(w, r, http.StatusUnauthorized, "reauth.html", Page{Title: "Confirm it is you", Error: "Wrong password.", Data: next})
+		if d.TOTP {
+			fail("That password or code did not work.")
+		} else {
+			fail("Wrong password.")
+		}
 		return
 	}
 	s.limiter.Succeed(keys...)
@@ -300,7 +316,12 @@ func (s *Server) reauth(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, next, http.StatusSeeOther)
+	if d.Action == "" {
+		http.Redirect(w, r, d.Next, http.StatusSeeOther)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, r, http.StatusOK, "reauth_continue.html", Page{Title: "Confirmed", Data: d})
 }
 
 // SecurityData is what the security page shows.

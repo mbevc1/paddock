@@ -1,0 +1,12 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>Confirmed</h1>
+<form method="post" action="{{$d.Action}}" data-autosubmit>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{range $d.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+  {{end}}
+  <p>Going ahead with your request.</p>
+  <button type="submit">Continue</button>
+</form>
+<p><a href="{{$d.Next}}">Back</a></p>
+{{end}}

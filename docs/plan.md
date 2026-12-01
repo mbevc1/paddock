@@ -488,7 +488,7 @@ Collaborators are phase 3.
 - Owners: 30 min idle, 12 h absolute. Admins: 20 min idle, 12 h absolute. Rotate the token on login and privilege change.
 - State-changing requests: `Origin` must equal the panel origin, plus a per-session CSRF token (form field or `X-CSRF-Token` header).
 - Rate limiting per IP and per account with exponential backoff (1 s doubling to 15 min).
-- Step-up (re-enter password or TOTP if the last check is older than 5 min): password, email, MFA changes, SSH keys, access accounts, deletions, API tokens.
+- Step-up (re-enter password or TOTP if the last check is older than 5 min): password, email, MFA changes, SSH keys, access accounts, deletions, API tokens. A TOTP code serves for users with an authenticator, admins included; the confirm page then repeats the interrupted request, with every field but passwords and the CSRF token carried through it.
 - Headers: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `X-Content-Type-Options: nosniff`.
 
 ### 11.4 UI
