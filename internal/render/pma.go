@@ -13,6 +13,10 @@ const (
 	PMABase = "/var/lib/paddock/phpmyadmin"
 	// PMAConfigDir holds the rendered config that every release's config.inc.php includes.
 	PMAConfigDir = "/etc/paddock/phpmyadmin"
+	// PMASignonSocket is where the panel hands sign-in tokens' accounts to signon.php; the
+	// panel's tmpfiles entry creates its directory, which only paddock-pma may enter.
+	PMASignonSocket = "/run/paddock/pma/signon.sock"
+	pmaSignonDir    = "/run/paddock/pma"
 	// pmaAddress is the address of vhost number 0, which no vhost has, so the loopback rule
 	// that keeps vhost backends to the front Apache covers it too.
 	pmaAddress = "127.64.0.0"
@@ -71,6 +75,7 @@ func (s PMASite) data() map[string]any {
 	return map[string]any{
 		"User": PMAUser, "Base": PMABase, "ConfigDir": PMAConfigDir, "Address": pmaAddress,
 		"Hostname": s.hostname, "PanelHost": s.panelHost, "DBSocket": mariadb.Socket,
+		"SignonSocket": PMASignonSocket, "SignonDir": pmaSignonDir,
 		"FPMSocket": "/run/paddock/fpm/" + PMAUser + "/" + s.FPMSocketName(),
 		// For the shared front and tmpfiles templates.
 		"ID": PMAUser, "Primary": s.hostname, "Aliases": []string{}, "Domains": []string{s.hostname},
@@ -81,7 +86,8 @@ func (s PMASite) data() map[string]any {
 const PMAConfigPath = PMAConfigDir + "/config.inc.php"
 
 // PMAFiles renders the site's files, front config excluded: backend Apache and FPM configs,
-// their sandbox drop-ins, the phpMyAdmin config, and the FPM socket directory's tmpfiles entry.
+// their sandbox drop-ins, the phpMyAdmin config and sign-on script, and the FPM socket
+// directory's tmpfiles entry.
 func PMAFiles(s PMASite) ([]File, error) {
 	if err := s.valid(); err != nil {
 		return nil, err
@@ -95,6 +101,7 @@ func PMAFiles(s PMASite) ([]File, error) {
 		{PMASandboxPath(s.HTTPDUnit()), "pma-sandbox.tmpl"},
 		{PMASandboxPath(s.FPMUnit()), "pma-sandbox.tmpl"},
 		{PMAConfigPath, "pma-config.tmpl"},
+		{PMAConfigDir + "/signon.php", "pma-signon.tmpl"},
 		{"/etc/tmpfiles.d/paddock-phpmyadmin.conf", "tmpfiles.tmpl"},
 	} {
 		r, err := file(f.path, f.tmpl, data)

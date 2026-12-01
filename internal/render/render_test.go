@@ -79,7 +79,7 @@ func goldenFiles(t *testing.T) map[string]File {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, name := range []string{"pma-httpd", "pma-fpm", "pma-sandbox-httpd", "pma-sandbox-fpm", "pma-config", "pma-tmpfiles"} {
+	for i, name := range []string{"pma-httpd", "pma-fpm", "pma-sandbox-httpd", "pma-sandbox-fpm", "pma-config", "pma-signon", "pma-tmpfiles"} {
 		files[name] = pma[i]
 	}
 	files["pma-front"] = must(PMAFront(site))
