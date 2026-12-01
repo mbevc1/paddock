@@ -503,7 +503,13 @@ Stored in `web.db`, delivered over SSE; optional SMTP relay and webhook forwardi
 
 ## 12. phpMyAdmin (phase 2)
 
-Signed release tarball unpacked to `/usr/share/paddock/phpmyadmin`, served as a vhost `db.<panel hostname>` running as Linux user `paddock-pma` with its own backend and FPM units. `auth_type = signon`: the panel asks the agent for a temporary DB user with the same grants (2 h expiry), passes a single-use 30 s token, and `signon.php` redeems it from the web process over a local socket. `AllowRoot = false`, `AllowNoPassword = false`.
+**Site.** Off until an admin enables it on the phpMyAdmin page, at a hostname of its own (default `db.<panel hostname>`), never a vhost domain. It runs as system user `paddock-pma` with the backend Apache and FPM unit templates of §7 (instance `paddock-pma`), a sandbox drop-in that hides `/var/lib/paddock` except `/var/lib/paddock/phpmyadmin`, read-only apart from `tmp`, `sessions` and `logs`, and a front vhost whose certificate comes from mod_md. The backend listens on `127.64.0.0`, the address of vhost number 0, so the loopback rule covers it. It runs on the newest installed, unretired PHP version the release supports; the phpMyAdmin page shows that range and warns when no installed version is in it.
+
+**Releases.** The agent reads `https://www.phpmyadmin.net/home_page/version.json`, downloads `phpMyAdmin-<version>-all-languages.tar.gz` and its `.asc` from `files.phpmyadmin.net`, verifies the signature with `gpgv` against `/usr/share/paddock/phpmyadmin.keyring` from the RPM, and unpacks it with the §8 archive checks into `/var/lib/paddock/phpmyadmin/releases/<version>/`, without `setup/`. A `current` link names the running release and moves in one rename. Only major version 5 installs; a newer major needs a Paddock release. Once a release is installed the agent checks the index daily and notifies admins of a newer one once; updates install only when an admin asks, keep the replaced release for one rollback, and remove older ones. A host whose admins never check for or enable phpMyAdmin never contacts phpmyadmin.net.
+
+**Config.** `/etc/paddock/phpmyadmin/config.inc.php`, which each release's own `config.inc.php` includes: `auth_type = signon`, `AllowRoot = false`, `AllowNoPassword = false`, no version check or error reports, and a cookie secret in `/var/lib/paddock/phpmyadmin/secret` (`root:paddock-pma`, `0640`).
+
+**Sign-on.** An owner clicks Open phpMyAdmin in a vhost's Databases section. The agent creates a MariaDB account `pma_<12 hex>` with full privileges on that vhost's databases only (the escaped `v00012\_%` grant pattern), the owner's `max_user_connections`, writes revoked while the owner is over the disk limit, and a 2 h expiry; at most 10 per vhost. The panel keeps the account under a single-use, 30 s token in memory and returns a page that posts the token to `https://<site>/paddock-signon.php`. That script redeems it over `/run/paddock/pma/signon.sock`, whose directory only group `paddock-pma` may enter and whose server answers only peers with paddock-pma's UID, and fills phpMyAdmin's sign-on session. The password never reaches the browser. Every 5 minutes the agent drops expired accounts and ends their connections; suspending or deleting a vhost drops its accounts, and disabling the site drops them all.
 
 ## 13. Data model
 
@@ -780,6 +786,8 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
 ## Phase 2: comfort
 
 - [ ] **T2.1 phpMyAdmin sign-on.** §12, including temporary DB users and expiry cleanup.
+    - Done: §12 as written. The phpMyAdmin admin page enables, applies again, disables, checks for releases, updates and rolls back, and shows the DNS record to add while the hostname does not resolve to the panel's addresses; the check only warns. The vhost page's Databases section offers Open phpMyAdmin while the site is enabled and the vhost is active.
+    - Open: the run on a VM: enabling with real DNS and mod_md, a sign-in, an update and a rollback, expiry cleanup, and SELinux denials under enforcing.
 - [ ] **T2.3 Backups and restore.** Files plus per-database dumps per vhost, retention, restore to the same or a new vhost.
 - [ ] **T2.4 OIDC login.** §11.2, generic provider configuration, profile linking.
 - [ ] **T2.5 GitHub login.** §11.2.
