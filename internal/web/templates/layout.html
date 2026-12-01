@@ -19,6 +19,7 @@
     {{if .Can "vhost.manage"}}<a href="/vhosts"{{if .Active "/vhosts"}} aria-current="page"{{end}}>Vhosts</a>{{end}}
     {{if .Can "owner.manage"}}<a href="/admin/owners"{{if .Active "/admin/owners"}} aria-current="page"{{end}}>Owners</a>{{end}}
     {{if .Can "php.manage"}}<a href="/admin/php"{{if .Active "/admin/php"}} aria-current="page"{{end}}>PHP</a>{{end}}
+    {{if .Can "pma.manage"}}<a href="/admin/phpmyadmin"{{if .Active "/admin/phpmyadmin"}} aria-current="page"{{end}}>phpMyAdmin</a>{{end}}
     {{if .Can "server.view"}}<a href="/admin/admins"{{if .Active "/admin/admins"}} aria-current="page"{{end}}>Admins</a>{{end}}
     {{if .Can "server.view"}}<a href="/admin/status"{{if .Active "/admin/status"}} aria-current="page"{{end}}>Status</a>{{end}}
     {{if .Can "audit.view"}}<a href="/admin/audit"{{if .Active "/admin/audit"}} aria-current="page"{{end}}>Audit</a>{{end}}

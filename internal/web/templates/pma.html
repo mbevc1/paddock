@@ -1,0 +1,63 @@
+{{define "content"}}
+{{$d := .Data}}{{$v := $d.View}}
+<div class="page-head">
+  <h1>phpMyAdmin</h1>
+  <div class="actions"><a class="button secondary" href="/admin/phpmyadmin">Refresh</a></div>
+</div>
+<p class="meta">{{if $v.Enabled}}<span class="badge active">enabled</span>{{else}}<span class="badge">disabled</span>{{end}} Owners open phpMyAdmin from a vhost's Databases section and see only that vhost's databases.</p>
+<section>
+  <h2>Site</h2>
+  <table>
+    <tbody>
+      <tr><th>Address</th><td class="break">{{if $v.Enabled}}<a href="https://{{$d.Hostname}}/">{{$d.Hostname}}</a>{{else}}{{$d.Hostname}}{{end}}</td></tr>
+      <tr><th>DNS</th><td class="break">
+        {{if eq $d.DNS.State "here"}}<span class="badge active">points here</span>
+        {{else if eq $d.DNS.State "elsewhere"}}<span class="badge failed">points elsewhere</span> {{join $d.DNS.Addresses ", "}}
+        {{else if eq $d.DNS.State "missing"}}<span class="badge failed">no record</span>
+        {{else}}<span class="badge">unknown</span> <span class="muted">the lookup failed</span>{{end}}</td></tr>
+      {{if $v.Enabled}}<tr><th>Certificate</th><td class="break"><span class="badge{{with $d.CertClass}} {{.}}{{end}}">{{$d.CertLabel}}</span>{{with $v.Cert}}{{with .Error}} {{.}}{{end}}{{end}}</td></tr>{{end}}
+      <tr><th>PHP</th><td>{{with $v.PHPVersion}}{{.}}{{if $v.PHPRetired}} <span class="badge suspended">retired</span>{{end}}{{else}}<span class="muted">chosen when enabled</span>{{end}}</td></tr>
+    </tbody>
+  </table>
+  {{if ne $d.DNS.State "here"}}
+  <p>Add this record at your DNS provider, then refresh this page:</p>
+  <pre class="wrap"><code>{{$d.Hostname}}.  CNAME  {{$d.PanelHost}}.</code></pre>
+  <p class="muted">A and AAAA records with the panel's addresses{{with $d.DNS.Panel}} ({{join . ", "}}){{end}} work too. If the domain has a CAA record, it must allow letsencrypt.org. Let's Encrypt issues the certificate once the name points here.</p>
+  {{end}}
+  {{if $v.PHPRetired}}<p class="muted">The site's PHP version is retired. Install a newer one on the PHP page, then apply the site again.</p>{{end}}
+  {{if .Can "pma.manage"}}
+  <form method="post" action="/admin/phpmyadmin" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if $v.Enabled}}<input type="hidden" name="hostname" value="{{$d.Hostname}}">
+    {{else}}<label>Hostname <input name="hostname" value="{{$d.Hostname}}" required autocomplete="off" spellcheck="false"></label>{{end}}
+    <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">
+    {{if $v.Enabled}}<button type="submit" name="action" value="enable" class="secondary">Apply again</button>
+    <button type="submit" name="action" value="disable" class="warn">Disable</button>
+    {{else}}<button type="submit" name="action" value="enable">Enable</button>{{end}}
+  </form>
+  {{if not $v.Enabled}}<p class="muted">Enabling downloads the newest phpMyAdmin {{if $v.Current}}only if none is installed{{else}}release and checks its signature{{end}}, then serves it at this hostname. Disabling keeps the release and the hostname.</p>{{end}}
+  {{end}}
+</section>
+<section>
+  <h2>Release</h2>
+  <table>
+    <tbody>
+      <tr><th>Installed</th><td>{{with $v.Current}}{{.}}{{else}}<span class="muted">none</span>{{end}}</td></tr>
+      <tr><th>Newest</th><td>{{with $v.Latest}}{{.}}{{if $v.UpdateAvailable}} <span class="badge warn">update available</span>{{end}}{{else}}<span class="muted">unknown</span>{{end}}</td></tr>
+      <tr><th>Last checked</th><td>{{with $v.CheckedAt}}{{time .}}{{else}}<span class="muted">never</span>{{end}}</td></tr>
+      {{with $v.Previous}}<tr><th>Previous</th><td>{{.}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{with $v.NewerMajor}}<p class="muted">phpMyAdmin {{.}} is out. A new major version needs a Paddock update before it can be installed.</p>{{end}}
+  {{if .Can "pma.manage"}}
+  <form method="post" action="/admin/phpmyadmin" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">
+    <button type="submit" name="action" value="check" class="secondary">Check now</button>
+    {{if and $v.Current $v.UpdateAvailable}}<button type="submit" name="action" value="update">Update to {{$v.Latest}}</button>{{end}}
+    {{with $v.Previous}}<button type="submit" name="action" value="rollback" class="warn">Roll back to {{.}}</button>{{end}}
+  </form>
+  <p class="muted">Once a release is installed, the server checks for a new one daily and notifies admins. Updates install only when you click Update.</p>
+  {{end}}
+</section>
+{{end}}
