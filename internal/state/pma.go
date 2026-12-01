@@ -96,3 +96,66 @@ func (s *Store) SetPMANotified(ctx context.Context, version string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE phpmyadmin SET notified = ? WHERE id = 1`, version)
 	return err
 }
+
+// PMAUser is a temporary MariaDB account phpMyAdmin signs in with.
+type PMAUser struct {
+	Name      string
+	VhostN    int
+	ExpiresAt time.Time
+}
+
+// AddPMAUser records a temporary account while its vhost has fewer than limit unexpired at
+// now, and refuses with a LimitError otherwise.
+func (s *Store) AddPMAUser(ctx context.Context, u PMAUser, now time.Time, limit int) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pma_users WHERE vhost_n = ? AND expires_at > ?`,
+			u.VhostN, now.UTC().Format(time.RFC3339Nano)).Scan(&n); err != nil {
+			return err
+		}
+		if n >= limit {
+			return &LimitError{Resource: ResourcePMAUsers, Limit: limit}
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO pma_users (name, vhost_n, expires_at) VALUES (?, ?, ?)`,
+			u.Name, u.VhostN, u.ExpiresAt.UTC().Format(time.RFC3339Nano))
+		return err
+	})
+}
+
+// ListPMAUsers returns the temporary accounts of vhost n, or of every vhost for n 0; with
+// expiredBy set, only those expired by then.
+func (s *Store) ListPMAUsers(ctx context.Context, n int, expiredBy time.Time) ([]PMAUser, error) {
+	q, args := `SELECT name, vhost_n, expires_at FROM pma_users WHERE 1 = 1`, []any{}
+	if n != 0 {
+		q += ` AND vhost_n = ?`
+		args = append(args, n)
+	}
+	if !expiredBy.IsZero() {
+		q += ` AND expires_at <= ?`
+		args = append(args, expiredBy.UTC().Format(time.RFC3339Nano))
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY name`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PMAUser
+	for rows.Next() {
+		var u PMAUser
+		var ts string
+		if err := rows.Scan(&u.Name, &u.VhostN, &ts); err != nil {
+			return nil, err
+		}
+		if u.ExpiresAt, err = parseTime(ts); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// DeletePMAUser forgets a temporary account; a missing one is not an error.
+func (s *Store) DeletePMAUser(ctx context.Context, name string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM pma_users WHERE name = ?`, name)
+	return err
+}
