@@ -100,8 +100,9 @@ func ask(t *testing.T, path, line string) map[string]string {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	// The server closes a refused peer's connection at once, which can beat this write.
 	if _, err := conn.Write([]byte(line)); err != nil {
-		t.Fatal(err)
+		return nil
 	}
 	reply := map[string]string{}
 	raw, err := bufio.NewReader(conn).ReadBytes('\n')
