@@ -16,7 +16,7 @@
         {{else if eq $d.DNS.State "missing"}}<span class="badge failed">no record</span>
         {{else}}<span class="badge">unknown</span> <span class="muted">the lookup failed</span>{{end}}</td></tr>
       {{if $v.Enabled}}<tr><th>Certificate</th><td class="break"><span class="badge{{with $d.CertClass}} {{.}}{{end}}">{{$d.CertLabel}}</span>{{with $v.Cert}}{{with .Error}} {{.}}{{end}}{{end}}</td></tr>{{end}}
-      <tr><th>PHP</th><td>{{with $v.PHPVersion}}{{.}}{{if $v.PHPRetired}} <span class="badge suspended">retired</span>{{end}}{{else}}<span class="muted">chosen when enabled</span>{{end}}</td></tr>
+      <tr><th>PHP</th><td>{{with $v.PHPVersion}}{{.}}{{if $v.PHPRetired}} <span class="badge suspended">retired</span>{{end}}{{else}}<span class="muted">chosen when enabled</span>{{end}}{{with $v.NeedsPHP}} <span class="muted">(phpMyAdmin supports {{.}})</span>{{end}}{{if $v.PHPMissing}} <span class="badge failed">none installed</span>{{end}}</td></tr>
     </tbody>
   </table>
   {{if ne $d.DNS.State "here"}}
@@ -24,6 +24,7 @@
   <pre class="wrap"><code>{{$d.Hostname}}.  CNAME  {{$d.PanelHost}}.</code></pre>
   <p class="muted">A and AAAA records with the panel's addresses{{with $d.DNS.Panel}} ({{join . ", "}}){{end}} work too. If the domain has a CAA record, it must allow letsencrypt.org. Let's Encrypt issues the certificate once the name points here.</p>
   {{end}}
+  {{if $v.PHPMissing}}<p class="banner">No installed PHP version is in the range phpMyAdmin supports ({{$v.NeedsPHP}}). Install one on the <a href="/admin/php">PHP page</a>{{if $v.Enabled}}, then apply the site again{{else}} before enabling{{end}}.</p>{{end}}
   {{if $v.PHPRetired}}<p class="muted">The site's PHP version is retired. Install a newer one on the PHP page, then apply the site again.</p>{{end}}
   {{if .Can "pma.manage"}}
   <form method="post" action="/admin/phpmyadmin" class="inline">
@@ -48,13 +49,14 @@
       {{with $v.Previous}}<tr><th>Previous</th><td>{{.}}</td></tr>{{end}}
     </tbody>
   </table>
+  {{if $v.UpdatePHPMissing}}<p class="banner">phpMyAdmin {{$v.Latest}} needs a PHP version that is not installed. Install one on the <a href="/admin/php">PHP page</a> to update.</p>{{end}}
   {{with $v.NewerMajor}}<p class="muted">phpMyAdmin {{.}} is out. A new major version needs a Paddock update before it can be installed.</p>{{end}}
   {{if .Can "pma.manage"}}
   <form method="post" action="/admin/phpmyadmin" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">
     <button type="submit" name="action" value="check" class="secondary">Check now</button>
-    {{if and $v.Current $v.UpdateAvailable}}<button type="submit" name="action" value="update">Update to {{$v.Latest}}</button>{{end}}
+    {{if and $v.Current $v.UpdateAvailable (not $v.UpdatePHPMissing)}}<button type="submit" name="action" value="update">Update to {{$v.Latest}}</button>{{end}}
     {{with $v.Previous}}<button type="submit" name="action" value="rollback" class="warn">Roll back to {{.}}</button>{{end}}
   </form>
   <p class="muted">Once a release is installed, the server checks for a new one daily and notifies admins. Updates install only when you click Update.</p>

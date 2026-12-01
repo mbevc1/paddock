@@ -15,6 +15,8 @@ $cfg['ShowPhpInfo'] = false;
 $cfg['ShowCreateDb'] = false;
 $cfg['AllowArbitraryServer'] = false;
 $cfg['LoginCookieValidity'] = 7200;
+// Paddock leaves phpMyAdmin's configuration storage off, so its banner about it says nothing useful.
+$cfg['PmaNoRelation_DisableWarning'] = true;
 
 $cfg['Servers'][1]['host'] = 'localhost';
 $cfg['Servers'][1]['socket'] = '/var/lib/mysql/mysql.sock';

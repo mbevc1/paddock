@@ -135,3 +135,18 @@ func TestPMAPageIsForAdmins(t *testing.T) {
 		t.Error("an owner sees the phpMyAdmin tab")
 	}
 }
+
+func TestPMAPageWarnsAboutMissingPHP(t *testing.T) {
+	_, b := pmaHarness(t, ops.PMAView{NeedsPHP: ">=7.2,<8.4", PHPMissing: true}, nil)
+	wantBody(t, b.do("GET", "/admin/phpmyadmin", nil).Body.String(),
+		`<span class="muted">(phpMyAdmin supports &gt;=7.2,&lt;8.4)</span> <span class="badge failed">none installed</span>`,
+		`<p class="banner">No installed PHP version is in the range phpMyAdmin supports (&gt;=7.2,&lt;8.4). Install one on the <a href="/admin/php">PHP page</a> before enabling.</p>`)
+
+	_, b = pmaHarness(t, ops.PMAView{Enabled: true, Hostname: "db.panel.example.com", Current: "5.2.3", Latest: "5.2.4",
+		UpdateAvailable: true, UpdatePHPMissing: true}, nil)
+	body := b.do("GET", "/admin/phpmyadmin", nil).Body.String()
+	wantBody(t, body, `phpMyAdmin 5.2.4 needs a PHP version that is not installed.`)
+	if strings.Contains(body, `value="update"`) {
+		t.Error("the page offers an update that would fail for want of PHP")
+	}
+}

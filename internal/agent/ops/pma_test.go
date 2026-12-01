@@ -416,3 +416,33 @@ func TestPMAPackaging(t *testing.T) {
 		t.Errorf("writable folders %v differ from the SELinux labels", pmaWritable)
 	}
 }
+
+func TestPMAStatusReportsPHPRange(t *testing.T) {
+	ctx := context.Background()
+	_, web, admin, srv := pmaEnv(t)
+	status := func() PMAView {
+		t.Helper()
+		var v PMAView
+		if err := web.Call(ctx, "pma.check", admin, "", struct{}{}, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := status(); v.NeedsPHP != ">=7.2,<8.5" || v.PHPMissing {
+		t.Errorf("before enabling = %+v", v)
+	}
+	srv.setIndex(release("5.2.3", ">=8.5"))
+	if v := status(); v.NeedsPHP != ">=8.5" || !v.PHPMissing {
+		t.Errorf("with no matching PHP = %+v", v)
+	}
+
+	srv.setIndex(release("5.2.3", ">=7.2,<8.5"))
+	status()
+	if v := runJob(t, web, "pma.enable", admin, enableArgs); v.Status != state.JobSucceeded {
+		t.Fatalf("enable: %+v", v)
+	}
+	srv.setIndex(release("5.2.3", ">=7.2,<8.5"), release("5.2.4", ">=8.5"))
+	if v := status(); v.NeedsPHP != ">=7.2,<8.5" || v.PHPMissing || !v.UpdateAvailable || !v.UpdatePHPMissing {
+		t.Errorf("update needing PHP 8.5 = %+v", v)
+	}
+}

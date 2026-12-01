@@ -57,6 +57,12 @@ type PMAView struct {
 	Latest     string `json:"latest,omitempty"`
 	// UpdateAvailable says Latest is newer than Current and can be installed.
 	UpdateAvailable bool `json:"update_available,omitempty"`
+	// NeedsPHP is the PHP range of the release the site runs, or would install before it has
+	// one, as its maintainers publish it; PHPMissing says no installed, unretired version is in it.
+	NeedsPHP   string `json:"needs_php,omitempty"`
+	PHPMissing bool   `json:"php_missing,omitempty"`
+	// UpdatePHPMissing says no installed, unretired PHP version runs Latest, so updating fails.
+	UpdatePHPMissing bool `json:"update_php_missing,omitempty"`
 	// NewerMajor is a release that needs a Paddock update first.
 	NewerMajor string     `json:"newer_major,omitempty"`
 	CheckedAt  *time.Time `json:"checked_at,omitempty"`
@@ -124,6 +130,24 @@ func pmaStatus(ctx context.Context, store *state.Store, h *Host) (PMAView, error
 		v.CheckedAt = &p.CheckedAt
 	}
 	v.UpdateAvailable = newerRelease(p.Current, p.Latest)
+	v.NeedsPHP = p.CurrentPHP
+	if p.Current == "" {
+		v.NeedsPHP = p.LatestPHP
+	}
+	if v.NeedsPHP != "" {
+		php, err := installedPHPFor(ctx, store, v.NeedsPHP)
+		if err != nil {
+			return PMAView{}, err
+		}
+		v.PHPMissing = php == ""
+	}
+	if v.UpdateAvailable && p.Current != "" {
+		php, err := installedPHPFor(ctx, store, p.LatestPHP)
+		if err != nil {
+			return PMAView{}, err
+		}
+		v.UpdatePHPMissing = php == ""
+	}
 	if p.Enabled {
 		v.Cert = pmaCert(ctx, h, p.Hostname)
 	}
@@ -393,6 +417,15 @@ func writeRootFile(root *os.Root, name string, data []byte) error {
 
 // pmaPHP picks the newest installed, unretired PHP version the release supports.
 func pmaPHP(ctx context.Context, store *state.Store, release, constraint string) (string, error) {
+	v, err := installedPHPFor(ctx, store, constraint)
+	if err == nil && v == "" {
+		err = api.Errorf(api.CodeConflict, "phpMyAdmin %s needs PHP %s; install a matching version on the PHP page", release, constraint)
+	}
+	return v, err
+}
+
+// installedPHPFor returns the newest installed, unretired PHP version in constraint, or "".
+func installedPHPFor(ctx context.Context, store *state.Store, constraint string) (string, error) {
 	versions, err := store.ListPHPVersions(ctx)
 	if err != nil {
 		return "", err
@@ -404,7 +437,7 @@ func pmaPHP(ctx context.Context, store *state.Store, release, constraint string)
 			return v, nil
 		}
 	}
-	return "", api.Errorf(api.CodeConflict, "phpMyAdmin %s needs PHP %s; install a matching version on the PHP page", release, constraint)
+	return "", nil
 }
 
 // comparePHP orders versions such as "8.3" and "8.10" by number.
