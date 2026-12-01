@@ -83,3 +83,39 @@ func TestRunsOn(t *testing.T) {
 		t.Error("spaces around operators must be accepted")
 	}
 }
+
+// publishedIndex is phpmyadmin.net's release index as served on 2026-12-01.
+const publishedIndex = `{
+    "version": "5.2.3",
+    "date": "2025-10-08",
+    "releases": [
+        {
+            "version": "5.2.3",
+            "date": "2025-10-08",
+            "php_versions": ">=7.2,<8.4",
+            "mysql_versions": ">=5.5"
+        },
+        {
+            "version": "4.9.11",
+            "date": "2023-02-08",
+            "php_versions": ">=5.5,<8.0",
+            "mysql_versions": ">=5.5"
+        }
+    ]
+}`
+
+func TestPublishedIndex(t *testing.T) {
+	releases, err := ParseIndex([]byte(publishedIndex))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest, newer := Newest(releases)
+	if newest.Version.String() != "5.2.3" || newest.Date != "2025-10-08" || newer != nil {
+		t.Fatalf("newest = %+v, newer = %+v", newest, newer)
+	}
+	for php, want := range map[string]bool{"8.2": true, "8.3": true, "8.4": false, "8.5": false} {
+		if got := newest.RunsOn(php); got != want {
+			t.Errorf("5.2.3 RunsOn(%s) = %v, want %v", php, got, want)
+		}
+	}
+}
