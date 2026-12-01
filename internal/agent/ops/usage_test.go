@@ -178,8 +178,8 @@ func TestCertExpiryEvents(t *testing.T) {
 }
 
 // mod_md stages a renewed certificate until the front Apache reloads, and its notify command
-// cannot reach the agent, so the scan reloads once per finished renewal.
-func TestScanActivatesStagedCertificates(t *testing.T) {
+// cannot reach the agent, so the agent reloads once per finished renewal.
+func TestActivateCertsReloadsOncePerRenewal(t *testing.T) {
 	ctx := context.Background()
 	e, _, _, _ := activeVhost(t)
 	run := "Thu, 19 Nov 2026 19:34:36 GMT"
@@ -197,8 +197,7 @@ func TestScanActivatesStagedCertificates(t *testing.T) {
 	}
 	before := reloads()
 	for range 2 {
-		scriptUsage(e, 1, 0)
-		if err := ScanUsage(ctx, e.store, e.host); err != nil {
+		if err := ActivateCerts(ctx, e.store, e.host); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -210,8 +209,7 @@ func TestScanActivatesStagedCertificates(t *testing.T) {
 	}
 
 	run = "Mon, 18 Jan 2027 19:34:36 GMT"
-	scriptUsage(e, 1, 0)
-	if err := ScanUsage(ctx, e.store, e.host); err != nil {
+	if err := ActivateCerts(ctx, e.store, e.host); err != nil {
 		t.Fatal(err)
 	}
 	if reloads() != before+2 {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -41,6 +42,8 @@ type CertStatus struct {
 	NextRun string       `json:"next_run,omitempty"`
 	Errors  int          `json:"errors,omitempty"`
 	Log     []MDLogEntry `json:"log,omitempty"`
+	// Staged is a certificate mod_md has obtained that the front Apache does not serve yet.
+	Staged bool `json:"staged,omitempty"`
 }
 
 // MDLogEntry is one step of a renewal as mod_md records it.
@@ -146,7 +149,7 @@ func activateRenewed(ctx context.Context, store *state.Store, h *Host, domains [
 }
 
 // activateStaged activates mod_md's finished renewals. mod_md's notify command runs as the
-// apache user, which the agent does not accept, so the usage scan watches md-status instead.
+// apache user, which the agent does not accept, so CertLoop watches md-status instead.
 // The caller holds h.mu.
 func activateStaged(ctx context.Context, store *state.Store, h *Host) error {
 	domains, err := h.mdStatus(ctx)
@@ -318,6 +321,7 @@ func certStatus(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 		}
 		out.State, out.Error = d.State, d.Error
 		out.LastRun, out.NextRun, out.Errors, out.Log = d.RenewalRun, d.NextRun, d.Errors, d.Log
+		out.Staged = d.Staged
 		if !d.NotAfter.IsZero() {
 			out.NotAfter = &d.NotAfter
 		}
@@ -446,4 +450,35 @@ func mdLog(v any) []MDLogEntry {
 func str(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+// certCheckTimeout bounds one look at md-status and the reload it may cause, which run under
+// the host lock.
+const certCheckTimeout = 30 * time.Second
+
+// ActivateCerts reloads the front Apache once for each certificate mod_md has staged since the
+// last call.
+func ActivateCerts(ctx context.Context, store *state.Store, h *Host) error {
+	ctx, cancel := context.WithTimeout(ctx, certCheckTimeout)
+	defer cancel()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return activateStaged(ctx, store, h)
+}
+
+// CertLoop runs ActivateCerts every interval until ctx ends, so a new or renewed certificate
+// is served within about one interval of mod_md finishing it.
+func CertLoop(ctx context.Context, store *state.Store, h *Host, interval time.Duration, log *slog.Logger) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		if err := ActivateCerts(ctx, store, h); err != nil && ctx.Err() == nil {
+			log.Error("activating certificates failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
