@@ -397,12 +397,20 @@ func TestPMAPackaging(t *testing.T) {
 	for _, c := range []struct{ file, want string }{
 		{"deploy/sysusers.d/paddock.conf", "u paddock-pma - "},
 		{"packaging/paddock.spec", "Requires:       gnupg2\n"},
+		{"packaging/paddock.spec", "install -D -m 0644 deploy/phpmyadmin.keyring %{buildroot}%{_datadir}/paddock/phpmyadmin.keyring\n"},
 		{"deploy/selinux/paddock.cil", `(filecon "` + BasePMA + `(/.*)?" any (system_u object_r httpd_sys_content_t `},
 		{"deploy/selinux/paddock.cil", `(filecon "` + BasePMA + `/(tmp|sessions|logs)(/.*)?" any (system_u object_r httpd_sys_rw_content_t `},
 	} {
 		if !strings.Contains(read(c.file), c.want) {
 			t.Errorf("%s lacks %q", c.file, c.want)
 		}
+	}
+	if PMAKeyring != "/usr/share/paddock/phpmyadmin.keyring" {
+		t.Errorf("the RPM installs the keyring at /usr/share/paddock, not %s", PMAKeyring)
+	}
+	// gpgv reads only binary keyrings; an OpenPGP public key packet starts 0x99 or 0xc6.
+	if b, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "phpmyadmin.keyring")); err != nil || len(b) == 0 || (b[0] != 0x99 && b[0] != 0xc6) {
+		t.Errorf("deploy/phpmyadmin.keyring is missing or not a binary keyring: %v", err)
 	}
 	if !slices.Equal(pmaWritable, []string{"tmp", "sessions", "logs"}) {
 		t.Errorf("writable folders %v differ from the SELinux labels", pmaWritable)
