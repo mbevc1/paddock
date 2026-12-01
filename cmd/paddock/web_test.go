@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mbevc1/paddock/internal/render"
 )
 
 // The challenge socket's path appears in several packaged files, and Apache reaches it only
@@ -33,6 +35,26 @@ func TestACMESocketMatchesPackaging(t *testing.T) {
 		{"packaging/paddock.spec", "restorecon -R " + dir},
 	} {
 		if !strings.Contains(read(c.file), c.want) {
+			t.Errorf("%s lacks %q", c.file, c.want)
+		}
+	}
+}
+
+// phpMyAdmin's PHP-FPM reaches the sign-on socket only through a directory its group may
+// enter and the SELinux module labels httpd_var_run_t.
+func TestSignonSocketMatchesPackaging(t *testing.T) {
+	dir := filepath.Dir(render.PMASignonSocket)
+	for _, c := range []struct{ file, want string }{
+		{"deploy/tmpfiles.d/paddock.conf", "d " + dir + " 0750 paddock " + render.PMAUser + " -\n"},
+		{"deploy/systemd/paddock-web.service", "ReadWritePaths=-" + dir + "\n"},
+		{"deploy/selinux/paddock.cil", `(filecon "/var` + dir + `(/.*)?" any (system_u object_r httpd_var_run_t `},
+		{"packaging/paddock.spec", "restorecon -R " + dir + " "},
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "..", c.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), c.want) {
 			t.Errorf("%s lacks %q", c.file, c.want)
 		}
 	}

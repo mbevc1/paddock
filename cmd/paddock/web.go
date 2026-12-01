@@ -11,11 +11,14 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/mbevc1/paddock/internal/acme"
 	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/validate"
 	"github.com/mbevc1/paddock/internal/web"
 	"github.com/mbevc1/paddock/internal/web/store"
@@ -38,6 +41,7 @@ func runWeb(ctx context.Context, args []string, _, stderr io.Writer) error {
 	acmeSocket := fs.String("acme-socket", defaultACMESck, "socket answering ACME HTTP-01 challenges")
 	acmeEmail := fs.String("acme-email", os.Getenv("PADDOCK_ACME_EMAIL"), "contact address for Let's Encrypt (default $PADDOCK_ACME_EMAIL)")
 	acmeDirectory := fs.String("acme-directory", "", "ACME directory URL (default Let's Encrypt production)")
+	signonSocket := fs.String("pma-socket", render.PMASignonSocket, "socket phpMyAdmin's sign-on script redeems tokens on")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -76,9 +80,37 @@ func runWeb(ctx context.Context, args []string, _, stderr io.Writer) error {
 			log.Error("ACME challenge socket failed", "err", err)
 		}
 	}()
+	go func() {
+		if err := serveSignon(ctx, srv, *signonSocket, log); err != nil {
+			log.Error("phpMyAdmin sign-on socket failed", "err", err)
+		}
+	}()
 	certs.Prefetch()
 	go srv.PollEvents(ctx, eventsInterval)
 	return srv.Run(ctx)
+}
+
+// serveSignon answers phpMyAdmin's sign-on script for the site's user. A host without that
+// user or the socket's directory has no phpMyAdmin to answer.
+func serveSignon(ctx context.Context, srv *web.Server, socket string, log *slog.Logger) error {
+	u, err := user.Lookup(render.PMAUser)
+	if err != nil {
+		log.Warn("phpMyAdmin sign-on is off", "err", err)
+		return nil
+	}
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Dir(socket)); err != nil {
+		log.Warn("phpMyAdmin sign-on is off", "err", err)
+		return nil
+	}
+	ln, err := web.ListenSignon(socket)
+	if err != nil {
+		return err
+	}
+	return srv.ServeSignon(ctx, ln, uint32(uid))
 }
 
 // loadOrCreateSelfSigned reads the panel's self-signed certificate, making one on first start.

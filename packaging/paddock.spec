@@ -63,6 +63,7 @@ install -d -m 0700 %{buildroot}/var/lib/paddock/web
 semodule -i %{_datadir}/selinux/packages/paddock.cil || :
 %tmpfiles_create %{_tmpfilesdir}/paddock.conf
 restorecon -R /run/paddock/acme || :
+restorecon -R /run/paddock/pma || :
 
 %preun
 %systemd_preun paddock-agent.service paddock-web.service paddock-nft.service

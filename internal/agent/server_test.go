@@ -130,7 +130,7 @@ func TestPeerUIDOverSocketpair(t *testing.T) {
 	server, client := socketPair(t)
 	defer server.Close()
 	defer client.Close()
-	uid, err := peerUID(server)
+	uid, err := PeerUID(server)
 	if err != nil {
 		t.Fatal(err)
 	}

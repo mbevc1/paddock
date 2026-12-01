@@ -17,3 +17,5 @@
 ; write only the site's tmp, sessions and logs folders.
 (filecon "/var/lib/paddock/phpmyadmin(/.*)?" any (system_u object_r httpd_sys_content_t ((s0) (s0))))
 (filecon "/var/lib/paddock/phpmyadmin/(tmp|sessions|logs)(/.*)?" any (system_u object_r httpd_sys_rw_content_t ((s0) (s0))))
+; phpMyAdmin's PHP-FPM, as httpd_t, connects to the web process's sign-on socket here.
+(filecon "/var/run/paddock/pma(/.*)?" any (system_u object_r httpd_var_run_t ((s0) (s0))))
