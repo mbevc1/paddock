@@ -129,7 +129,7 @@ func (s *Server) ServeConn(ctx context.Context, conn *net.UnixConn) {
 	s.initJobs(ctx)
 	identify := s.PeerUID
 	if identify == nil {
-		identify = peerUID
+		identify = PeerUID
 	}
 	uid, err := identify(conn)
 	if err != nil {

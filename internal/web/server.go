@@ -50,6 +50,7 @@ type Server struct {
 	pages   map[string]*template.Template
 	limiter *limiter
 	enroll  *pendingSecrets
+	signons *signons
 	hub     *hub
 	handler http.Handler
 	resolve func(ctx context.Context, host string) ([]string, error)
@@ -89,6 +90,7 @@ func New(cfg Config, d Deps) (*Server, error) {
 	}
 	s.limiter = newLimiter(s.now)
 	s.enroll = newPendingSecrets(s.now)
+	s.signons = newSignons(s.now)
 	s.hub = newHub()
 	pages, err := parsePages()
 	if err != nil {

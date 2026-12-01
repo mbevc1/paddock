@@ -9,8 +9,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// peerUID returns the UID of the process at the other end of a Unix socket.
-func peerUID(conn *net.UnixConn) (uint32, error) {
+// PeerUID returns the UID of the process at the other end of a Unix socket.
+func PeerUID(conn *net.UnixConn) (uint32, error) {
 	raw, err := conn.SyscallConn()
 	if err != nil {
 		return 0, err

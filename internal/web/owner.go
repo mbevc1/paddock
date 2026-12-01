@@ -26,6 +26,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts", Perm: PermVhosts, Handler: s.vhostsPage})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/new", Perm: PermVhosts, Handler: s.newVhostPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts", Perm: PermVhosts, Handler: s.createVhost})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/phpmyadmin", Perm: PermDatabases, Handler: s.openPMA})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}", Perm: PermVhosts, Handler: s.vhostPage})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/logs", Perm: PermVhosts, Handler: s.vhostLogsPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/files/extract", Perm: PermVhosts, StepUp: true, Handler: s.extractArchive})
@@ -282,6 +283,11 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		}
 		data.LastExport = lastExports(d.Databases, data.Dumps)
 	}
+	if len(d.Databases) > 0 {
+		if err := s.agentCall(r, "pma.available", struct{}{}, &data.PMA); err != nil {
+			s.log.Warn("reading phpMyAdmin availability failed", "err", err)
+		}
+	}
 	if err := s.agentCall(r, "cron.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Cron); err != nil {
 		s.log.Warn("listing cron jobs failed", "vhost", d.ID, "err", err)
 	}
@@ -329,6 +335,8 @@ type VhostPageData struct {
 	Cron []ops.CronJobView
 	// Connections maps each DB user to its connections; a user missing from it shows none.
 	Connections map[string]*ops.Connections
+	// PMA says whether owners can open phpMyAdmin.
+	PMA ops.PMAAvailable
 }
 
 // MyISAM reports whether any database has a MyISAM table.

@@ -1,0 +1,9 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>Opening phpMyAdmin</h1>
+<form method="post" action="https://{{$d.Hostname}}/paddock-signon.php" data-autosubmit>
+  <input type="hidden" name="token" value="{{$d.Token}}">
+  <p>Continue within 30 seconds to sign in to phpMyAdmin with {{$d.VhostID}}'s databases. The sign-in lasts two hours.</p>
+  <button type="submit">Continue to phpMyAdmin</button>
+</form>
+{{end}}
