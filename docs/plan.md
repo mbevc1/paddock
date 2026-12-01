@@ -785,9 +785,10 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
 
 ## Phase 2: comfort
 
-- [ ] **T2.1 phpMyAdmin sign-on.** §12, including temporary DB users and expiry cleanup.
+- [x] **T2.1 phpMyAdmin sign-on.** §12, including temporary DB users and expiry cleanup.
     - Done: §12 as written. The phpMyAdmin admin page enables, applies again, disables, checks for releases, updates and rolls back, and shows the DNS record to add while the hostname does not resolve to the panel's addresses; the check only warns. The vhost page's Databases section offers Open phpMyAdmin while the site is enabled and the vhost is active.
-    - Open: the run on a VM: enabling with real DNS and mod_md, a sign-in, an update and a rollback, expiry cleanup, and SELinux denials under enforcing.
+    - Verified on web2 (0.11.0, 2026-12-01): Check now read the release index; phpMyAdmin 5.2.3 installed with its signature checked and runs on PHP 8.3, the only installed version in its range; mod_md issued the certificate for `db.web2.zero.si`; Open phpMyAdmin signed in without a login form and listed only that vhost's databases; disabling the vhost dropped the sign-in account at once; no SELinux denials under enforcing.
+    - Not yet seen on a host: Update and Rollback, until phpMyAdmin publishes a newer 5.x release; the cleanup loop dropping a sign-in account at its two-hour expiry, which uses the same drop as disabling.
 - [ ] **T2.3 Backups and restore.** Files plus per-database dumps per vhost, retention, restore to the same or a new vhost.
 - [ ] **T2.4 OIDC login.** §11.2, generic provider configuration, profile linking.
 - [ ] **T2.5 GitHub login.** §11.2.
