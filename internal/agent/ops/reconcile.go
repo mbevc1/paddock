@@ -97,7 +97,15 @@ type unitRefresh struct {
 func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return reconcileOwner(ctx, store, h, 0)
+	res, err := reconcileOwner(ctx, store, h, 0)
+	if err != nil {
+		return res, err
+	}
+	if err := reconcilePMA(ctx, store, h); err != nil {
+		h.logger().Error("reconcile: phpMyAdmin", "err", err)
+		res.Errors = append(res.Errors, problem("phpMyAdmin", err))
+	}
+	return res, nil
 }
 
 // reconcileOwner reconciles one owner's vhosts, or every vhost for owner 0, which also

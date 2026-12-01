@@ -71,6 +71,18 @@ func goldenFiles(t *testing.T) map[string]File {
 		t.Fatal(err)
 	}
 	files["cron-service"], files["cron-timer"] = cron[0], cron[1]
+	site, err := NewPMASite("db.panel.example.com", "panel.example.com", "8.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pma, err := PMAFiles(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"pma-httpd", "pma-fpm", "pma-sandbox-httpd", "pma-sandbox-fpm", "pma-config", "pma-tmpfiles"} {
+		files[name] = pma[i]
+	}
+	files["pma-front"] = must(PMAFront(site))
 	return files
 }
 

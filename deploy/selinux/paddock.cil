@@ -13,3 +13,7 @@
 ; systemd-run --pipe hands the helper's stdout and stderr to systemd through dbus-broker; without
 ; this the kernel drops pipes the agent created, a denial the policy hides, and the broker hangs up.
 (allow system_dbusd_t unconfined_service_t (fifo_file (write)))
+; The phpMyAdmin site's backend Apache and PHP-FPM run as httpd_t: they read the releases and
+; write only the site's tmp, sessions and logs folders.
+(filecon "/var/lib/paddock/phpmyadmin(/.*)?" any (system_u object_r httpd_sys_content_t ((s0) (s0))))
+(filecon "/var/lib/paddock/phpmyadmin/(tmp|sessions|logs)(/.*)?" any (system_u object_r httpd_sys_rw_content_t ((s0) (s0))))

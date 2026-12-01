@@ -25,6 +25,7 @@ Requires(post): policycoreutils
 Requires(post): selinux-policy-targeted
 Requires(postun): policycoreutils
 Requires:       openssh-server
+Requires:       gnupg2
 %{?sysusers_requires_compat}
 
 %description
@@ -46,6 +47,7 @@ done
 install -D -m 0644 deploy/sysusers.d/paddock.conf %{buildroot}%{_sysusersdir}/paddock.conf
 install -D -m 0644 deploy/tmpfiles.d/paddock.conf %{buildroot}%{_tmpfilesdir}/paddock.conf
 install -D -m 0644 deploy/selinux/paddock.cil %{buildroot}%{_datadir}/selinux/packages/paddock.cil
+install -D -m 0644 deploy/phpmyadmin.keyring %{buildroot}%{_datadir}/paddock/phpmyadmin.keyring
 (cd deploy && find etc -type f) | while read -r f; do
     install -D -m 0644 "deploy/$f" "%{buildroot}%{_datadir}/paddock/$f"
 done

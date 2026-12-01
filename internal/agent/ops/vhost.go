@@ -430,6 +430,12 @@ func applyFront(ctx context.Context, h *Host, undo *rollback, v render.Vhost, op
 	if err != nil {
 		return err
 	}
+	return applyFrontFile(ctx, h, undo, front)
+}
+
+// applyFrontFile writes one front Apache config, checks the whole front config, and reloads
+// Apache, restoring the previous file on failure.
+func applyFrontFile(ctx context.Context, h *Host, undo *rollback, front render.File) error {
 	change, err := h.Files.Write(front)
 	if err != nil {
 		return h.applyFailed("writing "+front.Path, err)

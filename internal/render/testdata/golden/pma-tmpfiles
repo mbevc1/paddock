@@ -1,0 +1,2 @@
+# path: /etc/tmpfiles.d/paddock-phpmyadmin.conf
+d /run/paddock/fpm/paddock-pma 0700 paddock-pma paddock-pma -

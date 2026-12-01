@@ -52,6 +52,7 @@ type Server struct {
 	enroll  *pendingSecrets
 	hub     *hub
 	handler http.Handler
+	resolve func(ctx context.Context, host string) ([]string, error)
 }
 
 // Deps are the server's collaborators.
@@ -62,6 +63,8 @@ type Deps struct {
 	Log   *slog.Logger
 	// Now defaults to time.Now.
 	Now func() time.Time
+	// Resolve looks up a hostname's addresses; nil uses the system resolver.
+	Resolve func(ctx context.Context, host string) ([]string, error)
 }
 
 // New builds the server and its routes. It fails if any route lacks a permission.
@@ -73,7 +76,7 @@ func New(cfg Config, d Deps) (*Server, error) {
 	if _, p, err := net.SplitHostPort(cfg.TLSAddr); err == nil && p != "" {
 		port = p
 	}
-	s := &Server{cfg: cfg, agent: d.Agent, store: d.Store, certs: d.Certs, log: d.Log, now: d.Now}
+	s := &Server{cfg: cfg, agent: d.Agent, store: d.Store, certs: d.Certs, log: d.Log, now: d.Now, resolve: d.Resolve}
 	s.origin = "https://" + cfg.Hostname
 	if port != "443" {
 		s.origin += ":" + port
@@ -125,6 +128,7 @@ func (s *Server) routes(rt *Router) {
 	s.authRoutes(rt)
 	s.ownerRoutes(rt)
 	s.adminRoutes(rt)
+	s.pmaRoutes(rt)
 	s.notificationRoutes(rt)
 }
 

@@ -1,0 +1,16 @@
+# path: /etc/httpd/conf.d/paddock-phpmyadmin.conf
+MDomain db.panel.example.com
+MDRequireHttps permanent
+
+<VirtualHost *:80>
+    ServerName db.panel.example.com
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName db.panel.example.com
+    SSLEngine on
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto https
+    ProxyPass        / http://127.64.0.0:81/ timeout=310
+    ProxyPassReverse / http://127.64.0.0:81/
+</VirtualHost>

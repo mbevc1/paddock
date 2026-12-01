@@ -20,6 +20,7 @@ const (
 	EventQuotaCleared  EventKind = "quota_cleared"
 	EventSSHKeyAdded   EventKind = "ssh_key_added"
 	EventVhostDeleted  EventKind = "vhost_deleted"
+	EventPMARelease    EventKind = "phpmyadmin_release"
 )
 
 // Event is something the agent did or noticed that a person may need to know.
