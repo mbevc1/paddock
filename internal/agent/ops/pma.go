@@ -79,6 +79,7 @@ type PMAEnableArgs struct {
 
 // RegisterPMA adds the phpMyAdmin site's operations, all for admins.
 func RegisterPMA(r *agent.Registry, store *state.Store, h *Host) {
+	registerPMALogin(r, store, h)
 	r.Register(agent.Op{Name: "pma.status", Class: agent.ClassAdmin, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		return pmaStatus(ctx, store, h)
 	}})
@@ -630,8 +631,8 @@ func stopPMAFPM(ctx context.Context, h *Host, p render.PHP) error {
 	return h.run(ctx, systemctl, "daemon-reload")
 }
 
-// disablePMA stops serving the site and stops its units; the release, its files and the
-// hostname stay, so enabling it again is quick.
+// disablePMA stops serving the site and its units and drops every sign-in account; the
+// release, its files and the hostname stay, so enabling it again is quick.
 func disablePMA(ctx context.Context, store *state.Store, h *Host) error {
 	p, err := store.GetPMA(ctx)
 	if err != nil {
@@ -657,6 +658,13 @@ func disablePMA(ctx context.Context, store *state.Store, h *Host) error {
 		if err := h.run(ctx, systemctl, "disable", "--now", unit); err != nil {
 			return h.applyFailed("stopping "+unit, err)
 		}
+	}
+	users, err := store.ListPMAUsers(ctx, 0, time.Time{})
+	if err != nil {
+		return err
+	}
+	if err := dropPMAUsers(ctx, store, h, users); err != nil {
+		return h.applyFailed("dropping phpMyAdmin accounts", err)
 	}
 	return store.SetPMASite(ctx, false, p.Hostname, p.PanelHost, p.PHPVersion)
 }
