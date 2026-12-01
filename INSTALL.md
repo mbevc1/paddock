@@ -72,6 +72,22 @@ Bootstrap is safe to rerun: it changes only what differs and prints no secrets a
 6. **Point the domain's DNS** at the server. The front Apache obtains a Let's Encrypt certificate for it once the name resolves.
 7. **Upload the site** through an SFTP account added on the vhost's page, into `public/`. SCP clients work too, since they use the SFTP protocol; there is no shell or FTP access.
 
+## phpMyAdmin
+
+Owners can open phpMyAdmin from a vhost's Databases section once an admin enables it. It is off after install, and the server contacts phpmyadmin.net only after it is enabled.
+
+1. **Choose a hostname** under Admin → phpMyAdmin; the default is `db.<panel hostname>`. It must not be a vhost's domain.
+2. **Add a DNS record** for it. The page shows the record and checks it, for example:
+
+   ```
+   db.panel.example.com.  CNAME  panel.example.com.
+   ```
+
+   A and AAAA records with the panel's addresses work too. If the domain has a CAA record, it must allow `letsencrypt.org`.
+3. **Enable it.** The server downloads the newest phpMyAdmin 5 release, checks its signature, and serves it at the hostname; the front Apache obtains its certificate once the name resolves. The page shows the certificate's state.
+
+Each sign-in uses a MariaDB account with that vhost's databases only, which the server drops after two hours. The server checks for new releases daily and notifies admins; an admin installs one with Update and can roll back to the previous release. Disabling stops the site and drops every sign-in account but keeps the release and hostname.
+
 ## Upgrade
 
 ```bash
@@ -120,6 +136,7 @@ Run these as root on the server:
 - Paddock's agent and panel: `journalctl -u paddock-agent -u paddock-web`
 - Front Apache: `journalctl -u httpd` and `/var/log/httpd/`
 - One vhost's Apache and PHP: `/srv/www/<vhost>/logs/`
+- phpMyAdmin's Apache and PHP: `/var/lib/paddock/phpmyadmin/logs/`
 - SELinux denials: `ausearch -m avc -ts recent`
 
 ## Installing a local build
