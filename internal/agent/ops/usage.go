@@ -308,6 +308,13 @@ func setWriteLimits(ctx context.Context, store *state.Store, h *Host, u OwnerUsa
 				writers = append(writers, du.Name)
 			}
 		}
+		pmaUsers, err := store.ListPMAUsers(ctx, n, time.Time{})
+		if err != nil {
+			return err
+		}
+		for _, pu := range pmaUsers {
+			writers = append(writers, pu.Name)
+		}
 		var stmts []string
 		if enforce {
 			stmts, err = mariadb.RevokeWrites(vu.VhostID, dbs, writers)

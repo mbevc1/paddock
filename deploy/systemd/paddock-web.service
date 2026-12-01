@@ -16,6 +16,7 @@ CapabilityBoundingSet=
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/paddock/web /run/paddock/acme
+ReadWritePaths=-/run/paddock/pma
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

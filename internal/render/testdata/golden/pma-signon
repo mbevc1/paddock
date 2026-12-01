@@ -1,0 +1,33 @@
+# path: /etc/paddock/phpmyadmin/signon.php
+<?php
+// Rendered by Paddock: changes here are overwritten.
+// Redeems a single-use token from the panel for a temporary MariaDB account.
+declare(strict_types=1);
+
+$token = $_POST['token'] ?? '';
+if (!is_string($token) || preg_match('/^[A-Za-z0-9_-]{43}$/', $token) !== 1) {
+    header('Location: https://panel.example.com/vhosts', true, 303);
+    exit;
+}
+$creds = null;
+$sock = @stream_socket_client('unix:///run/paddock/pma/signon.sock', $errno, $errstr, 5);
+if ($sock !== false) {
+    stream_set_timeout($sock, 5);
+    fwrite($sock, $token . "\n");
+    $creds = json_decode((string) stream_get_contents($sock, 4096), true);
+    fclose($sock);
+}
+if (!is_array($creds) || !is_string($creds['user'] ?? null) || !is_string($creds['password'] ?? null)) {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo "This sign-in link has expired or was already used. Open phpMyAdmin again from the panel.\n";
+    exit;
+}
+session_name('PaddockSignon');
+session_set_cookie_params(['path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax']);
+session_start();
+session_regenerate_id(true);
+$_SESSION['PMA_single_signon_user'] = $creds['user'];
+$_SESSION['PMA_single_signon_password'] = $creds['password'];
+session_write_close();
+header('Location: /index.php', true, 303);

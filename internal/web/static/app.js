@@ -59,3 +59,9 @@ if (navigator.clipboard) {
     }
   });
 })();
+
+// Submit a form marked data-autosubmit once the page loads; without script its button does it.
+document.querySelectorAll("form[data-autosubmit]").forEach(function (form) {
+  "use strict";
+  form.submit();
+});

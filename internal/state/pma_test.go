@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -75,5 +76,47 @@ func TestPMAHostnameAndVhostDomainsExclude(t *testing.T) {
 	}
 	if err := s.SetAliases(ctx, v.N, []string{"db.example.com"}); !errors.Is(err, ErrConflict) {
 		t.Errorf("alias on the phpMyAdmin hostname: err = %v", err)
+	}
+}
+
+func TestPMAUsers(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for _, u := range []PMAUser{
+		{Name: "pma_a", VhostN: 1, ExpiresAt: now.Add(time.Hour)},
+		{Name: "pma_b", VhostN: 1, ExpiresAt: now.Add(-time.Minute)},
+		{Name: "pma_c", VhostN: 2, ExpiresAt: now.Add(2 * time.Hour)},
+	} {
+		if err := s.AddPMAUser(ctx, u, now, 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var limit *LimitError
+	if err := s.AddPMAUser(ctx, PMAUser{Name: "pma_d", VhostN: 1, ExpiresAt: now.Add(time.Hour)}, now, 1); !errors.As(err, &limit) || limit.Resource != ResourcePMAUsers {
+		t.Errorf("over the cap: err = %v", err)
+	}
+	names := func(us []PMAUser, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, u := range us {
+			out = append(out, u.Name)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := names(s.ListPMAUsers(ctx, 1, time.Time{})); got != "pma_a pma_b" {
+		t.Errorf("vhost 1 = %s", got)
+	}
+	if got := names(s.ListPMAUsers(ctx, 0, now)); got != "pma_b" {
+		t.Errorf("expired = %s", got)
+	}
+	if err := s.DeletePMAUser(ctx, "pma_b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(s.ListPMAUsers(ctx, 0, time.Time{})); got != "pma_a pma_c" {
+		t.Errorf("all = %s", got)
 	}
 }

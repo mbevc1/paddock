@@ -17,6 +17,8 @@ const (
 	ResourceDBUsers        Resource = "DB user"
 	ResourceAccessAccounts Resource = "access account"
 	ResourceCronJobs       Resource = "cron job"
+	// ResourcePMAUsers counts a vhost's open phpMyAdmin sign-ins, against a fixed cap.
+	ResourcePMAUsers Resource = "phpMyAdmin sign-in"
 )
 
 // LimitError reports an owner at their limit for a resource.

@@ -48,6 +48,15 @@ SetEnvIf X-Forwarded-Proto https HTTPS=on
     AllowOverride None
     Require all granted
 </Directory>
+Alias /paddock-signon.php /etc/paddock/phpmyadmin/signon.php
+<Directory /etc/paddock/phpmyadmin>
+    Options None
+    AllowOverride None
+    Require all denied
+    <Files "signon.php">
+        Require all granted
+    </Files>
+</Directory>
 # Folders phpMyAdmin's documentation says not to serve.
 <LocationMatch "^/(libraries|templates|vendor|setup|sql|src|test|tmp|cache|locale)(/|$)">
     Require all denied

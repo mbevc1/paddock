@@ -134,6 +134,7 @@ func (c Client) Exec(ctx context.Context, sql string) ([]byte, error) {
 const (
 	NoSuchGrant      = 1141
 	NoSuchTableGrant = 1147
+	NoSuchThread     = 1094
 )
 
 // ExecEach runs statements one at a time. A statement failing with one of the allowed server

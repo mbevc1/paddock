@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
@@ -245,8 +246,8 @@ func resumeAs(by string) func(context.Context, *state.Store, *Host, state.Vhost)
 	}
 }
 
-// suspendVhost makes the front answer 503, then stops and disables the vhost's units, and
-// records who suspended it. An admin suspending a vhost its owner disabled takes the
+// suspendVhost makes the front answer 503, stops and disables the vhost's units, drops its
+// phpMyAdmin sign-ins, and records who suspended it. An admin suspending a vhost its owner disabled takes the
 // suspension over, so the owner can no longer lift it.
 func suspendVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, by string) error {
 	sv, err := lockedVhost(ctx, store, h, sv.N)
@@ -294,6 +295,15 @@ func suspendVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 	if err := applyCron(ctx, h, suspended, v, jobs); err != nil {
 		undo.run(ctx)
 		return err
+	}
+	pmaUsers, err := store.ListPMAUsers(ctx, sv.N, time.Time{})
+	if err != nil {
+		undo.run(ctx)
+		return err
+	}
+	if err := dropPMAUsers(ctx, store, h, pmaUsers); err != nil {
+		undo.run(ctx)
+		return h.applyFailed("dropping phpMyAdmin accounts of "+sv.ID, err)
 	}
 	if err := store.SetVhostSuspension(ctx, sv.N, by); err != nil {
 		undo.run(ctx)
