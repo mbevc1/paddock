@@ -1,0 +1,26 @@
+# path: /etc/paddock/phpmyadmin/config.inc.php
+<?php
+// Rendered by Paddock: changes here are overwritten.
+declare(strict_types=1);
+
+$cfg['blowfish_secret'] = hex2bin(trim((string) file_get_contents('/var/lib/paddock/phpmyadmin/secret')));
+$cfg['PmaAbsoluteUri'] = 'https://db.panel.example.com/';
+$cfg['TempDir'] = '/var/lib/paddock/phpmyadmin/tmp';
+$cfg['UploadDir'] = '';
+$cfg['SaveDir'] = '';
+$cfg['VersionCheck'] = false;
+$cfg['SendErrorReports'] = 'never';
+$cfg['ShowServerInfo'] = false;
+$cfg['ShowPhpInfo'] = false;
+$cfg['ShowCreateDb'] = false;
+$cfg['AllowArbitraryServer'] = false;
+$cfg['LoginCookieValidity'] = 7200;
+
+$cfg['Servers'][1]['host'] = 'localhost';
+$cfg['Servers'][1]['socket'] = '/var/lib/mysql/mysql.sock';
+$cfg['Servers'][1]['AllowRoot'] = false;
+$cfg['Servers'][1]['AllowNoPassword'] = false;
+$cfg['Servers'][1]['auth_type'] = 'signon';
+$cfg['Servers'][1]['SignonSession'] = 'PaddockSignon';
+$cfg['Servers'][1]['SignonURL'] = '/paddock-signon.php';
+$cfg['Servers'][1]['LogoutURL'] = 'https://panel.example.com/dashboard';

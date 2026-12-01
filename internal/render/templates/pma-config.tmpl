@@ -1,0 +1,25 @@
+<?php
+// Rendered by Paddock: changes here are overwritten.
+declare(strict_types=1);
+
+$cfg['blowfish_secret'] = hex2bin(trim((string) file_get_contents('{{.Base}}/secret')));
+$cfg['PmaAbsoluteUri'] = 'https://{{.Hostname}}/';
+$cfg['TempDir'] = '{{.Base}}/tmp';
+$cfg['UploadDir'] = '';
+$cfg['SaveDir'] = '';
+$cfg['VersionCheck'] = false;
+$cfg['SendErrorReports'] = 'never';
+$cfg['ShowServerInfo'] = false;
+$cfg['ShowPhpInfo'] = false;
+$cfg['ShowCreateDb'] = false;
+$cfg['AllowArbitraryServer'] = false;
+$cfg['LoginCookieValidity'] = 7200;
+
+$cfg['Servers'][1]['host'] = 'localhost';
+$cfg['Servers'][1]['socket'] = '{{.DBSocket}}';
+$cfg['Servers'][1]['AllowRoot'] = false;
+$cfg['Servers'][1]['AllowNoPassword'] = false;
+$cfg['Servers'][1]['auth_type'] = 'signon';
+$cfg['Servers'][1]['SignonSession'] = 'PaddockSignon';
+$cfg['Servers'][1]['SignonURL'] = '/paddock-signon.php';
+$cfg['Servers'][1]['LogoutURL'] = 'https://{{.PanelHost}}/dashboard';

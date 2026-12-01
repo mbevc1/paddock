@@ -1,0 +1,20 @@
+# path: /etc/systemd/system/paddock-php84-fpm@paddock-pma.service.d/10-sandbox.conf
+[Service]
+TemporaryFileSystem=/srv/www /srv/jail /run/paddock /var/lib/paddock
+BindReadOnlyPaths=/var/lib/paddock/phpmyadmin
+BindPaths=/run/paddock/fpm/paddock-pma /var/lib/paddock/phpmyadmin/tmp /var/lib/paddock/phpmyadmin/sessions /var/lib/paddock/phpmyadmin/logs
+ReadWritePaths=/run/paddock/fpm/paddock-pma /var/lib/paddock/phpmyadmin/tmp /var/lib/paddock/phpmyadmin/sessions /var/lib/paddock/phpmyadmin/logs
+MemoryMax=1G
+TasksMax=64
+ProtectProc=invisible
+ProcSubset=pid
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes

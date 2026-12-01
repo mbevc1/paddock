@@ -1,0 +1,26 @@
+[global]
+error_log = {{.Base}}/logs/php-fpm.log
+systemd_interval = 10
+process_control_timeout = 10s
+
+[{{.User}}]
+listen = {{.FPMSocket}}
+listen.mode = 0600
+pm = ondemand
+pm.max_children = 8
+pm.process_idle_timeout = 30s
+pm.max_requests = 500
+request_terminate_timeout = 300s
+php_admin_value[open_basedir] = {{.Base}}/:{{.ConfigDir}}/
+php_admin_value[upload_tmp_dir] = {{.Base}}/tmp
+php_admin_value[sys_temp_dir] = {{.Base}}/tmp
+php_admin_value[session.save_path] = {{.Base}}/sessions
+php_admin_flag[session.cookie_secure] = on
+php_admin_flag[session.cookie_httponly] = on
+php_admin_value[error_log] = {{.Base}}/logs/php-error.log
+php_admin_value[mysqli.default_socket] = {{.DBSocket}}
+php_admin_value[opcache.jit] = off
+php_admin_value[memory_limit] = 512M
+php_admin_value[upload_max_filesize] = 64M
+php_admin_value[post_max_size] = 64M
+php_admin_value[max_execution_time] = 300
