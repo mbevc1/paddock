@@ -205,3 +205,37 @@ func TestDiskLimitRevokesPMAWrites(t *testing.T) {
 		t.Errorf("SQL lacks %q", want)
 	}
 }
+
+func TestSuspendAndDeleteDropPMAAccounts(t *testing.T) {
+	for _, c := range []struct {
+		name, op string
+		admin    bool
+		args     any
+	}{
+		{"owner disable", "vhost.disable", false, VhostIDArgs{VhostID: "v00001"}},
+		{"admin suspend", "vhost.suspend", true, VhostIDArgs{VhostID: "v00001"}},
+		{"delete", "vhost.delete", false, VhostDeleteArgs{VhostID: "v00001", Confirm: "shop.example.com"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, web, owner := loginEnv(t)
+			l := login(t, web, owner)
+			actor := owner
+			if c.admin {
+				actor = adminSession(t, e, web)
+			}
+			mark := len(e.run.Calls())
+			if v := runJob(t, web, c.op, actor, c.args); v.Status != state.JobSucceeded {
+				t.Fatalf("%s: %+v", c.op, v)
+			}
+			sql := allSQL(e, mark)
+			for _, want := range []string{"DROP USER IF EXISTS '" + l.User + "'@'localhost'", "KILL USER '" + l.User + "'@'localhost'"} {
+				if !strings.Contains(sql, want) {
+					t.Errorf("SQL lacks %q:\n%s", want, sql)
+				}
+			}
+			if got := pmaUsers(t, e); len(got) != 0 {
+				t.Errorf("recorded = %v", got)
+			}
+		})
+	}
+}

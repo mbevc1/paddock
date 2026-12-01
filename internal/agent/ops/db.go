@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
@@ -312,9 +313,16 @@ func createPrimaryDBUser(ctx context.Context, h *Host, undo *rollback, vhostID s
 	return nil
 }
 
-// dropVhostDatabases drops every database and DB user of a vhost during vhost.delete. Each
-// statement tolerates objects already gone, so a rerun is harmless.
+// dropVhostDatabases drops every database, DB user and phpMyAdmin sign-in of a vhost during
+// vhost.delete. Each statement tolerates objects already gone, so a rerun is harmless.
 func dropVhostDatabases(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) error {
+	pmaUsers, err := store.ListPMAUsers(ctx, sv.N, time.Time{})
+	if err != nil {
+		return err
+	}
+	if err := dropPMAUsers(ctx, store, h, pmaUsers); err != nil {
+		return h.applyFailed("dropping phpMyAdmin accounts", err)
+	}
 	dbs, err := store.ListDatabases(ctx, sv.N)
 	if err != nil {
 		return err
