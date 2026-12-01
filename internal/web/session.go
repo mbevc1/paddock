@@ -258,16 +258,16 @@ func (s *Server) guard(rt Route) http.Handler {
 				return
 			}
 		}
-		if rt.StepUp && s.now().Sub(id.Session.AuthAt) > stepUpWindow {
-			next := r.URL.Path
-			if r.Method != http.MethodGet {
-				next = localReferer(r)
-			}
-			http.Redirect(w, r, "/reauth?next="+url.QueryEscape(next), http.StatusSeeOther)
-			return
-		}
 		ctx := context.WithValue(r.Context(), identityKey{}, id)
 		ctx = context.WithValue(ctx, codeUseKey{}, &codeUse{})
+		if rt.StepUp && s.now().Sub(id.Session.AuthAt) > stepUpWindow {
+			if r.Method == http.MethodGet {
+				http.Redirect(w, r, "/reauth?next="+url.QueryEscape(r.URL.Path), http.StatusSeeOther)
+				return
+			}
+			s.askStepUp(w, r.WithContext(ctx))
+			return
+		}
 		rt.Handler(w, r.WithContext(ctx))
 	})
 }

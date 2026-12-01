@@ -358,8 +358,9 @@ func TestTemplatesGuardActionsWithCan(t *testing.T) {
 			return err
 		}
 		for _, m := range action.FindAllStringSubmatch(string(body), -1) {
-			// A form posting to another site, such as phpMyAdmin's sign-on, needs no route here.
-			if strings.HasPrefix(m[1], "https://") {
+			// A form posting to another site, such as phpMyAdmin's sign-on, needs no route here,
+			// and the confirm page repeats a request the router already checked.
+			if strings.HasPrefix(m[1], "https://") || strings.HasPrefix(m[1], "{{") {
 				continue
 			}
 			target := expr.ReplaceAllString(m[1], "x")

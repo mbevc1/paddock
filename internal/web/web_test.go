@@ -481,7 +481,9 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})
-		wantRedirect(t, rec, "/reauth")
+		if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `<input type="hidden" name="action" value="`+path+`">`) {
+			t.Errorf("POST %s = %d, want the confirm page", path, rec.Code)
+		}
 	}
 	if len(h.agent.calls) != 0 {
 		t.Errorf("stale sessions reached the agent: %+v", h.agent.calls)
@@ -1564,7 +1566,9 @@ func TestAdminResetsAnOwnerUsersPassword(t *testing.T) {
 	}
 
 	h.now = h.now.Add(stepUpWindow + time.Minute)
-	wantRedirect(t, admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/password", alice.ID), url.Values{}), "/reauth")
+	if body := admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/password", alice.ID), url.Values{}).Body.String(); !strings.Contains(body, `<form method="post" action="/reauth"`) {
+		t.Error("a stale admin session reset a password without the confirm page")
+	}
 }
 
 func TestAdminResetsToAChosenPassword(t *testing.T) {

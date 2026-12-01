@@ -1,0 +1,141 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mbevc1/paddock/internal/agent/ops"
+	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/auth"
+)
+
+// hiddenFields returns the hidden inputs of the form posting to action in body.
+func hiddenFields(t *testing.T, body, action string) url.Values {
+	t.Helper()
+	i := strings.Index(body, `action="`+action+`"`)
+	if i < 0 {
+		t.Fatalf("no form posts to %s in:\n%s", action, body)
+	}
+	form, _, found := strings.Cut(body[i:], "</form>")
+	if !found {
+		t.Fatalf("the form posting to %s does not end", action)
+	}
+	out := url.Values{}
+	for _, m := range regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`).FindAllStringSubmatch(form, -1) {
+		out.Add(m[1], strings.ReplaceAll(m[2], "&#43;", "+"))
+	}
+	return out
+}
+
+func TestStepUpRepeatsTheInterruptedRequest(t *testing.T) {
+	h, b := vhostBrowser(t)
+	var deleted []string
+	h.agent.on("files.archives.delete", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		deleted = append(deleted, string(raw))
+		return nil, nil
+	})
+	h.now = h.now.Add(stepUpWindow + time.Minute)
+
+	b.header = http.Header{"Referer": {"https://panel.example.com:8443/vhosts/v00006"}}
+	rec := b.do("POST", "/vhosts/v00006/files/delete", url.Values{"file": {"site.zip"}})
+	b.header = nil
+	if len(deleted) != 0 {
+		t.Fatal("a stale session deleted a file")
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Error("the confirm page may be cached")
+	}
+	confirm := hiddenFields(t, rec.Body.String(), "/reauth")
+	if confirm.Get("action") != "/vhosts/v00006/files/delete" || confirm.Get("carry.file") != "site.zip" || confirm.Get("next") != "/vhosts/v00006" {
+		t.Fatalf("confirm page carries %v", confirm)
+	}
+	if strings.Contains(rec.Body.String(), `name="code"`) {
+		t.Error("an owner without an authenticator was offered a code")
+	}
+
+	confirm.Set("password", "wrong")
+	if rec := b.do("POST", "/reauth", confirm); rec.Code != http.StatusUnauthorized || hiddenFields(t, rec.Body.String(), "/reauth").Get("carry.file") != "site.zip" {
+		t.Errorf("a wrong password = %d and lost the request", rec.Code)
+	}
+	h.now = h.now.Add(time.Minute)
+	confirm.Set("password", ownerPassword)
+	rec = b.do("POST", "/reauth", confirm)
+	again := hiddenFields(t, rec.Body.String(), "/vhosts/v00006/files/delete")
+	if again.Get("file") != "site.zip" || again.Get("csrf") != b.csrf() || !strings.Contains(rec.Body.String(), "data-autosubmit") {
+		t.Fatalf("continue page carries %v", again)
+	}
+	b.do("POST", "/vhosts/v00006/files/delete", again)
+	if len(deleted) != 1 || !strings.Contains(deleted[0], `"site.zip"`) {
+		t.Errorf("deleted = %v", deleted)
+	}
+}
+
+func TestStepUpLeavesPasswordsBehind(t *testing.T) {
+	h := newHarness(t)
+	h.user("alice", "owner", 3)
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	h.now = h.now.Add(stepUpWindow + time.Minute)
+	body := b.do("POST", "/security/password", url.Values{"current_password": {ownerPassword}, "new_password": {"a much longer secret"}, "keep": {"x"}}).Body.String()
+	if strings.Contains(body, ownerPassword) || strings.Contains(body, "a much longer secret") {
+		t.Error("the confirm page echoes a password")
+	}
+	if hiddenFields(t, body, "/reauth").Get("carry.keep") != "x" {
+		t.Error("the confirm page dropped an ordinary field")
+	}
+}
+
+func TestStepUpAcceptsAnOwnersTOTPCode(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	u := h.user("alice", "owner", 3)
+	secret := []byte("0123456789abcdefghij")
+	if err := h.store.SetTOTPSecret(ctx, u.ID, secret); err != nil {
+		t.Fatal(err)
+	}
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	b.do("POST", "/login/totp", url.Values{"code": {auth.TOTPCode(secret, auth.TOTPStep(h.now))}})
+	h.now = h.now.Add(stepUpWindow + time.Minute)
+
+	body := b.do("POST", "/vhosts/v00001/dumps/delete", url.Values{"file": {"a.sql"}}).Body.String()
+	if !strings.Contains(body, `<input name="code" inputmode="numeric"`) {
+		t.Fatal("the confirm page offers no code to an owner with an authenticator")
+	}
+	confirm := hiddenFields(t, body, "/reauth")
+	confirm.Set("code", "000000")
+	if rec := b.do("POST", "/reauth", confirm); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "That password or code did not work.") {
+		t.Errorf("a wrong code = %d", rec.Code)
+	}
+	h.now = h.now.Add(time.Minute)
+	confirm.Set("code", auth.TOTPCode(secret, auth.TOTPStep(h.now)))
+	rec := b.do("POST", "/reauth", confirm)
+	if got := hiddenFields(t, rec.Body.String(), "/vhosts/v00001/dumps/delete").Get("file"); got != "a.sql" {
+		t.Errorf("a right code = %d, carried file %q", rec.Code, got)
+	}
+	if rec := b.do("POST", "/reauth", confirm); rec.Code != http.StatusUnauthorized {
+		t.Errorf("a code used twice = %d", rec.Code)
+	}
+}
+
+func TestStepUpAcceptsAnAdminsTOTPCode(t *testing.T) {
+	h, admin := adminOverviewHarness(t)
+	var asked string
+	h.agent.on("admin.totp.verify", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		asked = string(raw)
+		return nil, nil
+	})
+	h.now = h.now.Add(stepUpWindow + time.Minute)
+	rec := admin.do("POST", "/reauth", url.Values{"code": {"123456"}, "next": {"/admin/owners"}})
+	wantRedirect(t, rec, "/admin/owners")
+	var args ops.TOTPVerifyArgs
+	if err := json.Unmarshal([]byte(asked), &args); err != nil || args.Code != "123456" {
+		t.Errorf("asked the agent %s", asked)
+	}
+}
