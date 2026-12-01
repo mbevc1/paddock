@@ -25,6 +25,7 @@ Requires(post): policycoreutils
 Requires(post): selinux-policy-targeted
 Requires(postun): policycoreutils
 Requires:       openssh-server
+Requires:       gnupg2
 %{?sysusers_requires_compat}
 
 %description

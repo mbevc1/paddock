@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/validate"
 )
 
@@ -24,9 +25,10 @@ const (
 	BaseJail    = "/srv/jail"
 	BaseFPMRun  = "/run/paddock/fpm"
 	BaseArchive = "/var/lib/paddock/agent/archive"
+	BasePMA     = render.PMABase
 )
 
-var allowedBases = map[string]bool{BaseWWW: true, BaseJail: true, BaseFPMRun: true, BaseArchive: true}
+var allowedBases = map[string]bool{BaseWWW: true, BaseJail: true, BaseFPMRun: true, BaseArchive: true, BasePMA: true}
 
 // HostFS changes directories below the allowed bases. Root prefixes every host path; it is
 // "/" on a host and a temp directory in tests.
@@ -259,6 +261,75 @@ func (f *HostFS) Symlink(base, rel, target string) error {
 		return err
 	}
 	return r.Symlink(target, rel)
+}
+
+// ReplaceSymlink points base/rel at target in one rename, so no reader finds it missing. It
+// refuses to replace anything that is not a symlink.
+func (f *HostFS) ReplaceSymlink(base, rel, target string) error {
+	if err := checkRel(rel); err != nil {
+		return err
+	}
+	r, err := f.open(base)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if fi, err := r.Lstat(rel); err == nil && fi.Mode()&fs.ModeSymlink == 0 {
+		return fmt.Errorf("%w: %s/%s exists and is not a symlink", validate.ErrInvalid, base, rel)
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	tmp := rel + ".paddock-new"
+	if err := r.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := r.Symlink(target, tmp); err != nil {
+		return err
+	}
+	if err := r.Rename(tmp, rel); err != nil {
+		_ = r.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// CreateFile writes base/rel with the given mode and owner unless it already exists, and
+// reports whether it wrote it.
+func (f *HostFS) CreateFile(base, rel string, data []byte, mode fs.FileMode, uid, gid int) (bool, error) {
+	if err := checkRel(rel); err != nil {
+		return false, err
+	}
+	r, err := f.open(base)
+	if err != nil {
+		return false, err
+	}
+	defer r.Close()
+	out, err := r.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if errors.Is(err, fs.ErrExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	chown := f.ChownFile
+	if chown == nil {
+		chown = func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }
+	}
+	_, err = out.Write(data)
+	if err == nil {
+		err = chown(out, uid, gid)
+	}
+	if err == nil {
+		err = out.Chmod(mode)
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = r.Remove(rel)
+		return false, err
+	}
+	return true, nil
 }
 
 // Tail returns up to the last limit bytes of base/rel, starting at a whole line, and whether

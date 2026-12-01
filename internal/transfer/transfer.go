@@ -320,6 +320,14 @@ func Extract(root *os.Root, archive, target string, replace bool, lim Limits) (R
 	return res, root.RemoveAll(old)
 }
 
+// ExtractInto checks the archive f, named name, then unpacks it into dest.
+func ExtractInto(f *os.File, name string, dest *os.Root, lim Limits) (Result, error) {
+	if err := check(f, name, lim); err != nil {
+		return Result{}, err
+	}
+	return unpack(f, name, dest, lim)
+}
+
 // swap puts staging in target's place, keeping target's permissions, and moves target to old.
 func swap(root *os.Root, target, staging, old string) error {
 	fi, err := root.Lstat(target)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -47,6 +48,13 @@ type Host struct {
 	FrontErrorLog string
 	// SSHDir holds sshd's host keys; empty means /etc/ssh.
 	SSHDir string
+	// HTTP fetches phpMyAdmin releases; nil uses a client with a five-minute timeout.
+	HTTP *http.Client
+	// PMAIndexURL and PMAFilesURL replace phpMyAdmin's release index and download locations.
+	PMAIndexURL string
+	PMAFilesURL string
+	// LookupUser returns a system user's UID and GID; nil reads the user database.
+	LookupUser func(name string) (uid, gid int, err error)
 
 	// mu serializes host changes, so two operations never interleave edits and reloads of
 	// shared services such as the front Apache.
@@ -68,15 +76,20 @@ const socketTimeout = 15 * time.Second
 
 // waitSocket waits for the FPM socket of the vhost's PHP version.
 func (h *Host) waitSocket(ctx context.Context, v render.Vhost) error {
+	return h.waitFor(ctx, v.ID(), v.FPMSocketName())
+}
+
+// waitFor waits for socket in the FPM run directory dir.
+func (h *Host) waitFor(ctx context.Context, dir, socket string) error {
 	if h.WaitSocket != nil {
-		return h.WaitSocket(ctx, v.ID(), v.FPMSocketName())
+		return h.WaitSocket(ctx, dir, socket)
 	}
 	ctx, cancel := context.WithTimeout(ctx, socketTimeout)
 	defer cancel()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if ok, err := h.FS.Exists(BaseFPMRun, v.ID()+"/"+v.FPMSocketName()); err != nil || ok {
+		if ok, err := h.FS.Exists(BaseFPMRun, dir+"/"+socket); err != nil || ok {
 			return err
 		}
 		select {
