@@ -160,6 +160,16 @@ func DropUsers(names ...string) (string, error) {
 	return stmts(lines...), nil
 }
 
+// KillUser ends every connection of an account. Run it with ExecEach, allowing NoSuchThread,
+// so an account without connections is no error.
+func KillUser(name string) (string, error) {
+	acct, err := Account(name)
+	if err != nil {
+		return "", err
+	}
+	return "KILL USER " + acct, nil
+}
+
 // DropDatabases drops databases, ignoring ones already gone.
 func DropDatabases(names ...string) (string, error) {
 	lines := make([]string, 0, len(names))

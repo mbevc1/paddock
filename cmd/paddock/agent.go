@@ -68,6 +68,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	ops.RegisterPMA(srv.Registry, store, host)
 	go ops.UsageLoop(ctx, store, host, usageInterval, log)
 	go ops.PMACheckLoop(ctx, store, host, ops.PMACheckInterval, log)
+	go ops.PMACleanupLoop(ctx, store, host, ops.PMACleanupInterval, log)
 
 	l, err := agent.Listen(*socket, gid)
 	if err != nil {
