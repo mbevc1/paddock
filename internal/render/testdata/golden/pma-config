@@ -24,5 +24,6 @@ $cfg['Servers'][1]['AllowRoot'] = false;
 $cfg['Servers'][1]['AllowNoPassword'] = false;
 $cfg['Servers'][1]['auth_type'] = 'signon';
 $cfg['Servers'][1]['SignonSession'] = 'PaddockSignon';
+$cfg['Servers'][1]['SignonCookieParams'] = ['path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax'];
 $cfg['Servers'][1]['SignonURL'] = '/paddock-signon.php';
 $cfg['Servers'][1]['LogoutURL'] = 'https://panel.example.com/dashboard';

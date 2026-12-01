@@ -1,8 +1,8 @@
 [Service]
 TemporaryFileSystem=/srv/www /srv/jail /run/paddock /var/lib/paddock
 BindReadOnlyPaths={{.Base}}
-BindPaths=/run/paddock/fpm/{{.User}} {{.Base}}/tmp {{.Base}}/sessions {{.Base}}/logs
-ReadWritePaths=/run/paddock/fpm/{{.User}} {{.Base}}/tmp {{.Base}}/sessions {{.Base}}/logs
+BindPaths=/run/paddock/fpm/{{.User}} {{.Base}}/tmp {{.Base}}/sessions {{.Base}}/logs -{{.SignonDir}}
+ReadWritePaths=/run/paddock/fpm/{{.User}} {{.Base}}/tmp {{.Base}}/sessions {{.Base}}/logs -{{.SignonDir}}
 MemoryMax=1G
 TasksMax=64
 ProtectProc=invisible
