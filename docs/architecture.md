@@ -1,0 +1,76 @@
+# Architecture
+
+Paddock is one Go binary, `paddock`, that runs as two processes. `paddock web` serves the panel without privileges. `paddock agent` runs as root and makes every change to the host. Each vhost gets its own Linux user, backend Apache, PHP-FPM master and files, sandboxed by systemd so that no vhost can see another's files or processes.
+
+![Paddock architecture: the front Apache proxies to per-vhost sandboxes on 127.64 loopback addresses, and the panel changes the host only through the root agent](assets/architecture.svg)
+
+This page is an overview. [`plan.md`](plan.md) is the specification and has the detail behind each section.
+
+## Processes
+
+| Process | Runs as | Listens on | Confined by |
+| --- | --- | --- | --- |
+| Front Apache | `apache` | `:80`, `:443`; `127.0.0.1:81` for root only | Proxies only and reads no tenant files. The one user allowed to connect to backend ports. |
+| Backend Apache, `paddock-httpd@vNNNNN` | the vhost user | `127.64.X.Y:81` | systemd sandbox: sees only `/srv/www/vNNNNN` and its FPM socket, private `/tmp`, other processes hidden. |
+| PHP-FPM, `paddock-phpNN-fpm@vNNNNN` | the vhost user | `/run/paddock/fpm/vNNNNN/phpNN.sock`, `0600` | Same sandbox, in the owner's slice with CPU, memory and task caps. |
+| Cron job | the vhost user | nothing | A systemd timer and service with the vhost's sandbox. |
+| `paddock web` | `paddock` | `:8443` TLS, `:8080` redirect, ACME and phpMyAdmin sign-on sockets | No root. Keeps `web.db`; every host change goes to the agent. |
+| `paddock agent` | root | `/run/paddock/agent.sock`, `root:paddock`, `0660` | Accepts only root and the `paddock` user (`SO_PEERCRED`), and runs a fixed set of typed operations. |
+| sshd | root, then the access account | `:22` | `internal-sftp` chrooted in `/srv/jail/vNNNNN`; port forwarding only to MariaDB. |
+| phpMyAdmin | `paddock-pma` | `127.64.0.0:81` | The same sandboxed units as a vhost, read-only apart from its temp, session and log directories. |
+| MariaDB | `mysql` | `/var/lib/mysql/mysql.sock`, `127.0.0.1:3306` | Grants per vhost user; `unix_socket` checks the caller's UID. |
+
+## A request to a site
+
+1. The visitor's browser connects to the front Apache on port 443. The front Apache terminates TLS with a certificate from `mod_md`, or one the owner uploaded.
+2. It picks the vhost by the `Host` header and proxies to that vhost's backend Apache on `127.64.X.Y:81`, where X and Y encode the vhost number. A suspended vhost gets a 503 instead.
+3. An nftables rule rejects connections to `127.64.0.0/16` port 81 from any user but `apache`, so no vhost can reach another vhost's backend directly. Port 81 is below 1024, so a vhost cannot bind another vhost's address while that vhost restarts.
+4. The backend Apache serves static files and `.htaccess`, and passes PHP over FastCGI to the vhost's FPM socket, which only the vhost user can open.
+5. PHP reaches MariaDB over its socket, as a database user that holds grants on the vhost's own databases only.
+
+## A change from the panel
+
+1. The owner submits a form. The web checks the session, the CSRF token and the route's permission. For risky actions it asks for the password or a TOTP code when the last check is older than 5 minutes.
+2. The web sends a typed request, one line of JSON, to `/run/paddock/agent.sock`.
+3. The agent checks the caller's UID, the owner's limits in `state.db`, and for admin operations a fresh admin TOTP code or an admin window that root opened from the command line.
+4. The agent validates every name and path, renders the config to a temp file in the target directory, and tests it with `apachectl configtest`, `php-fpm -t` or `systemd-analyze verify`.
+5. The agent renames the file into place and reloads. If the reload fails, it restores the previous file and reloads again.
+6. The agent writes an audit entry. Long work runs as a job, and the panel polls it with `job.get`.
+
+The web holds no root privileges and writes no host config. A compromised web process can act as any owner within that owner's limits, but it cannot run admin operations without an admin's TOTP code or an open admin window, and it cannot change the host outside the agent's operations.
+
+## Isolation between vhosts
+
+| Vhost A tries to | Blocked by |
+| --- | --- |
+| Read B's files | `0700` trees owned by B, absent from A's mount namespace |
+| Run code as B | B's FPM socket is `0600`, owned by B, and hidden from A |
+| Connect to B's backend | the nftables rule on `127.64.0.0/16` port 81 |
+| See or signal B's processes | `ProtectProc=invisible`, `ProcSubset=pid` |
+| Read B's temp files or IPC | `PrivateTmp`, `PrivateDevices`, `PrivateIPC` |
+| Read B's databases | MariaDB grants per vhost user |
+| Browse B over SFTP | a chroot that holds only A's files |
+| Starve B | owner slices, XFS project quotas |
+
+[Plan section 7.7](plan.md#77-isolation-guarantees) lists every case, and the integration suite tries each one.
+
+## Certificates
+
+- **Vhosts:** `mod_md` in the front Apache issues and renews certificates from Let's Encrypt. It stages a renewal until the front reloads, so the agent reads `md-status` every minute and reloads once for each staged certificate.
+- **Panel:** the web starts with a self-signed certificate and then gets one from Let's Encrypt over HTTP-01. The front Apache passes challenge requests on port 80 to the web's ACME socket.
+
+## phpMyAdmin
+
+An admin enables phpMyAdmin at a hostname of its own, `db.<panel host>` by default. It runs like a vhost, as user `paddock-pma` on `127.64.0.0:81`. When an owner opens it from a vhost, the agent creates a temporary MariaDB account, `pma_<12 hex>`, that holds grants on that vhost's databases only and expires after 2 hours. The panel hands the browser a single-use token, and phpMyAdmin redeems it over the web's sign-on socket, so the password never reaches the browser.
+
+The agent downloads phpMyAdmin releases from phpmyadmin.net and checks each tarball's signature with `gpgv` against the keyring in the RPM.
+
+## State
+
+- **`state.db`:** kept by the agent and readable only by root. It holds vhosts, owners, limits, domains, databases, access accounts, certificates, admins and their TOTP secrets, jobs and the audit log.
+- **`web.db`:** kept by the web as user `paddock`. It holds panel users, owners' TOTP secrets, sessions, API tokens and notifications. An admin's TOTP secret is never in it.
+
+## Outbound connections
+
+- **Let's Encrypt:** the front Apache's `mod_md` for vhost certificates, and the web for the panel certificate.
+- **phpmyadmin.net:** the agent, and only after an admin checks for or enables phpMyAdmin.
