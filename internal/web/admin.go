@@ -26,7 +26,7 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/owners/{id}", Perm: PermOwners, Handler: s.ownerPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/limits", Perm: PermOwners, Handler: s.setLimits})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/totp", Perm: PermOwners, Handler: s.requireTOTP})
-	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Handler: s.resetUserPassword})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.resetUserPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/delete", Perm: PermOwners, StepUp: true, Handler: s.deleteOwner})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/impersonate", Perm: PermImpersonate, Handler: s.impersonate})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/impersonate/stop", Perm: PermImpersonate, Handler: s.stopImpersonating})

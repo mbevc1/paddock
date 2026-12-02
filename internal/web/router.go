@@ -14,7 +14,10 @@ type Route struct {
 	Pattern string
 	Perm    Permission
 	// StepUp requires a password or TOTP check within the last 5 minutes (§11.3).
-	StepUp  bool
+	StepUp bool
+	// Secret marks a step-up route whose form holds a password or code: the confirm page
+	// carries none of its fields and does not repeat it.
+	Secret  bool
 	Handler http.HandlerFunc
 }
 

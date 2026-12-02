@@ -481,8 +481,11 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})
-		if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `<input type="hidden" name="action" value="`+path+`">`) {
-			t.Errorf("POST %s = %d, want the confirm page", path, rec.Code)
+		body := rec.Body.String()
+		repeats := strings.Contains(body, `<input type="hidden" name="action" value="`+path+`">`)
+		secret := path == "/security/password" || path == "/security/totp/confirm" || path == "/vhosts/v00001/access"
+		if rec.Code != http.StatusOK || !strings.Contains(body, `<form method="post" action="/reauth"`) || repeats == secret {
+			t.Errorf("POST %s = %d, repeats %v, want the confirm page repeating it %v", path, rec.Code, repeats, !secret)
 		}
 	}
 	if len(h.agent.calls) != 0 {
