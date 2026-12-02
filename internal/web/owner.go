@@ -57,7 +57,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/password", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbpassword", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
 
-	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access", Perm: PermAccess, StepUp: true, Handler: s.createAccess})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access", Perm: PermAccess, StepUp: true, Secret: true, Handler: s.createAccess})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access/delete", Perm: PermAccess, StepUp: true, Handler: s.deleteAccess})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/keys", Perm: PermAccess, StepUp: true, Handler: s.addKey})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/keys/remove", Perm: PermAccess, StepUp: true, Handler: s.removeKey})

@@ -66,10 +66,14 @@ func formFields(form map[string][]string, name func(string) (string, bool)) []Fo
 func hasTOTP(u store.User) bool { return u.Role == store.RoleAdmin || u.TOTPSecret != nil }
 
 // askStepUp answers a request whose session needs a fresh check with the confirm page, which
-// repeats the request once the check passes.
-func (s *Server) askStepUp(w http.ResponseWriter, r *http.Request) {
-	d := StepUpData{Next: localReferer(r), Action: safeNext(r.URL.Path), TOTP: hasTOTP(identityFrom(r).User)}
-	d.Fields = formFields(r.PostForm, func(k string) (string, bool) { return k, true })
+// repeats the request once the check passes. A secret route's request is not repeated: the
+// page returns to where the user was, and they submit the form again.
+func (s *Server) askStepUp(w http.ResponseWriter, r *http.Request, secret bool) {
+	d := StepUpData{Next: localReferer(r), TOTP: hasTOTP(identityFrom(r).User)}
+	if !secret {
+		d.Action = safeNext(r.URL.Path)
+		d.Fields = formFields(r.PostForm, func(k string) (string, bool) { return k, true })
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, r, http.StatusOK, "reauth.html", Page{Title: "Confirm it is you", Data: d})
 }

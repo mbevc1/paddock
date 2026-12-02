@@ -74,9 +74,9 @@ func (s *Server) authRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/reauth", Perm: PermSelf, Handler: s.reauthPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/reauth", Perm: PermSelf, Handler: s.reauth})
 	rt.Handle(Route{Method: "GET", Pattern: "/security", Perm: PermSelf, Handler: s.securityPage})
-	rt.Handle(Route{Method: "POST", Pattern: "/security/password", Perm: PermSelf, StepUp: true, Handler: s.changePassword})
+	rt.Handle(Route{Method: "POST", Pattern: "/security/password", Perm: PermSelf, StepUp: true, Secret: true, Handler: s.changePassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/security/totp/begin", Perm: PermSelf, StepUp: true, Handler: s.beginTOTP})
-	rt.Handle(Route{Method: "POST", Pattern: "/security/totp/confirm", Perm: PermSelf, StepUp: true, Handler: s.confirmTOTP})
+	rt.Handle(Route{Method: "POST", Pattern: "/security/totp/confirm", Perm: PermSelf, StepUp: true, Secret: true, Handler: s.confirmTOTP})
 	rt.Handle(Route{Method: "POST", Pattern: "/security/totp/disable", Perm: PermSelf, StepUp: true, Handler: s.disableTOTP})
 	rt.Handle(Route{Method: "POST", Pattern: "/security/recovery", Perm: PermSelf, StepUp: true, Handler: s.newRecoveryCodes})
 }

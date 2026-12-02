@@ -265,7 +265,7 @@ func (s *Server) guard(rt Route) http.Handler {
 				http.Redirect(w, r, "/reauth?next="+url.QueryEscape(r.URL.Path), http.StatusSeeOther)
 				return
 			}
-			s.askStepUp(w, r.WithContext(ctx))
+			s.askStepUp(w, r.WithContext(ctx), rt.Secret)
 			return
 		}
 		rt.Handler(w, r.WithContext(ctx))

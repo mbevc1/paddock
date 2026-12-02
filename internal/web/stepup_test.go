@@ -3,7 +3,9 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -82,12 +84,69 @@ func TestStepUpLeavesPasswordsBehind(t *testing.T) {
 	b := h.browser()
 	b.login("alice", ownerPassword)
 	h.now = h.now.Add(stepUpWindow + time.Minute)
-	body := b.do("POST", "/security/password", url.Values{"current_password": {ownerPassword}, "new_password": {"a much longer secret"}, "keep": {"x"}}).Body.String()
+	b.header = http.Header{"Referer": {"https://panel.example.com:8443/security"}}
+	body := b.do("POST", "/security/password", url.Values{"current": {ownerPassword}, "new": {"a much longer secret"}, "confirm": {"a much longer secret"}}).Body.String()
+	b.header = nil
 	if strings.Contains(body, ownerPassword) || strings.Contains(body, "a much longer secret") {
 		t.Error("the confirm page echoes a password")
 	}
-	if hiddenFields(t, body, "/reauth").Get("carry.keep") != "x" {
-		t.Error("the confirm page dropped an ordinary field")
+	confirm := hiddenFields(t, body, "/reauth")
+	if confirm.Get("action") != "" || confirm.Get("next") != "/security" {
+		t.Errorf("the confirm page repeats a secret form: %v", confirm)
+	}
+	if fields := formFields(url.Values{"admin_password": {"x"}, "csrf": {"y"}, "totp": {"123456"}, "file": {"a.zip"}},
+		func(k string) (string, bool) { return k, true }); len(fields) != 1 || fields[0].Name != "file" {
+		t.Errorf("carried %v", fields)
+	}
+}
+
+// TestSecretFormsAreNotRepeated checks that every form with a password or code input posts to a
+// route the confirm page does not repeat, so no such value is ever carried through it.
+func TestSecretFormsAreNotRepeated(t *testing.T) {
+	h := newHarness(t)
+	rt := &Router{}
+	h.srv.routes(rt)
+	mux := http.NewServeMux()
+	routes := map[string]Route{}
+	for _, r := range rt.routes {
+		key := r.Method + " " + r.Pattern
+		routes[key] = r
+		mux.Handle(key, http.NotFoundHandler())
+	}
+	forms := regexp.MustCompile(`(?s)<form [^>]*action="(/[^"]*)"[^>]*>(.*?)</form>`)
+	secret := regexp.MustCompile(`type="password"|name="code"`)
+	expr := regexp.MustCompile(`\{\{[^}]*\}\}`)
+	checked := 0
+	err := fs.WalkDir(templateFiles, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		body, err := templateFiles.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range forms.FindAllStringSubmatch(string(body), -1) {
+			if !secret.MatchString(m[2]) {
+				continue
+			}
+			req := httptest.NewRequestWithContext(context.Background(), "POST", expr.ReplaceAllString(m[1], "x"), nil)
+			_, pattern := mux.Handler(req)
+			r, ok := routes[pattern]
+			if !ok || !r.StepUp {
+				continue
+			}
+			checked++
+			if !r.Secret {
+				t.Errorf("%s posts a password or code to %s, which the confirm page would repeat", path, m[1])
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked == 0 {
+		t.Error("no form with a secret was checked")
 	}
 }
 
