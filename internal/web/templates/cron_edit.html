@@ -7,9 +7,8 @@
   {{if .Can "vhost.manage"}}<form method="post" action="/vhosts/{{$v.ID}}/cron/{{$j.ID}}" class="grid">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{template "cron-fields" $d.Form}}
-    <button type="submit">Save</button>
-  </form>{{end}}
+    <div class="buttons"><button type="submit">Save</button> <a class="button secondary" href="/vhosts/{{$v.ID}}">Back</a></div>
+  </form>{{else}}<p><a class="button secondary" href="/vhosts/{{$v.ID}}">Back</a></p>{{end}}
   <p class="muted">The job keeps its log{{if not $j.Enabled}} and stays paused{{end}}. Hourly runs use the minutes of At; weekly runs use At and On.</p>
-  <p><a href="/vhosts/{{$v.ID}}">Back to {{$v.Primary}}</a></p>
 </section>
 {{end}}
