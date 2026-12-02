@@ -39,6 +39,8 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}/resume", Perm: PermVhosts, Handler: s.setCronEnabled(true)})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}/delete", Perm: PermVhosts, Handler: s.deleteCron})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/cron/{job}/log", Perm: PermVhosts, Handler: s.cronLogPage})
+	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/cron/{job}/edit", Perm: PermVhosts, Handler: s.cronEditPage})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/cron/{job}", Perm: PermVhosts, Handler: s.updateCron})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/aliases", Perm: PermVhosts, Handler: s.updateAliases})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php", Perm: PermVhosts, Handler: s.switchPHP})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php/settings", Perm: PermVhosts, Handler: s.setPHPSettings})

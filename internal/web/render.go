@@ -59,6 +59,8 @@ var funcs = template.FuncMap{
 	"phpEnd":        validate.PHPSecurityEnd,
 	"cronIntervals": func() []int { return validate.CronIntervals },
 	"cronWeekdays":  func() []string { return validate.CronWeekdays },
+	"cronKinds":     func() []string { return []string{"hourly", "daily", "weekly"} },
+	"newCron":       func() CronForm { return newCronForm },
 	"size":          humanSize,
 	"mb":            func(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) },
 	"join":          strings.Join,

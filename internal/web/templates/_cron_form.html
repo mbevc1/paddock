@@ -1,0 +1,9 @@
+{{/* A cron job's fields, for adding a job and for editing one. Called with a CronForm. */}}
+{{define "cron-fields"}}
+    <label>Script <input name="script" required placeholder="public/wp-cron.php" value="{{.Script}}"></label>
+    <label>Arguments <input name="args" placeholder="schedule:run" value="{{.Args}}"></label>
+    <label>Runs <select name="every">{{$every := .Every}}{{range cronIntervals}}{{$v := printf "every:%d" .}}<option value="{{$v}}"{{if eq $v $every}} selected{{end}}>every {{if eq . 1}}minute{{else}}{{.}} minutes{{end}}</option>{{end}}
+      {{range $k := cronKinds}}<option value="{{$k}}"{{if eq $k $every}} selected{{end}}>{{$k}}</option>{{end}}</select></label>
+    <label>At <input name="at" type="time" value="{{.At}}"></label>
+    <label>On <select name="day">{{$day := .Day}}{{range cronWeekdays}}<option{{if eq . $day}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+{{end}}

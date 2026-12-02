@@ -1,0 +1,15 @@
+{{define "content"}}
+{{$d := .Data}}{{$v := $d.Vhost}}{{$j := $d.Job}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <span aria-current="page">Edit cron job</span></nav>
+<h1>Edit cron job</h1>
+<p class="meta"><code>{{$j.Script}}{{range $j.Args}} {{.}}{{end}}</code> · {{$j.Schedule}}{{if not $j.Enabled}} <span class="badge suspended">paused</span>{{end}}</p>
+<section>
+  {{if .Can "vhost.manage"}}<form method="post" action="/vhosts/{{$v.ID}}/cron/{{$j.ID}}" class="grid">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{template "cron-fields" $d.Form}}
+    <button type="submit">Save</button>
+  </form>{{end}}
+  <p class="muted">The job keeps its log{{if not $j.Enabled}} and stays paused{{end}}. Hourly runs use the minutes of At; weekly runs use At and On.</p>
+  <p><a href="/vhosts/{{$v.ID}}">Back to {{$v.Primary}}</a></p>
+</section>
+{{end}}

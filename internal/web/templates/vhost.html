@@ -69,6 +69,7 @@
         <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="warn small">Pause</button></form>
         {{else}}<form method="post" action="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/resume" class="inline">
         <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="go small">Resume</button></form>{{end}}
+        <a class="button secondary small" href="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/edit">Edit</a>
         <form method="post" action="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/delete" class="inline" data-confirm="Delete the cron job running {{$j.Script}}?">
         <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger small">Delete</button></form>{{end}}</td>
     </tr>{{end}}</tbody>
@@ -76,12 +77,7 @@
   {{if .Can "vhost.manage"}}
   <form method="post" action="/vhosts/{{$v.ID}}/cron" class="grid">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>Script <input name="script" required placeholder="public/wp-cron.php"></label>
-    <label>Arguments <input name="args" placeholder="schedule:run"></label>
-    <label>Runs <select name="every">{{range cronIntervals}}<option value="every:{{.}}"{{if eq . 5}} selected{{end}}>every {{if eq . 1}}minute{{else}}{{.}} minutes{{end}}</option>{{end}}
-      <option value="hourly">hourly</option><option value="daily">daily</option><option value="weekly">weekly</option></select></label>
-    <label>At <input name="at" type="time" value="03:00"></label>
-    <label>On <select name="day">{{range cronWeekdays}}<option>{{.}}</option>{{end}}</select></label>
+    {{template "cron-fields" newCron}}
     <button type="submit">Add job</button>
   </form>
   <p class="muted">The script path is inside the vhost, such as <code>public/wp-cron.php</code> or <code>artisan</code>. Hourly runs use the minutes of At; weekly runs use At and On.</p>
