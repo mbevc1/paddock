@@ -6,7 +6,7 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="next" value="{{.Data}}">
   <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus></label>
-  <button type="submit">Unlock</button>
+  <div class="buttons"><button type="submit">Unlock</button> <a class="button secondary" href="/dashboard">Back</a></div>
 </form>
 {{end}}
 {{end}}

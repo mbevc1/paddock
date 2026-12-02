@@ -11,6 +11,6 @@
   {{if $d.TOTP}}<label>Authenticator code <input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" autofocus></label>
   <label>or password <input name="password" type="password" autocomplete="current-password"></label>
   {{else}}<label>Password <input name="password" type="password" autocomplete="current-password" required autofocus></label>{{end}}
-  <button type="submit">Confirm</button>
+  <div class="buttons"><button type="submit">Confirm</button> <a class="button secondary" href="{{$d.Next}}">Back</a></div>
 </form>
 {{end}}

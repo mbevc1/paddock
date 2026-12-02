@@ -6,7 +6,6 @@
   {{range $d.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
   {{end}}
   <p>Going ahead with your request.</p>
-  <button type="submit">Continue</button>
+  <div class="buttons"><button type="submit">Continue</button> <a class="button secondary" href="{{$d.Next}}">Back</a></div>
 </form>
-<p><a href="{{$d.Next}}">Back</a></p>
 {{end}}
