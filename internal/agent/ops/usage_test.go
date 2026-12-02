@@ -177,6 +177,142 @@ func TestCertExpiryEvents(t *testing.T) {
 	}
 }
 
+func TestCertFailureEvents(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	domains := []MDDomain{{Name: "shop.example.com", Errors: 2, Error: "urn:ietf:params:acme:error:dns"}}
+	e.host.MDStatus = func(context.Context) ([]MDDomain, error) { return domains, nil }
+	scan := func() {
+		t.Helper()
+		scriptUsage(e, 1, 0)
+		if err := ScanUsage(ctx, e.store, e.host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan()
+	scan()
+	events, err := e.store.ListEvents(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Kind != state.EventCertFailed || events[0].VhostN != 1 ||
+		events[0].Message != "certificate of v00001 could not be obtained: urn:ietf:params:acme:error:dns" {
+		t.Fatalf("events = %+v, want one failure a day", events)
+	}
+	e.now = e.now.Add(25 * time.Hour)
+	scan()
+	if kinds := eventKinds(t, e); len(kinds) != 2 {
+		t.Errorf("events a day later = %v", kinds)
+	}
+
+	// A staged certificate is a renewal that worked; the agent activates it.
+	e.now = e.now.Add(25 * time.Hour)
+	domains = []MDDomain{{Name: "shop.example.com", Errors: 1, Staged: true}}
+	scan()
+	domains = []MDDomain{{Name: "shop.example.com"}}
+	e.now = e.now.Add(25 * time.Hour)
+	scan()
+	if kinds := eventKinds(t, e); len(kinds) != 2 {
+		t.Errorf("events without errors = %v", kinds)
+	}
+
+	// An uploaded certificate is not mod_md's to obtain.
+	if err := e.store.SetCert(ctx, 1, state.Cert{Source: state.CertUpload, NotAfter: e.now.Add(90 * 24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	domains = []MDDomain{{Name: "shop.example.com", Errors: 3, Error: "stale"}}
+	e.now = e.now.Add(25 * time.Hour)
+	scan()
+	if kinds := eventKinds(t, e); len(kinds) != 2 {
+		t.Errorf("events for an uploaded certificate = %v", kinds)
+	}
+}
+
+func TestCertFailureWithoutDetail(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	e.host.MDStatus = func(context.Context) ([]MDDomain, error) {
+		return []MDDomain{{Name: "shop.example.com", Errors: 4, Error: strings.Repeat("x", 500)}}, nil
+	}
+	scriptUsage(e, 1, 0)
+	if err := ScanUsage(ctx, e.store, e.host); err != nil {
+		t.Fatal(err)
+	}
+	events, _ := e.store.ListEvents(ctx, 0, 100)
+	if len(events) != 1 || len(events[0].Message) > 300 || !strings.HasSuffix(events[0].Message, "…") {
+		t.Errorf("a long mod_md error is not shortened: %+v", events)
+	}
+}
+
+func TestPHPEndEvents(t *testing.T) {
+	ctx := context.Background()
+	e, _, owner, _ := activeVhost(t)
+	if err := e.store.AddPHPVersion(ctx, "8.2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.SetVhostPHP(ctx, 1, "8.2"); err != nil {
+		t.Fatal(err)
+	}
+	scan := func() []state.Event {
+		t.Helper()
+		scriptUsage(e, 1, 0)
+		if err := ScanUsage(ctx, e.store, e.host); err != nil {
+			t.Fatal(err)
+		}
+		events, err := e.store.ListEvents(ctx, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return events
+	}
+
+	// 8.2's fixes end on 2026-12-31: more than 90 days after 2026-09-01.
+	e.now = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	if events := scan(); len(events) != 0 {
+		t.Fatalf("events four months ahead = %+v", events)
+	}
+
+	e.now = time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	events := scan()
+	want := []state.Event{
+		{Kind: state.EventPHPEnding, OwnerID: owner.OwnerID, VhostN: 1,
+			Message: "v00001 runs PHP 8.2, which gets security fixes until 2026-12-31; switch it to a newer version"},
+		{Kind: state.EventPHPEnding,
+			Message: "PHP 8.2 gets security fixes until 2026-12-31; move its vhosts to a newer version and remove it"},
+	}
+	if len(events) != len(want) {
+		t.Fatalf("events = %+v", events)
+	}
+	for i, ev := range events {
+		if ev.Kind != want[i].Kind || ev.OwnerID != want[i].OwnerID || ev.VhostN != want[i].VhostN || ev.Message != want[i].Message {
+			t.Errorf("event %d = %+v, want %+v", i, ev, want[i])
+		}
+	}
+
+	e.now = e.now.Add(29 * 24 * time.Hour)
+	if events := scan(); len(events) != 2 {
+		t.Errorf("events within the month = %d, want no repeats", len(events))
+	}
+
+	// After the last day the message changes, so it is sent at once.
+	e.now = time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	events = scan()
+	if len(events) != 4 || events[2].Message != "v00001 runs PHP 8.2, which stopped getting security fixes after 2026-12-31; switch it to a newer version" ||
+		events[3].Message != "PHP 8.2 stopped getting security fixes after 2026-12-31; move its vhosts to a newer version and remove it" {
+		t.Errorf("events after the end = %+v", events[2:])
+	}
+
+	// A vhost that moved on stops hearing about it; the admins keep hearing while 8.2 is installed.
+	if err := e.store.SetVhostPHP(ctx, 1, "8.4"); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(31 * 24 * time.Hour)
+	events = scan()
+	if len(events) != 5 || events[4].OwnerID != 0 {
+		t.Errorf("events after the switch = %+v", events[4:])
+	}
+}
+
 // mod_md stages a renewed certificate until the front Apache reloads, and its notify command
 // cannot reach the agent, so the agent reloads once per finished renewal.
 func TestActivateCertsReloadsOncePerRenewal(t *testing.T) {

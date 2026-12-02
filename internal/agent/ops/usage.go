@@ -21,6 +21,16 @@ import (
 // CertWarnWindow is how long before expiry a certificate counts as expiring.
 const CertWarnWindow = 14 * 24 * time.Hour
 
+// PHPWarnWindow is how long before its security fixes end a PHP version is reported, once
+// every phpRepeat until no vhost uses it and it is removed.
+const (
+	PHPWarnWindow = 90 * 24 * time.Hour
+	phpRepeat     = 30 * 24 * time.Hour
+)
+
+// maxCertError bounds the mod_md error an event quotes.
+const maxCertError = 200
+
 const (
 	quotaWarnPercent    = 90
 	quotaEnforcePercent = 100
@@ -221,7 +231,10 @@ func ScanUsage(ctx context.Context, store *state.Store, h *Host) error {
 			errs = append(errs, fmt.Errorf("owner %d: %w", o.ID, err))
 		}
 	}
-	if err := checkCertExpiry(ctx, store, h); err != nil {
+	if err := checkCerts(ctx, store, h); err != nil {
+		errs = append(errs, err)
+	}
+	if err := checkPHPEnd(ctx, store, h); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -328,52 +341,123 @@ func setWriteLimits(ctx context.Context, store *state.Store, h *Host, u OwnerUsa
 	return nil
 }
 
-// checkCertExpiry records one event a day per vhost whose certificate expires within 14
-// days: uploaded certificates from state, ACME ones from md-status, where a near expiry means
-// renewal is failing.
-func checkCertExpiry(ctx context.Context, store *state.Store, h *Host) error {
+// checkCerts records, at most once a day per vhost, a certificate that expires within 14 days
+// and one that mod_md failed to obtain. Uploaded certificates come from state and ACME ones
+// from md-status, where a near expiry means renewal is failing.
+func checkCerts(ctx context.Context, store *state.Store, h *Host) error {
 	vhosts, err := store.ListVhosts(ctx, 0)
 	if err != nil {
 		return err
 	}
 	now := h.now()
-	var managed map[string]time.Time
+	var managed map[string]MDDomain
 	for _, sv := range vhosts {
 		c, err := store.GetCert(ctx, sv.N)
 		if err != nil {
 			return err
 		}
 		notAfter := c.NotAfter
+		var md MDDomain
 		if c.Source == state.CertACME {
 			if managed == nil {
-				managed = map[string]time.Time{}
+				managed = map[string]MDDomain{}
 				domains, err := h.mdStatus(ctx)
 				if err != nil {
 					h.logger().Warn("reading md-status failed", "err", err)
 				}
 				for _, d := range domains {
-					managed[d.Name] = d.NotAfter
+					managed[d.Name] = d
 				}
 			}
 			v, err := renderedVhost(ctx, store, sv)
 			if err != nil {
 				return err
 			}
-			notAfter = managed[v.Primary()]
+			md = managed[v.Primary()]
+			notAfter = md.NotAfter
 		}
-		if notAfter.IsZero() || notAfter.Sub(now) > CertWarnWindow {
-			continue
+		if !notAfter.IsZero() && notAfter.Sub(now) <= CertWarnWindow {
+			msg := fmt.Sprintf("certificate of %s expires %s", sv.ID, notAfter.UTC().Format(time.RFC3339))
+			if err := dailyEvent(ctx, store, now, state.EventCertExpiring, sv, msg); err != nil {
+				return err
+			}
 		}
-		recent, err := store.EventSince(ctx, state.EventCertExpiring, sv.N, now.Add(-eventRepeat))
-		if err != nil {
+		// A staged certificate is one mod_md obtained in the end; the agent activates it.
+		if md.Errors > 0 && !md.Staged {
+			detail := md.Error
+			if detail == "" {
+				detail = fmt.Sprintf("%d failed attempts", md.Errors)
+			}
+			if r := []rune(detail); len(r) > maxCertError {
+				detail = string(r[:maxCertError]) + "…"
+			}
+			msg := fmt.Sprintf("certificate of %s could not be obtained: %s", sv.ID, detail)
+			if err := dailyEvent(ctx, store, now, state.EventCertFailed, sv, msg); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// dailyEvent records an event of kind for a vhost unless one was recorded in the last day.
+func dailyEvent(ctx context.Context, store *state.Store, now time.Time, kind state.EventKind, sv state.Vhost, msg string) error {
+	recent, err := store.EventSince(ctx, kind, sv.N, now.Add(-eventRepeat))
+	if err != nil || recent {
+		return err
+	}
+	_, err = store.AppendEvent(ctx, state.Event{Time: now, Kind: kind, OwnerID: sv.OwnerID, VhostN: sv.N, Message: msg})
+	return err
+}
+
+// checkPHPEnd tells the owners of vhosts on a PHP version whose security fixes end within
+// PHPWarnWindow, or have ended, and tells admins about each such version installed. A message
+// names the version and its last day, so a vhost that switches, or a version that passes its
+// end, is reported afresh rather than waiting out phpRepeat.
+func checkPHPEnd(ctx context.Context, store *state.Store, h *Host) error {
+	now := h.now()
+	ending := func(version string) (string, bool) {
+		end := validate.PHPSecurityEnd(version)
+		last, err := time.Parse(time.DateOnly, end)
+		if err != nil || now.Add(PHPWarnWindow).Before(last) {
+			return "", false
+		}
+		if now.UTC().Format(time.DateOnly) > end {
+			return "stopped getting security fixes after " + end, true
+		}
+		return "gets security fixes until " + end, true
+	}
+	record := func(e state.Event) error {
+		seen, err := store.EventRecorded(ctx, e.Kind, e.Message, now.Add(-phpRepeat))
+		if err != nil || seen {
 			return err
 		}
-		if recent {
-			continue
+		e.Time = now
+		_, err = store.AppendEvent(ctx, e)
+		return err
+	}
+	vhosts, err := store.ListVhosts(ctx, 0)
+	if err != nil {
+		return err
+	}
+	for _, sv := range vhosts {
+		if when, ok := ending(sv.PHPVersion); ok {
+			msg := fmt.Sprintf("%s runs PHP %s, which %s; switch it to a newer version", sv.ID, sv.PHPVersion, when)
+			if err := record(state.Event{Kind: state.EventPHPEnding, OwnerID: sv.OwnerID, VhostN: sv.N, Message: msg}); err != nil {
+				return err
+			}
 		}
-		msg := fmt.Sprintf("certificate of %s expires %s", sv.ID, notAfter.UTC().Format(time.RFC3339))
-		if _, err := store.AppendEvent(ctx, state.Event{Time: now, Kind: state.EventCertExpiring, OwnerID: sv.OwnerID, VhostN: sv.N, Message: msg}); err != nil {
-			return err
+	}
+	installed, err := store.ListPHPVersions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, v := range installed {
+		if when, ok := ending(v); ok {
+			msg := fmt.Sprintf("PHP %s %s; move its vhosts to a newer version and remove it", v, when)
+			if err := record(state.Event{Kind: state.EventPHPEnding, Message: msg}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
