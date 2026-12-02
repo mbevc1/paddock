@@ -128,3 +128,75 @@ func TestCronLogPage(t *testing.T) {
 		}
 	}
 }
+
+func TestCronFormFor(t *testing.T) {
+	for schedule, want := range map[string]CronForm{
+		"every 15m":              {Every: "every:15", At: "03:00", Day: "Mon"},
+		"hourly at :20":          {Every: "hourly", At: "00:20", Day: "Mon"},
+		"daily at 03:30":         {Every: "daily", At: "03:30", Day: "Mon"},
+		"weekly on Sun at 23:05": {Every: "weekly", At: "23:05", Day: "Sun"},
+		"not a schedule":         {Every: "every:5", At: "03:00", Day: "Mon"},
+	} {
+		want.Script, want.Args = "artisan", "schedule:run --quiet"
+		if got := cronFormFor(ops.CronJobView{Schedule: schedule, Script: "artisan", Args: []string{"schedule:run", "--quiet"}}); got != want {
+			t.Errorf("cronFormFor(%q) = %+v, want %+v", schedule, got, want)
+		}
+		if schedule == "not a schedule" {
+			continue
+		}
+		form := url.Values{"every": {want.Every}, "at": {want.At}, "day": {want.Day}}
+		r := &http.Request{Method: http.MethodPost, PostForm: form, Form: form}
+		if got := cronSchedule(r); got != schedule {
+			t.Errorf("the form for %q saves as %q", schedule, got)
+		}
+	}
+}
+
+func TestCronEdit(t *testing.T) {
+	h, b := vhostBrowser(t)
+	jobs := []ops.CronJobView{{ID: 2, Schedule: "weekly on Sun at 23:05", Script: "artisan", Args: []string{"schedule:run", "--quiet"}, Enabled: false}}
+	h.agent.on("cron.list", func(*api.Actor, string, json.RawMessage) (any, error) { return jobs, nil })
+	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `<a class="button secondary small" href="/vhosts/v00006/cron/2/edit">Edit</a>`) {
+		t.Error("the vhost page offers no Edit")
+	}
+
+	body := b.do("GET", "/vhosts/v00006/cron/2/edit", nil).Body.String()
+	for _, want := range []string{
+		`<h1>Edit cron job</h1>`,
+		`<form method="post" action="/vhosts/v00006/cron/2" class="grid">`,
+		`<input name="script" required placeholder="public/wp-cron.php" value="artisan">`,
+		`<input name="args" placeholder="schedule:run" value="schedule:run --quiet">`,
+		`<option value="weekly" selected>weekly</option>`,
+		`<input name="at" type="time" value="23:05">`,
+		`<option selected>Sun</option>`,
+		`The job keeps its log and stays paused.`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("edit page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `<option value="every:5" selected>`) {
+		t.Error("the edit page also selects the new-job default")
+	}
+
+	var saved ops.CronJobArgs
+	h.agent.on("cron.update", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		return nil, json.Unmarshal(raw, &saved)
+	})
+	rec := b.do("POST", "/vhosts/v00006/cron/2", url.Values{"script": {"artisan"}, "args": {"queue:work --stop-when-empty"}, "every": {"hourly"}, "at": {"00:15"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("save = %d", rec.Code)
+	}
+	want := ops.CronJobArgs{VhostID: "v00006", JobID: 2, Schedule: "hourly at :15", Script: "artisan", Args: []string{"queue:work", "--stop-when-empty"}, Enabled: false}
+	if !cronArgsEqual(saved, want) {
+		t.Errorf("saved %+v, want %+v", saved, want)
+	}
+	for _, path := range []string{"/vhosts/v00006/cron/9/edit", "/vhosts/v00006/cron/x/edit"} {
+		if rec := b.do("GET", path, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d", path, rec.Code)
+		}
+	}
+	if rec := b.do("POST", "/vhosts/v00006/cron/9", url.Values{"script": {"a"}}); rec.Code != http.StatusNotFound {
+		t.Errorf("saving a missing job = %d", rec.Code)
+	}
+}
