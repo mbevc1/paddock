@@ -13,6 +13,12 @@ Isolated web hosting
 
 Paddock is a simple web hosting panel. It runs PHP sites in isolated vhosts: each vhost has its own Linux user, its own sandboxed Apache and PHP-FPM, and cannot see or touch another vhost's files or processes. Owners manage several vhosts within limits an admin sets.
 
+## Architecture
+
+![Paddock architecture: the front Apache proxies to per-vhost sandboxes on 127.64 loopback addresses, and the panel changes the host only through the root agent](docs/assets/architecture.svg)
+
+One binary runs as two processes. `paddock web` serves the panel as an unprivileged user, and `paddock agent` runs as root and makes every change to the host, after checking the caller, the owner's limits and, for admin operations, a TOTP code. The front Apache terminates TLS and proxies to each vhost's own backend Apache on a `127.64.X.Y` loopback address, which an nftables rule opens to the `apache` user alone. [docs/architecture.md](docs/architecture.md) describes the processes, request paths and isolation in more detail.
+
 ## Status
 
 Early development. Packages are not signed yet, so install Paddock on disposable test machines only. `docs/plan.md` holds the specification (part 1) and the task list (part 2).
