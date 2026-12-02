@@ -41,6 +41,7 @@ Standard library first. Only these modules may appear in `go.mod`:
 - `golang.org/x/net` (idna: internationalized domain names)
 - `golang.org/x/sys` (unix: peer credentials, mounts, xattrs)
 - `modernc.org/sqlite` (pure Go SQLite)
+- `github.com/boombuler/barcode` (QR codes for TOTP setup; no dependencies of its own)
 
 htmx is vendored as one file in `internal/web/static/`. Ask before adding anything else.
 

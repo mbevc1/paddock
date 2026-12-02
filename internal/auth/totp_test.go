@@ -43,11 +43,39 @@ func TestVerifyTOTP(t *testing.T) {
 	}
 }
 
+func TestTOTPSecretText(t *testing.T) {
+	if got := TOTPSecretText([]byte("12345678901234567890")); got != "GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ" {
+		t.Errorf("secret text = %q", got)
+	}
+	if got := TOTPSecretText([]byte("123")); got != "GEZD G" {
+		t.Errorf("short secret text = %q", got)
+	}
+}
+
 func TestTOTPURI(t *testing.T) {
 	uri := TOTPURI("Paddock", "admin", []byte("12345678901234567890"))
 	for _, want := range []string{"otpauth://totp/Paddock:admin?", "secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "issuer=Paddock", "digits=6", "period=30"} {
 		if !strings.Contains(uri, want) {
 			t.Errorf("URI %q lacks %q", uri, want)
 		}
+	}
+}
+
+func TestWriteTOTPSetup(t *testing.T) {
+	uri := TOTPURI("Paddock", "admin", []byte("12345678901234567890"))
+	var plain strings.Builder
+	if err := WriteTOTPSetup(&plain, uri, false); err != nil {
+		t.Fatal(err)
+	}
+	want := "  TOTP URI:  " + uri + "\n  TOTP key:  GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ (time-based, 6 digits, every 30 seconds, SHA-1)\n"
+	if plain.String() != want {
+		t.Errorf("without a QR code:\n%s\nwant:\n%s", plain.String(), want)
+	}
+	var drawn strings.Builder
+	if err := WriteTOTPSetup(&drawn, uri, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(drawn.String(), want+"Scan it with an authenticator app:\n\x1b[30;47m") {
+		t.Errorf("with a QR code starts:\n%q", drawn.String()[:min(len(drawn.String()), len(want)+60)])
 	}
 }

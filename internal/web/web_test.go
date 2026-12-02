@@ -526,8 +526,24 @@ func TestTOTPEnrollment(t *testing.T) {
 	if !ok {
 		t.Fatal("no pending secret")
 	}
-	if rec := b.do("GET", "/security", nil); !strings.Contains(rec.Body.String(), "otpauth://totp/") {
-		t.Error("enrollment URI not shown")
+	page := b.do("GET", "/security", nil).Body.String()
+	for _, want := range []string{
+		`<img class="qr" src="/security/totp/qr.svg" width="200" height="200" alt="QR code to scan with your authenticator app">`,
+		`<tr><th>Account</th><td class="break">alice</td></tr>`,
+		`<tr><th>Key</th><td><code class="key">` + auth.TOTPSecretText(secret) + `</code></td></tr>`,
+		"otpauth://totp/",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("security page lacks %q", want)
+		}
+	}
+	qr := b.do("GET", "/security/totp/qr.svg", nil)
+	if qr.Code != http.StatusOK || qr.Header().Get("Content-Type") != "image/svg+xml" || qr.Header().Get("Cache-Control") != "no-store" ||
+		!strings.HasPrefix(qr.Body.String(), "<svg ") {
+		t.Errorf("QR code = %d %q %q", qr.Code, qr.Header().Get("Content-Type"), qr.Header().Get("Cache-Control"))
+	}
+	if other := h.browser(); other.do("GET", "/security/totp/qr.svg", nil).Code == http.StatusOK {
+		t.Error("the QR code was served without a session")
 	}
 	rec := b.do("POST", "/security/totp/confirm", url.Values{"code": {auth.TOTPCode(secret, auth.TOTPStep(h.now))}})
 	if rec.Code != http.StatusOK || strings.Count(rec.Body.String(), "<li><code>") != auth.RecoveryCodeCount {
@@ -539,6 +555,9 @@ func TestTOTPEnrollment(t *testing.T) {
 	}
 	if left, _ := h.store.RecoveryCodesLeft(ctx, u.ID); left != auth.RecoveryCodeCount {
 		t.Errorf("recovery codes = %d", left)
+	}
+	if rec := b.do("GET", "/security/totp/qr.svg", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("QR code after confirming = %d", rec.Code)
 	}
 }
 

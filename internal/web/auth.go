@@ -11,6 +11,7 @@ import (
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/auth"
+	"github.com/mbevc1/paddock/internal/qrcode"
 	"github.com/mbevc1/paddock/internal/web/store"
 )
 
@@ -75,6 +76,7 @@ func (s *Server) authRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/reauth", Perm: PermSelf, Handler: s.reauth})
 	rt.Handle(Route{Method: "GET", Pattern: "/security", Perm: PermSelf, Handler: s.securityPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/security/password", Perm: PermSelf, StepUp: true, Secret: true, Handler: s.changePassword})
+	rt.Handle(Route{Method: "GET", Pattern: "/security/totp/qr.svg", Perm: PermSelf, Handler: s.totpQR})
 	rt.Handle(Route{Method: "POST", Pattern: "/security/totp/begin", Perm: PermSelf, StepUp: true, Handler: s.beginTOTP})
 	rt.Handle(Route{Method: "POST", Pattern: "/security/totp/confirm", Perm: PermSelf, StepUp: true, Secret: true, Handler: s.confirmTOTP})
 	rt.Handle(Route{Method: "POST", Pattern: "/security/totp/disable", Perm: PermSelf, StepUp: true, Handler: s.disableTOTP})
@@ -326,9 +328,14 @@ func (s *Server) reauth(w http.ResponseWriter, r *http.Request) {
 
 // SecurityData is what the security page shows.
 type SecurityData struct {
-	TOTPEnrolled  bool
-	TOTPRequired  bool
-	PendingURI    string
+	TOTPEnrolled bool
+	TOTPRequired bool
+	PendingURI   string
+	// PendingSecret is the pending secret for typing in by hand, and Account the name it
+	// shows under in the authenticator app.
+	PendingSecret string
+	Account       string
+	Issuer        string
 	RecoveryLeft  int
 	RecoveryCodes []string
 	IsAdmin       bool
@@ -339,6 +346,8 @@ func (s *Server) securityData(r *http.Request) (SecurityData, error) {
 	d := SecurityData{TOTPEnrolled: id.User.TOTPSecret != nil, TOTPRequired: id.User.TOTPRequired, IsAdmin: id.Admin()}
 	if secret, ok := s.enroll.get(id.Session.TokenHash); ok {
 		d.PendingURI = auth.TOTPURI(totpIssuer, id.User.Username, secret)
+		d.PendingSecret = auth.TOTPSecretText(secret)
+		d.Account, d.Issuer = id.User.Username, totpIssuer
 	}
 	left, err := s.store.RecoveryCodesLeft(r.Context(), id.User.ID)
 	d.RecoveryLeft = left
@@ -420,6 +429,24 @@ func (s *Server) beginTOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.enroll.put(id.Session.TokenHash, secret)
 	http.Redirect(w, r, "/security", http.StatusSeeOther)
+}
+
+// totpQR serves the pending setup as a QR code for an authenticator app to scan.
+func (s *Server) totpQR(w http.ResponseWriter, r *http.Request) {
+	id := identityFrom(r)
+	secret, ok := s.enroll.get(id.Session.TokenHash)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	svg, err := qrcode.SVG(auth.TOTPURI(totpIssuer, id.User.Username, secret))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(svg)
 }
 
 func (s *Server) confirmTOTP(w http.ResponseWriter, r *http.Request) {

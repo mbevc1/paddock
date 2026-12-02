@@ -12,6 +12,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/auth"
+	"github.com/mbevc1/paddock/internal/qrcode"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
 	"github.com/mbevc1/paddock/internal/web/store"
@@ -123,8 +124,7 @@ func Run(ctx context.Context, opts Options, d *Deps) error {
 	d.printf("First admin, shown only now:\n")
 	d.printf("  username:  %s\n", u.Username)
 	d.printf("  password:  %s\n", password)
-	d.printf("  TOTP URI:  %s\n", auth.TOTPURI(ops.TOTPIssuer, u.Username, secret))
-	return nil
+	return auth.WriteTOTPSetup(d.Out, auth.TOTPURI(ops.TOTPIssuer, u.Username, secret), qrcode.IsTerminal(d.Out))
 }
 
 // ChownWebFiles gives web.db and its WAL files to the web user, so a command run as root never
