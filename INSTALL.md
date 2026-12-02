@@ -28,7 +28,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 sudo bash bootstrap.sh --hostname panel.example.com --email ops@example.com --www-device /dev/vdb --format
 ```
 
-At the end it prints the first admin's username, password and TOTP URI, the panel URL and the panel certificate's fingerprint. The password and TOTP URI are shown only once, so store them before closing the terminal.
+At the end it prints the first admin's username, password and TOTP setup (the link, the key in groups of four and, in a terminal, a QR code to scan), the panel URL and the panel certificate's fingerprint. The password and TOTP setup are shown only once, so store them before closing the terminal.
 
 To install a particular release from the [Releases page](https://github.com/mbevc1/paddock/releases) instead, set `BASE=https://github.com/mbevc1/paddock/releases/download/vX.Y.Z`, replacing `vX.Y.Z` with its tag. Bootstrap always installs the newest `paddock` package from the repository.
 
@@ -65,7 +65,7 @@ Bootstrap is safe to rerun: it changes only what differs and prints no secrets a
 ## First steps
 
 1. **Open the panel** at `https://<hostname>:8443/`. Until the panel has a trusted certificate, compare the certificate's SHA-256 fingerprint with the one bootstrap printed.
-2. **Log in as the admin** with the printed password and a code from the printed TOTP URI, added to an authenticator app first. Admin login asks for that code, and admin actions ask for it again. If the URI is lost, `paddock admin totp-reset` gives a new one.
+2. **Log in as the admin** with the printed password and a code from your authenticator app, after scanning the printed QR code or typing in the printed key. Admin login asks for that code, and admin actions ask for it again. If the URI is lost, `paddock admin totp-reset` gives a new one.
 3. **Install PHP** under Admin → PHP, for example 8.3 and 8.4. New vhosts default to 8.3.
 4. **Create an owner** under Admin → Owners. The panel shows the owner's password once; pass it on securely. Set the owner's limits there, and require two-factor sign-in if you want it.
 5. **As the owner,** change the password and set up two-factor sign-in under Security, then create a vhost under Vhosts with its domain, PHP version and, optionally, an empty database.
@@ -111,7 +111,7 @@ Run these as root on the server:
 
 | Command | Purpose |
 | --- | --- |
-| `paddock admin add NAME` | Add another admin; prints a password and TOTP URI once. |
+| `paddock admin add NAME` | Add another admin; prints a password and TOTP setup (link, key and QR code) once. |
 | `paddock admin remove NAME` | Remove an admin: their admin rights end at once, and their panel user and sessions are deleted. The last enabled admin cannot be removed. |
 | `paddock admin disable NAME` | Lock an admin out without deleting them: admin actions and sign-in are refused and their sessions end; password and TOTP setup stay. The last enabled admin cannot be disabled. |
 | `paddock admin enable NAME` | Let a disabled admin sign in again with their existing password and TOTP. |

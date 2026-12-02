@@ -37,8 +37,21 @@
   </form>
   {{end}}
   {{else if $d.PendingURI}}
-  <p>Add this to your authenticator app, then enter the code it shows:</p>
-  <p><code class="wrap">{{$d.PendingURI}}</code></p>
+  <p>Scan this code with your authenticator app, then enter the code it shows:</p>
+  <p><img class="qr" src="/security/totp/qr.svg" width="200" height="200" alt="QR code to scan with your authenticator app"></p>
+  <details>
+    <summary>Can't scan it? Enter the key by hand</summary>
+    <table>
+      <tbody>
+        <tr><th>Account</th><td class="break">{{$d.Account}}</td></tr>
+        <tr><th>Issuer</th><td>{{$d.Issuer}}</td></tr>
+        <tr><th>Key</th><td><code class="key">{{$d.PendingSecret}}</code></td></tr>
+        <tr><th>Type</th><td>Time-based, 6 digits, every 30 seconds (SHA-1)</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">Or paste the whole setup link into an app that takes one:</p>
+    <p><code class="wrap">{{$d.PendingURI}}</code></p>
+  </details>
   <form method="post" action="/security/totp/confirm" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input name="code" inputmode="numeric" pattern="[0-9]{6}" required autocomplete="one-time-code">

@@ -14,6 +14,7 @@ import (
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/auth"
+	"github.com/mbevc1/paddock/internal/qrcode"
 	"github.com/mbevc1/paddock/internal/setup"
 	"github.com/mbevc1/paddock/internal/validate"
 	"github.com/mbevc1/paddock/internal/web/store"
@@ -134,8 +135,10 @@ func (e adminEnv) add(ctx context.Context, username string) error {
 			}
 			return err
 		}
-		_, err = fmt.Fprintf(e.out, "Admin %s created. Shown only now:\n  password:  %s\n  TOTP URI:  %s\n", username, password, enrolled.TOTPURI)
-		return err
+		if _, err := fmt.Fprintf(e.out, "Admin %s created. Shown only now:\n  password:  %s\n", username, password); err != nil {
+			return err
+		}
+		return auth.WriteTOTPSetup(e.out, enrolled.TOTPURI, qrcode.IsTerminal(e.out))
 	})
 }
 
@@ -214,8 +217,10 @@ func (e adminEnv) totpReset(ctx context.Context, username string) error {
 	if err := e.agentCall(ctx, "admin.totp.reset", ops.AdminUserArgs{UserID: id}, &enrolled); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(e.out, "Add this TOTP secret to the admin's authenticator app. It is shown only once:\n%s\n", enrolled.TOTPURI)
-	return err
+	if _, err := fmt.Fprintf(e.out, "Add this TOTP secret to the admin's authenticator app. It is shown only once:\n"); err != nil {
+		return err
+	}
+	return auth.WriteTOTPSetup(e.out, enrolled.TOTPURI, qrcode.IsTerminal(e.out))
 }
 
 // unlock lets an admin run admin operations without a TOTP code for d, on root's authority.

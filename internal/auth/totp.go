@@ -10,8 +10,12 @@ import (
 	"encoding/base32"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"net/url"
+	"strings"
 	"time"
+
+	"github.com/mbevc1/paddock/internal/qrcode"
 )
 
 const (
@@ -65,6 +69,43 @@ func VerifyTOTP(secret []byte, code string, now time.Time) (step int64, ok bool)
 		}
 	}
 	return step, ok
+}
+
+// TOTPSecretText returns the secret as it is typed into an authenticator app by hand: Base32,
+// in groups of four.
+func TOTPSecretText(secret []byte) string { return groupKey(base32NoPad.EncodeToString(secret)) }
+
+func groupKey(enc string) string {
+	var b strings.Builder
+	for i := 0; i < len(enc); i += 4 {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(enc[i:min(i+4, len(enc))])
+	}
+	return b.String()
+}
+
+// WriteTOTPSetup prints an authenticator setup link for a terminal user: the link, the key to
+// type in by hand, and with drawQR the link as a QR code.
+func WriteTOTPSetup(w io.Writer, uri string, drawQR bool) error {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return err
+	}
+	q := u.Query()
+	fmt.Fprintf(w, "  TOTP URI:  %s\n", uri)
+	fmt.Fprintf(w, "  TOTP key:  %s (time-based, %s digits, every %s seconds, SHA-1)\n",
+		groupKey(q.Get("secret")), q.Get("digits"), q.Get("period"))
+	if !drawQR {
+		return nil
+	}
+	code, err := qrcode.Terminal(uri)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(w, "Scan it with an authenticator app:\n%s", code)
+	return err
 }
 
 // TOTPURI returns the otpauth:// URI that authenticator apps import.
