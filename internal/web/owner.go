@@ -492,7 +492,8 @@ func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) extractArchive(w http.ResponseWriter, r *http.Request) {
 	args := ops.TransferExtractArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file"),
-		Target: strings.Trim(strings.TrimSpace(r.PostFormValue("target")), "/"), Replace: r.PostFormValue("replace") != ""}
+		Target: strings.Trim(strings.TrimSpace(r.PostFormValue("target")), "/"), Replace: r.PostFormValue("replace") != "",
+		Unwrap: r.PostFormValue("unwrap") != ""}
 	s.startJob(w, r, "files.extract", args, vhostPath(r), vhostPath(r))
 }
 

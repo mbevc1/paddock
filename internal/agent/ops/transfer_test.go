@@ -42,10 +42,11 @@ func helperCall(e *env, mark int) (system.Call, bool) {
 
 func TestFilesExtract(t *testing.T) {
 	e, web, owner := transferVhost(t)
-	e.run.On(systemdRun).Return(system.Result{Stdout: []byte(`{"files":3,"dirs":1,"links":0,"bytes":42}` + "\n")}, nil)
+	e.run.On(systemdRun).Return(system.Result{Stdout: []byte(`{"files":3,"dirs":1,"links":0,"bytes":42,"unwrapped":"wordpress"}` + "\n")}, nil)
 	mark := len(e.run.Calls())
-	v := runJob(t, web, "files.extract", owner, TransferExtractArgs{VhostID: "v00001", File: "site.zip", Target: "public/shop", Replace: true})
-	if v.Status != state.JobSucceeded || !strings.Contains(string(v.Result), `"files":3`) || !strings.Contains(string(v.Result), `"target":"public/shop"`) {
+	v := runJob(t, web, "files.extract", owner, TransferExtractArgs{VhostID: "v00001", File: "site.zip", Target: "public/shop", Replace: true, Unwrap: true})
+	if v.Status != state.JobSucceeded || !strings.Contains(string(v.Result), `"files":3`) || !strings.Contains(string(v.Result), `"target":"public/shop"`) ||
+		!strings.Contains(string(v.Result), `"unwrapped":"wordpress"`) {
 		t.Fatalf("job = %+v", v)
 	}
 	c, ok := helperCall(e, mark)
@@ -55,7 +56,7 @@ func TestFilesExtract(t *testing.T) {
 	argv := strings.Join(c.Argv, " ")
 	for _, want := range []string{"--wait --pipe", "--uid=v00001 --gid=v00001", "--property=Slice=paddock-owner-1.slice",
 		"--property=NoNewPrivileges=yes", "--property=ProtectSystem=strict",
-		"-- /usr/bin/paddock transfer extract -dir /srv/www/v00001 -archive transfer/site.zip -target public/shop -max-bytes 10737418240 -replace"} {
+		"-- /usr/bin/paddock transfer extract -dir /srv/www/v00001 -archive transfer/site.zip -target public/shop -max-bytes 10737418240 -replace -unwrap"} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("helper argv lacks %q:\n%s", want, argv)
 		}

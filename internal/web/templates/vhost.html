@@ -86,7 +86,7 @@
 
 <section>
   <h2>Files</h2>
-  <p class="muted">Upload a <code>.zip</code>, <code>.tar.gz</code>, <code>.tgz</code>, <code>.tar.bz2</code> or <code>.tar</code> over SFTP into <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code> and extract it here: one archive uploads much faster than many small files. Exports are written there too. Both run as <code>{{$v.ID}}</code>, so they reach only this vhost's files.</p>
+  <p class="muted">Upload a <code>.zip</code>, <code>.tar.gz</code>, <code>.tgz</code>, <code>.tar.bz2</code> or <code>.tar</code> over SFTP into <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code> and extract it here: one archive uploads much faster than many small files. Exports are written there too. Both run as <code>{{$v.ID}}</code>, so they reach only this vhost's files. Unwrap extracts what is inside an archive's only folder, such as <code>wordpress/</code>, straight into the target.</p>
   <ul class="items">{{range .Data.Archives}}<li><code>{{.Name}}</code> <span class="muted">{{size .Size}} · {{time .ModTime}}</span>
     {{if $p.Can "vhost.manage"}}<span class="actions"><form method="post" action="/vhosts/{{$v.ID}}/files/download" class="inline">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}"><button type="submit" class="secondary small">Download</button></form>
@@ -94,11 +94,12 @@
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}"><button type="submit" class="danger small">Delete</button></form></span>{{end}}</li>
   {{else}}<li class="muted">No archives in <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code>.</li>{{end}}</ul>
   {{if .Can "vhost.manage"}}
-  {{with .Data.Archives}}<form method="post" action="/vhosts/{{$v.ID}}/files/extract" class="inline" data-confirm="Extract this archive? Files with the same path are overwritten; with Replace ticked, everything in the folder is deleted first.">
+  {{with .Data.Archives}}<form method="post" action="/vhosts/{{$v.ID}}/files/extract" class="inline" data-confirm="Extract this archive? Files with the same path are overwritten; with Replace ticked, everything in the folder is deleted first. With Unwrap ticked, an archive that holds only one folder, such as wordpress/, has that folder's contents extracted.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Archive <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>
     <label>into <input name="target" value="public" required pattern="(public|private)(/[^/]+)*" size="14"></label>
     <label class="check"><input type="checkbox" name="replace"> Replace</label>
+    <label class="check"><input type="checkbox" name="unwrap" checked> Unwrap a lone folder</label>
     <button type="submit">Extract</button>
   </form>{{end}}
   <form method="post" action="/vhosts/{{$v.ID}}/files/export" class="inline">

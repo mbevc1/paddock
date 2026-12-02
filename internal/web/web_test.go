@@ -1853,6 +1853,7 @@ func TestVhostPageFiles(t *testing.T) {
 		`action="/vhosts/v00006/files/extract" class="inline"`,
 		`<input name="target" value="public" required`,
 		`<label class="check"><input type="checkbox" name="replace"> Replace</label>`,
+		`<label class="check"><input type="checkbox" name="unwrap" checked> Unwrap a lone folder</label>`,
 		`<option value="site">whole site: public/ and private/</option>`,
 	} {
 		if !strings.Contains(body, want) {
@@ -1873,7 +1874,7 @@ func TestVhostPageFiles(t *testing.T) {
 		return nil, json.Unmarshal(raw, &deleted)
 	})
 	for path, form := range map[string]url.Values{
-		"/vhosts/v00006/files/extract": {"file": {"site.zip"}, "target": {" /public/shop/ "}, "replace": {"on"}},
+		"/vhosts/v00006/files/extract": {"file": {"site.zip"}, "target": {" /public/shop/ "}, "replace": {"on"}, "unwrap": {"on"}},
 		"/vhosts/v00006/files/export":  {"scope": {"site"}},
 		"/vhosts/v00006/files/delete":  {"file": {"site.zip"}},
 	} {
@@ -1881,7 +1882,7 @@ func TestVhostPageFiles(t *testing.T) {
 			t.Errorf("POST %s = %d", path, rec.Code)
 		}
 	}
-	if extracted != (ops.TransferExtractArgs{VhostID: "v00006", File: "site.zip", Target: "public/shop", Replace: true}) ||
+	if extracted != (ops.TransferExtractArgs{VhostID: "v00006", File: "site.zip", Target: "public/shop", Replace: true, Unwrap: true}) ||
 		exported != (ops.TransferExportArgs{VhostID: "v00006", Scope: "site"}) || deleted != (ops.DumpArgs{VhostID: "v00006", File: "site.zip"}) {
 		t.Errorf("agent got extract %+v, export %+v, delete %+v", extracted, exported, deleted)
 	}

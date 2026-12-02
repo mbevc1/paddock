@@ -29,12 +29,14 @@ const (
 )
 
 // TransferExtractArgs are the arguments of files.extract: an archive in the transfer
-// directory, the folder to extract it into, and whether it replaces that folder's contents.
+// directory, the folder to extract it into, whether it replaces that folder's contents, and
+// whether the one folder an archive holds is left out (transfer.Options).
 type TransferExtractArgs struct {
 	VhostID string `json:"vhost_id"`
 	File    string `json:"file"`
 	Target  string `json:"target"`
 	Replace bool   `json:"replace"`
+	Unwrap  bool   `json:"unwrap"`
 }
 
 // TransferExportArgs are the arguments of files.export.
@@ -233,6 +235,9 @@ func extractArchive(ctx context.Context, store *state.Store, h *Host, actor *api
 		"-target", args.Target, "-max-bytes", strconv.FormatInt(int64(limits.DiskMB)<<20, 10)}
 	if args.Replace {
 		helper = append(helper, "-replace")
+	}
+	if args.Unwrap {
+		helper = append(helper, "-unwrap")
 	}
 	res, err := runHelper(ctx, store, h, sv, "extracting "+args.File, helper...)
 	if err != nil {

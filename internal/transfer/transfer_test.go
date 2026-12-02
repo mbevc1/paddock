@@ -151,7 +151,7 @@ func TestExtractMerge(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(pub, "index.php"), []byte("old"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			res, err := Extract(root, "transfer/"+archive, "public", false, DefaultLimits)
+			res, err := Extract(root, "transfer/"+archive, "public", Options{}, DefaultLimits)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -187,7 +187,7 @@ func TestExtractBzip2(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "transfer/site.tar.bz2"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Extract(root, "transfer/site.tar.bz2", "public/shop", false, DefaultLimits); err != nil {
+	if _, err := Extract(root, "transfer/site.tar.bz2", "public/shop", Options{}, DefaultLimits); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "public/shop/index.php")); got != "<?php echo \"bz2\";\n" {
@@ -202,7 +202,7 @@ func TestExtractReplace(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pub, "stale.php"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Extract(root, "transfer/site.tar.gz", "public", true, DefaultLimits); err != nil {
+	if _, err := Extract(root, "transfer/site.tar.gz", "public", Options{Replace: true}, DefaultLimits); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(pub, "stale.php")); !errors.Is(err, fs.ErrNotExist) {
@@ -222,7 +222,7 @@ func TestExtractReplace(t *testing.T) {
 	}
 
 	writeTar(t, dir, "bad.tar", false, file("ok.php", "x"), file("../escape.php", "x"))
-	if _, err := Extract(root, "transfer/bad.tar", "public", true, DefaultLimits); !errors.Is(err, ErrUnsafe) {
+	if _, err := Extract(root, "transfer/bad.tar", "public", Options{Replace: true}, DefaultLimits); !errors.Is(err, ErrUnsafe) {
 		t.Fatalf("bad archive: %v", err)
 	}
 	if read(t, filepath.Join(pub, "index.php")) != "<?php echo 1;" {
@@ -250,7 +250,7 @@ func TestExtractRefusesUnsafeArchives(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root, dir := vhost(t)
 			writeTar(t, dir, "bad.tar", false, items...)
-			if _, err := Extract(root, "transfer/bad.tar", "public", false, DefaultLimits); !errors.Is(err, ErrUnsafe) {
+			if _, err := Extract(root, "transfer/bad.tar", "public", Options{}, DefaultLimits); !errors.Is(err, ErrUnsafe) {
 				t.Errorf("Extract = %v, want ErrUnsafe", err)
 			}
 			if entries, _ := os.ReadDir(filepath.Join(dir, "public")); len(entries) != 0 {
@@ -263,11 +263,11 @@ func TestExtractRefusesUnsafeArchives(t *testing.T) {
 func TestExtractLimits(t *testing.T) {
 	root, dir := vhost(t)
 	writeTar(t, dir, "many.tar", false, file("a", "1"), file("b", "2"), file("c", "3"))
-	if _, err := Extract(root, "transfer/many.tar", "public", false, Limits{MaxEntries: 2, MaxBytes: 1 << 20}); !errors.Is(err, ErrUnsafe) {
+	if _, err := Extract(root, "transfer/many.tar", "public", Options{}, Limits{MaxEntries: 2, MaxBytes: 1 << 20}); !errors.Is(err, ErrUnsafe) {
 		t.Errorf("too many entries: %v", err)
 	}
 	writeTar(t, dir, "big.tar", false, file("a", strings.Repeat("x", 100)))
-	if _, err := Extract(root, "transfer/big.tar", "public", false, Limits{MaxEntries: 10, MaxBytes: 50}); !errors.Is(err, ErrUnsafe) {
+	if _, err := Extract(root, "transfer/big.tar", "public", Options{}, Limits{MaxEntries: 10, MaxBytes: 50}); !errors.Is(err, ErrUnsafe) {
 		t.Errorf("too large: %v", err)
 	}
 
@@ -290,7 +290,7 @@ func TestExtractLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	// archive/zip stops reading at the declared size, so the bomb fails there.
-	if _, err := Extract(root, "transfer/bomb.zip", "private", false, Limits{MaxEntries: 10, MaxBytes: 4096}); err == nil {
+	if _, err := Extract(root, "transfer/bomb.zip", "private", Options{}, Limits{MaxEntries: 10, MaxBytes: 4096}); err == nil {
 		t.Error("a zip lying about its size was extracted")
 	}
 	if fi, err := os.Stat(filepath.Join(dir, "private/bomb.txt")); err == nil && fi.Size() > 10 {
@@ -308,7 +308,7 @@ func TestExtractNeverWritesThroughALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTar(t, dir, "site.tar", false, file("index.php", "new"))
-	if _, err := Extract(root, "transfer/site.tar", "public", false, DefaultLimits); err != nil {
+	if _, err := Extract(root, "transfer/site.tar", "public", Options{}, DefaultLimits); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, outside) != "secret" {
@@ -322,8 +322,128 @@ func TestExtractNeverWritesThroughALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTar(t, dir, "clash.tar", false, file("folder", "x"))
-	if _, err := Extract(root, "transfer/clash.tar", "public", false, DefaultLimits); !errors.Is(err, ErrUnsafe) {
+	if _, err := Extract(root, "transfer/clash.tar", "public", Options{}, DefaultLimits); !errors.Is(err, ErrUnsafe) {
 		t.Errorf("a file over a folder: %v", err)
+	}
+}
+
+func wrapped() []item {
+	return []item{
+		{name: "./", typ: tar.TypeDir, mode: 0o755},
+		{name: "./wordpress/", typ: tar.TypeDir, mode: 0o755},
+		file("./wordpress/index.php", "<?php echo 1;"),
+		file("wordpress/wp-admin/admin.php", "admin"),
+		{name: "wordpress/latest.php", link: "index.php", typ: tar.TypeSymlink, mode: 0o777},
+	}
+}
+
+func TestExtractUnwrap(t *testing.T) {
+	for _, archive := range []string{"wp.tar.gz", "wp.zip"} {
+		t.Run(archive, func(t *testing.T) {
+			root, dir := vhost(t)
+			if archive == "wp.zip" {
+				writeZip(t, dir, archive, wrapped()...)
+			} else {
+				writeTar(t, dir, archive, true, wrapped()...)
+			}
+			res, err := Extract(root, "transfer/"+archive, "public", Options{Unwrap: true}, DefaultLimits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Unwrapped != "wordpress" || res.Files != 2 || res.Links != 1 {
+				t.Errorf("result = %+v", res)
+			}
+			pub := filepath.Join(dir, "public")
+			if read(t, filepath.Join(pub, "index.php")) != "<?php echo 1;" || read(t, filepath.Join(pub, "wp-admin/admin.php")) != "admin" {
+				t.Error("the wrapper's contents did not land in public")
+			}
+			if l, err := os.Readlink(filepath.Join(pub, "latest.php")); err != nil || l != "index.php" {
+				t.Errorf("link = %q, %v", l, err)
+			}
+			if _, err := os.Stat(filepath.Join(pub, "wordpress")); !errors.Is(err, fs.ErrNotExist) {
+				t.Error("the wrapper folder was created")
+			}
+		})
+	}
+}
+
+func TestExtractUnwrapLeavesOtherArchivesAlone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		items []item
+		want  string
+	}{
+		"two folders":       {[]item{file("a/x.php", "x"), file("b/y.php", "y")}, "a/x.php"},
+		"file beside":       {[]item{file("index.php", "x"), file("a/y.php", "y")}, "index.php"},
+		"one file":          {[]item{file("index.php", "x")}, "index.php"},
+		"empty folder":      {[]item{{name: "empty/", typ: tar.TypeDir, mode: 0o755}}, "empty"},
+		"link at the top":   {[]item{file("a/x.php", "x"), {name: "a", link: "b", typ: tar.TypeSymlink}}, "a/x.php"},
+		"no implicit merge": {[]item{file("wp/x.php", "x"), file("wpx/y.php", "y")}, "wpx/y.php"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, dir := vhost(t)
+			writeTar(t, dir, "site.tar", false, tc.items...)
+			res, err := Extract(root, "transfer/site.tar", "public", Options{Unwrap: true}, DefaultLimits)
+			if name == "link at the top" {
+				// Unwrapped, the link would vanish; kept, it clashes with the folder.
+				if err == nil {
+					t.Fatal("a link over a folder was extracted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Unwrapped != "" {
+				t.Errorf("unwrapped %q", res.Unwrapped)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, "public", tc.want)); err != nil {
+				t.Errorf("%s: %v", tc.want, err)
+			}
+		})
+	}
+
+	root, dir := vhost(t)
+	writeTar(t, dir, "wp.tar.gz", true, wrapped()...)
+	res, err := Extract(root, "transfer/wp.tar.gz", "public", Options{}, DefaultLimits)
+	if err != nil || res.Unwrapped != "" {
+		t.Fatalf("without Unwrap: %+v, %v", res, err)
+	}
+	if read(t, filepath.Join(dir, "public/wordpress/index.php")) != "<?php echo 1;" {
+		t.Error("without Unwrap the wrapper folder was not kept")
+	}
+}
+
+func TestExtractUnwrapChecksLinksWhereTheyLand(t *testing.T) {
+	root, dir := vhost(t)
+	// Inside the archive the link points at w/index.php; unwrapped it would point above public.
+	writeTar(t, dir, "w.tar", false, file("w/index.php", "x"), item{name: "w/l", link: "../w/index.php", typ: tar.TypeSymlink})
+	if _, err := Extract(root, "transfer/w.tar", "public", Options{Unwrap: true}, DefaultLimits); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("Extract = %v, want ErrUnsafe", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, "public")); len(entries) != 0 {
+		t.Errorf("a refused archive wrote %v", entries)
+	}
+	if _, err := Extract(root, "transfer/w.tar", "public", Options{}, DefaultLimits); err != nil {
+		t.Errorf("kept wrapped, the link stays inside: %v", err)
+	}
+}
+
+func TestExtractUnwrapReplace(t *testing.T) {
+	root, dir := vhost(t)
+	writeTar(t, dir, "wp.tar.gz", true, wrapped()...)
+	if err := os.WriteFile(filepath.Join(dir, "public/stale.php"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Extract(root, "transfer/wp.tar.gz", "public", Options{Replace: true, Unwrap: true}, DefaultLimits); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(filepath.Join(dir, "public"))
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if strings.Join(names, ",") != "index.php,latest.php,wp-admin" {
+		t.Errorf("public holds %v", names)
 	}
 }
 
@@ -343,7 +463,7 @@ func TestCheckTarget(t *testing.T) {
 func TestCreateRoundTrip(t *testing.T) {
 	root, dir := vhost(t)
 	writeTar(t, dir, "site.tar.gz", true, site()...)
-	if _, err := Extract(root, "transfer/site.tar.gz", "public", false, DefaultLimits); err != nil {
+	if _, err := Extract(root, "transfer/site.tar.gz", "public", Options{}, DefaultLimits); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "private/config.php"), []byte("cfg"), 0o600); err != nil {
@@ -368,7 +488,7 @@ func TestCreateRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(otherDir, "transfer/export.tar.gz"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Extract(other, "transfer/export.tar.gz", "public", false, DefaultLimits); err != nil {
+	if _, err := Extract(other, "transfer/export.tar.gz", "public", Options{}, DefaultLimits); err != nil {
 		t.Fatal(err)
 	}
 	// The export holds public/ and private/, so it unpacks into folders of those names.
