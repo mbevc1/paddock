@@ -40,6 +40,17 @@ type Result struct {
 	Dirs  int   `json:"dirs"`
 	Links int   `json:"links"`
 	Bytes int64 `json:"bytes"`
+	// Unwrapped names the folder an extraction left out because the archive held nothing else.
+	Unwrapped string `json:"unwrapped,omitempty"`
+}
+
+// Options choose how Extract unpacks an archive.
+type Options struct {
+	// Replace makes the target's contents give way to the archive's instead of merging.
+	Replace bool
+	// Unwrap unpacks the contents of the one folder an archive holds, such as wordpress/,
+	// rather than the folder itself. An archive with anything else at its top is unpacked as is.
+	Unwrap bool
 }
 
 // Roots are the top-level folders of a vhost an archive may be extracted into or exported from.
@@ -235,10 +246,12 @@ func walkTar(r io.Reader, fn func(entry) error) error {
 }
 
 // check reads the whole archive without writing, so a bad entry stops it before anything
-// changes.
-func check(f *os.File, name string, lim Limits) error {
+// changes. With unwrap it returns the folder that wraps every entry, if there is one.
+func check(f *os.File, name string, lim Limits, unwrap bool) (string, error) {
 	entries, total := 0, int64(0)
-	return walk(f, name, func(e entry) error {
+	var links [][2]string
+	top, single, nested := "", true, false
+	err := walk(f, name, func(e entry) error {
 		if e.kind == kindSkip {
 			return nil
 		}
@@ -246,10 +259,20 @@ func check(f *os.File, name string, lim Limits) error {
 		if err != nil || n == "" {
 			return err
 		}
+		first, _, deeper := strings.Cut(n, "/")
+		switch {
+		case top == "":
+			top = first
+		case first != top:
+			single = false
+		}
+		if deeper {
+			nested = true
+		} else if e.kind != kindDir {
+			single = false
+		}
 		if e.kind == kindLink {
-			if err := checkLink(n, e.link); err != nil {
-				return err
-			}
+			links = append(links, [2]string{n, e.link})
 		}
 		entries++
 		total += e.size
@@ -261,13 +284,38 @@ func check(f *os.File, name string, lim Limits) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return "", err
+	}
+	wrapper := ""
+	if unwrap && single && nested {
+		wrapper = top
+	}
+	// A link is checked where it lands, since unwrapping takes one folder off its path.
+	for _, l := range links {
+		if err := checkLink(strip(l[0], wrapper), l[1]); err != nil {
+			return "", err
+		}
+	}
+	return wrapper, nil
+}
+
+// strip returns an entry's path inside wrapper, or "" for wrapper itself.
+func strip(name, wrapper string) string {
+	if wrapper == "" {
+		return name
+	}
+	if name == wrapper {
+		return ""
+	}
+	return strings.TrimPrefix(name, wrapper+"/")
 }
 
 // Extract unpacks the archive at archive, relative to the vhost directory root, into target.
-// With replace the target's contents give way to the archive's: it is unpacked into a staging
-// folder beside the target, which then takes the target's place. Otherwise the archive is
-// merged in, overwriting files with the same path.
-func Extract(root *os.Root, archive, target string, replace bool, lim Limits) (Result, error) {
+// With opt.Replace the target's contents give way to the archive's: it is unpacked into a
+// staging folder beside the target, which then takes the target's place. Otherwise the archive
+// is merged in, overwriting files with the same path.
+func Extract(root *os.Root, archive, target string, opt Options, lim Limits) (Result, error) {
 	if err := CheckTarget(target); err != nil {
 		return Result{}, err
 	}
@@ -279,10 +327,11 @@ func Extract(root *os.Root, archive, target string, replace bool, lim Limits) (R
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
 		return Result{}, fmt.Errorf("%w: %s is not a regular file", ErrUnsafe, archive)
 	}
-	if err := check(f, archive, lim); err != nil {
+	wrapper, err := check(f, archive, lim, opt.Unwrap)
+	if err != nil {
 		return Result{}, err
 	}
-	if !replace {
+	if !opt.Replace {
 		if err := root.MkdirAll(target, 0o755); err != nil {
 			return Result{}, err
 		}
@@ -291,7 +340,7 @@ func Extract(root *os.Root, archive, target string, replace bool, lim Limits) (R
 			return Result{}, err
 		}
 		defer dest.Close()
-		return unpack(f, archive, dest, lim)
+		return unpack(f, archive, dest, lim, wrapper)
 	}
 
 	staging, old := target+".paddock-new", target+".paddock-old"
@@ -307,7 +356,7 @@ func Extract(root *os.Root, archive, target string, replace bool, lim Limits) (R
 	if err != nil {
 		return Result{}, err
 	}
-	res, err := unpack(f, archive, dest, lim)
+	res, err := unpack(f, archive, dest, lim, wrapper)
 	_ = dest.Close()
 	if err != nil {
 		_ = root.RemoveAll(staging)
@@ -322,10 +371,10 @@ func Extract(root *os.Root, archive, target string, replace bool, lim Limits) (R
 
 // ExtractInto checks the archive f, named name, then unpacks it into dest.
 func ExtractInto(f *os.File, name string, dest *os.Root, lim Limits) (Result, error) {
-	if err := check(f, name, lim); err != nil {
+	if _, err := check(f, name, lim, false); err != nil {
 		return Result{}, err
 	}
-	return unpack(f, name, dest, lim)
+	return unpack(f, name, dest, lim, "")
 }
 
 // swap puts staging in target's place, keeping target's permissions, and moves target to old.
@@ -354,10 +403,13 @@ func swap(root *os.Root, target, staging, old string) error {
 	return nil
 }
 
-func unpack(f *os.File, archive string, dest *os.Root, lim Limits) (Result, error) {
-	var res Result
+func unpack(f *os.File, archive string, dest *os.Root, lim Limits, wrapper string) (Result, error) {
+	res := Result{Unwrapped: wrapper}
 	err := walk(f, archive, func(e entry) error {
 		n, err := entryName(e.name)
+		if err == nil {
+			n = strip(n, wrapper)
+		}
 		if err != nil || n == "" || e.kind == kindSkip {
 			return err
 		}

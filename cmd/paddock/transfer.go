@@ -31,11 +31,12 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 		archive := fs.String("archive", "", "the archive, relative to -dir")
 		target := fs.String("target", "public", "the folder to extract into, relative to -dir")
 		replace := fs.Bool("replace", false, "replace the target's contents instead of merging")
+		unwrap := fs.Bool("unwrap", false, "unpack the contents of the one folder the archive holds")
 		maxBytes := fs.Int64("max-bytes", transfer.DefaultLimits.MaxBytes, "the most the archive may unpack to")
 		run = func(root *os.Root) (err error) {
 			lim := transfer.DefaultLimits
 			lim.MaxBytes = min(*maxBytes, lim.MaxBytes)
-			res, err = transfer.Extract(root, *archive, *target, *replace, lim)
+			res, err = transfer.Extract(root, *archive, *target, transfer.Options{Replace: *replace, Unwrap: *unwrap}, lim)
 			return err
 		}
 	case "export":
