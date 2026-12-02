@@ -170,6 +170,7 @@ func TestCronEdit(t *testing.T) {
 		`<input name="at" type="time" value="23:05">`,
 		`<option selected>Sun</option>`,
 		`The job keeps its log and stays paused.`,
+		`<div class="buttons"><button type="submit">Save</button> <a class="button secondary" href="/vhosts/v00006">Back</a></div>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("edit page lacks %q", want)
