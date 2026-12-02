@@ -21,6 +21,8 @@ const (
 	EventSSHKeyAdded   EventKind = "ssh_key_added"
 	EventVhostDeleted  EventKind = "vhost_deleted"
 	EventPMARelease    EventKind = "phpmyadmin_release"
+	EventCertFailed    EventKind = "cert_failed"
+	EventPHPEnding     EventKind = "php_ending"
 )
 
 // Event is something the agent did or noticed that a person may need to know.
@@ -79,6 +81,14 @@ func (s *Store) EventSince(ctx context.Context, kind EventKind, n int, t time.Ti
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE kind = ? AND vhost_n IS ? AND time >= ?`,
 		kind, nullInt(int64(n)), t.UTC().Format(time.RFC3339Nano)).Scan(&count)
+	return count > 0, err
+}
+
+// EventRecorded reports whether an event of kind with exactly message was recorded at or after t.
+func (s *Store) EventRecorded(ctx context.Context, kind EventKind, message string, t time.Time) (bool, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE kind = ? AND message = ? AND time >= ?`,
+		kind, message, t.UTC().Format(time.RFC3339Nano)).Scan(&count)
 	return count > 0, err
 }
 
