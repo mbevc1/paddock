@@ -62,7 +62,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	srv := &agent.Server{WebUID: uid, Registry: agent.NewRegistry(), Store: store, Gate: gate, Log: log}
 	srv.RegisterJobGet()
 	ops.RegisterAdmin(srv.Registry, store, gate)
-	host := &ops.Host{Run: system.Exec{}, Files: render.Writer{}, FS: &ops.HostFS{}, Platform: plat, Log: log}
+	host := &ops.Host{Run: system.Exec{}, Files: render.Writer{}, FS: &ops.HostFS{}, Platform: plat, Log: log, Version: version}
 	ops.RegisterOwners(srv.Registry, store, host)
 	ops.RegisterPHP(srv.Registry, store, host)
 	ops.RegisterVhosts(srv.Registry, store, host)

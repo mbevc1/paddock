@@ -19,13 +19,15 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 		return errors.New("refusing to run as root; the agent runs this as a vhost's user")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: paddock transfer extract|export [flags]")
+		return errors.New("usage: paddock transfer extract|export|tar [flags]")
 	}
 	fs := flag.NewFlagSet("transfer "+args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", "", "the vhost directory")
 	var res transfer.Result
 	var run func(*os.Root) error
+	// stream marks a run whose stdout is the archive itself, so it prints no result.
+	stream := false
 	switch args[0] {
 	case "extract":
 		archive := fs.String("archive", "", "the archive, relative to -dir")
@@ -46,8 +48,15 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 			res, err = transfer.Create(root, strings.Split(*include, ","), *out)
 			return err
 		}
+	case "tar":
+		include := fs.String("include", "public,private", "comma-separated folders to stream")
+		stream = true
+		run = func(root *os.Root) (err error) {
+			_, err = transfer.WriteTar(root, strings.Split(*include, ","), stdout)
+			return err
+		}
 	default:
-		return errors.New("usage: paddock transfer extract|export [flags]")
+		return errors.New("usage: paddock transfer extract|export|tar [flags]")
 	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -60,7 +69,7 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 	defer root.Close()
-	if err := run(root); err != nil {
+	if err := run(root); err != nil || stream {
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(res)

@@ -29,7 +29,13 @@ var ErrUnsafe = errors.New("unsafe archive")
 type Limits struct {
 	MaxEntries int
 	MaxBytes   int64
+	// MaxWrite bounds the bytes Snapshot copies, so a backup stops before it takes the space
+	// its filesystem must keep free; 0 means no bound.
+	MaxWrite int64
 }
+
+// ErrSpace reports a snapshot that would copy more than Limits.MaxWrite.
+var ErrSpace = errors.New("not enough free space")
 
 // DefaultLimits allow a large site while stopping an archive that expands without end.
 var DefaultLimits = Limits{MaxEntries: 200_000, MaxBytes: 20 << 30}

@@ -29,6 +29,11 @@ func TestRun(t *testing.T) {
 		{name: "agent-notify without event", args: []string{"agent-notify"}, wantCode: 1, wantStderr: "usage: paddock agent-notify"},
 		{name: "agent-notify without domains", args: []string{"agent-notify", "md-renewed"}, wantCode: 1, wantStderr: "usage: paddock agent-notify"},
 		{name: "reconcile without -all", args: []string{"reconcile"}, wantCode: 1, wantStderr: "usage: paddock reconcile"},
+		{name: "backup without subcommand", args: []string{"backup"}, wantCode: 1, wantStderr: "usage: paddock backup"},
+		{name: "backup unknown subcommand", args: []string{"backup", "restore"}, wantCode: 1, wantStderr: "usage: paddock backup"},
+		{name: "backup run without vhost", args: []string{"backup", "run"}, wantCode: 1, wantStderr: "usage: paddock backup"},
+		{name: "backup run bad vhost", args: []string{"backup", "run", "../x"}, wantCode: 1, wantStderr: "vhost"},
+		{name: "backup location bad path", args: []string{"backup", "location", "/etc/x"}, wantCode: 1, wantStderr: "lies in /etc"},
 		{name: "agent with stray argument", args: []string{"agent", "extra"}, wantCode: 1, wantStderr: "unexpected arguments"},
 	}
 	for _, tt := range tests {

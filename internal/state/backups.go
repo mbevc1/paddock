@@ -1,0 +1,149 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// BackupSettings are where backups go and the share of that filesystem, in percent, they must
+// leave free (§17.2).
+type BackupSettings struct {
+	Location string
+	FloorPct int
+}
+
+// GetBackupSettings returns the backup settings.
+func (s *Store) GetBackupSettings(ctx context.Context) (BackupSettings, error) {
+	var b BackupSettings
+	err := s.db.QueryRowContext(ctx, `SELECT location, floor_pct FROM backup_settings WHERE id = 1`).Scan(&b.Location, &b.FloorPct)
+	return b, err
+}
+
+// SetBackupLocation records where new backups go; the caller has checked the path.
+func (s *Store) SetBackupLocation(ctx context.Context, location string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE backup_settings SET location = ? WHERE id = 1`, location)
+	return err
+}
+
+// Backup results.
+const (
+	BackupRunning = "running"
+	BackupOK      = "ok"
+	BackupFailed  = "failed"
+)
+
+// Backup is one backup run: of vhost VhostN, or of the server when it is 0, by plan PlanID, or
+// by hand when it is 0. Folder is relative to Location.
+type Backup struct {
+	ID         int64
+	VhostN     int
+	PlanID     int64
+	Location   string
+	Folder     string
+	StartedAt  time.Time
+	FinishedAt time.Time
+	Result     string
+	Error      string
+	BackupStats
+}
+
+// BackupStats count what a backup wrote: files including hard-linked ones, the hard-linked
+// files, and the bytes copied.
+type BackupStats struct {
+	Files  int
+	Linked int
+	Bytes  int64
+}
+
+const backupColumns = `id, vhost_n, plan_id, location, folder, started_at, finished_at, result, error, files, linked, bytes`
+
+func scanBackup(row interface{ Scan(...any) error }) (Backup, error) {
+	var b Backup
+	var vhost, plan sql.NullInt64
+	var started string
+	var finished sql.NullString
+	if err := row.Scan(&b.ID, &vhost, &plan, &b.Location, &b.Folder, &started, &finished, &b.Result, &b.Error,
+		&b.Files, &b.Linked, &b.Bytes); err != nil {
+		return Backup{}, err
+	}
+	b.VhostN, b.PlanID = int(vhost.Int64), plan.Int64
+	var err error
+	if b.StartedAt, err = parseTime(started); err != nil {
+		return Backup{}, err
+	}
+	if finished.Valid {
+		b.FinishedAt, err = parseTime(finished.String)
+	}
+	return b, err
+}
+
+// StartBackup records a running backup and returns its ID. A folder already recorded in the
+// location fails with ErrConflict.
+func (s *Store) StartBackup(ctx context.Context, b Backup) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO backups (vhost_n, plan_id, location, folder, started_at, result)
+		VALUES (?, ?, ?, ?, ?, ?)`, nullInt(int64(b.VhostN)), nullInt(b.PlanID), b.Location, b.Folder,
+		b.StartedAt.UTC().Format(time.RFC3339Nano), BackupRunning)
+	if isConstraint(err) {
+		return 0, fmt.Errorf("%w: backup folder %s", ErrConflict, b.Folder)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// FinishBackup records how backup id ended.
+func (s *Store) FinishBackup(ctx context.Context, id int64, result, msg string, st BackupStats, at time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE backups SET result = ?, error = ?, files = ?, linked = ?, bytes = ?,
+		finished_at = ? WHERE id = ?`, result, msg, st.Files, st.Linked, st.Bytes, at.UTC().Format(time.RFC3339Nano), id)
+	return affectedOne(res, err, fmt.Sprintf("backup %d", id))
+}
+
+// LatestBackup returns vhost n's newest finished backup in location, which a new one links
+// unchanged files to.
+func (s *Store) LatestBackup(ctx context.Context, n int, location string) (Backup, error) {
+	b, err := scanBackup(s.db.QueryRowContext(ctx, `SELECT `+backupColumns+` FROM backups
+		WHERE vhost_n = ? AND location = ? AND result = ? ORDER BY started_at DESC, id DESC LIMIT 1`, n, location, BackupOK))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Backup{}, fmt.Errorf("%w: backup of vhost %d", ErrNotFound, n)
+	}
+	return b, err
+}
+
+// ListBackups returns vhost n's backups, newest first.
+func (s *Store) ListBackups(ctx context.Context, n int) ([]Backup, error) {
+	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE vhost_n = ? ORDER BY started_at DESC, id DESC`, n)
+}
+
+// KeptBackups returns vhost n's finished backups by plan planID, or by hand when it is 0,
+// newest first: the ones that plan's retention counts.
+func (s *Store) KeptBackups(ctx context.Context, n int, planID int64) ([]Backup, error) {
+	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE vhost_n = ? AND plan_id IS ? AND result = ?
+		ORDER BY started_at DESC, id DESC`, n, nullInt(planID), BackupOK)
+}
+
+func (s *Store) backups(ctx context.Context, query string, args ...any) ([]Backup, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Backup
+	for rows.Next() {
+		b, err := scanBackup(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// DeleteBackupRecord forgets a backup whose folder is gone.
+func (s *Store) DeleteBackupRecord(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM backups WHERE id = ?`, id)
+	return affectedOne(res, err, fmt.Sprintf("backup %d", id))
+}

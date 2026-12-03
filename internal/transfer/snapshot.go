@@ -288,6 +288,9 @@ func Snapshot(r io.Reader, root *os.Root, dir string, prev *Previous, lim Limits
 			if linked {
 				res.Linked++
 			} else if err == nil {
+				if lim.MaxWrite > 0 && res.Bytes+e.size > lim.MaxWrite {
+					return fmt.Errorf("%w: %s would pass %d MB", ErrSpace, n, lim.MaxWrite>>20)
+				}
 				var written int64
 				written, err = writeFile(dest, n, e, e.size)
 				res.Bytes += written

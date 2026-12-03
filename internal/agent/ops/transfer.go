@@ -179,16 +179,16 @@ func beginTransfer(ctx context.Context, store *state.Store, h *Host, actor *api.
 	}, nil
 }
 
-// runHelper runs paddock transfer as the vhost's user in its sandbox and owner slice, and
-// decodes the result it prints.
-func runHelper(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, what string, args ...string) (transfer.Result, error) {
+// helperArgv runs paddock transfer with args as the vhost's user in its sandbox and owner
+// slice, at low priority.
+func helperArgv(ctx context.Context, store *state.Store, sv state.Vhost, args ...string) ([]string, error) {
 	v, err := renderedVhost(ctx, store, sv)
 	if err != nil {
-		return transfer.Result{}, err
+		return nil, err
 	}
 	props, err := render.SandboxProperties(v)
 	if err != nil {
-		return transfer.Result{}, err
+		return nil, err
 	}
 	argv := []string{systemdRun, "--wait", "--pipe", "--quiet", "--collect", "--service-type=exec",
 		"--uid=" + sv.ID, "--gid=" + sv.ID, "--nice=10",
@@ -196,7 +196,15 @@ func runHelper(ctx context.Context, store *state.Store, h *Host, sv state.Vhost,
 	for _, p := range props {
 		argv = append(argv, "--property="+p)
 	}
-	argv = append(append(argv, "--", paddockBin, "transfer"), args...)
+	return append(append(argv, "--", paddockBin, "transfer"), args...), nil
+}
+
+// runHelper runs the helper and decodes the result it prints.
+func runHelper(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, what string, args ...string) (transfer.Result, error) {
+	argv, err := helperArgv(ctx, store, sv, args...)
+	if err != nil {
+		return transfer.Result{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()
 	res, err := h.Run.Run(ctx, argv, system.Opts{})
