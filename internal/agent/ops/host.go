@@ -55,6 +55,11 @@ type Host struct {
 	PMAFilesURL string
 	// LookupUser returns a system user's UID and GID; nil reads the user database.
 	LookupUser func(name string) (uid, gid int, err error)
+	// DiskSpace returns the bytes available to root and the size of the filesystem holding a
+	// path; nil asks statfs.
+	DiskSpace func(path string) (avail, size uint64, err error)
+	// Version is the agent's version, recorded in backup manifests.
+	Version string
 
 	// mu serializes host changes, so two operations never interleave edits and reloads of
 	// shared services such as the front Apache.

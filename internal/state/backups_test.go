@@ -1,0 +1,84 @@
+package state
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestBackupSettings(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	got, err := s.GetBackupSettings(ctx)
+	if err != nil || got != (BackupSettings{Location: "/var/backups/paddock", FloorPct: 15}) {
+		t.Fatalf("defaults = %+v, %v", got, err)
+	}
+	if err := s.SetBackupLocation(ctx, "/mnt/backups"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetBackupSettings(ctx); got.Location != "/mnt/backups" || got.FloorPct != 15 {
+		t.Errorf("after a new location = %+v", got)
+	}
+}
+
+func TestBackupRecords(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	at := time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC)
+	start := func(folder string, plan int64, when time.Time) int64 {
+		t.Helper()
+		id, err := s.StartBackup(ctx, Backup{VhostN: 12, PlanID: plan, Location: "/var/backups/paddock", Folder: folder, StartedAt: when})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+
+	if _, err := s.LatestBackup(ctx, 12, "/var/backups/paddock"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("latest of none = %v, want ErrNotFound", err)
+	}
+	one := start("v00012/20261203-030000", 0, at)
+	if _, err := s.StartBackup(ctx, Backup{VhostN: 12, Location: "/var/backups/paddock", Folder: "v00012/20261203-030000", StartedAt: at}); !errors.Is(err, ErrConflict) {
+		t.Errorf("the same folder twice = %v, want ErrConflict", err)
+	}
+	if _, err := s.LatestBackup(ctx, 12, "/var/backups/paddock"); !errors.Is(err, ErrNotFound) {
+		t.Error("a running backup counts as the latest")
+	}
+	if err := s.FinishBackup(ctx, one, BackupOK, "", BackupStats{Files: 3, Linked: 1, Bytes: 42}, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	two := start("v00012/20261204-030000", 0, at.Add(24*time.Hour))
+	if err := s.FinishBackup(ctx, two, BackupFailed, "disk full", BackupStats{}, at.Add(24*time.Hour+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	three := start("v00012/20261205-030000", 7, at.Add(48*time.Hour))
+	if err := s.FinishBackup(ctx, three, BackupOK, "", BackupStats{Files: 3, Linked: 3}, at.Add(48*time.Hour+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	latest, err := s.LatestBackup(ctx, 12, "/var/backups/paddock")
+	if err != nil || latest.ID != three || latest.PlanID != 7 || latest.Linked != 3 {
+		t.Errorf("latest = %+v, %v", latest, err)
+	}
+	if _, err := s.LatestBackup(ctx, 12, "/mnt/backups"); !errors.Is(err, ErrNotFound) {
+		t.Error("a backup in another location counts as the latest")
+	}
+
+	all, err := s.ListBackups(ctx, 12)
+	if err != nil || len(all) != 3 || all[0].ID != three || all[1].Result != BackupFailed || all[1].Error != "disk full" ||
+		all[2].Bytes != 42 || !all[2].FinishedAt.Equal(at.Add(time.Minute)) {
+		t.Fatalf("list = %+v, %v", all, err)
+	}
+
+	byHand, err := s.KeptBackups(ctx, 12, 0)
+	if err != nil || len(byHand) != 1 || byHand[0].ID != one {
+		t.Errorf("finished runs by hand = %+v, %v", byHand, err)
+	}
+	if err := s.DeleteBackupRecord(ctx, one); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ := s.ListBackups(ctx, 12); len(all) != 2 {
+		t.Errorf("after a delete = %+v", all)
+	}
+}

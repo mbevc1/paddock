@@ -96,7 +96,7 @@ func (s *Server) recipients(ctx context.Context, e state.Event) ([]int64, error)
 			ids = append(ids, u.ID)
 		}
 	}
-	if e.OwnerID == 0 || e.Kind == state.EventApplyFailed {
+	if e.OwnerID == 0 || e.Kind == state.EventApplyFailed || e.Kind == state.EventBackupFailed {
 		all, err := s.store.ListUsers(ctx, 0)
 		if err != nil {
 			return nil, err

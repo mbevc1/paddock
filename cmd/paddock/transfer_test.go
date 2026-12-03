@@ -1,12 +1,14 @@
 package main
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,6 +54,26 @@ func TestTransferCommand(t *testing.T) {
 	}
 	if err := runTransfer(context.Background(), []string{"extract", "-dir", dir, "-archive", "transfer/site.zip", "-target", "logs"}, &stdout, &stderr); err == nil {
 		t.Error("extracted into logs")
+	}
+
+	stdout.Reset()
+	if err := runTransfer(context.Background(), []string{"tar", "-dir", dir, "-include", "public"}, &stdout, &stderr); err != nil {
+		t.Fatalf("tar: %v", err)
+	}
+	tr := tar.NewReader(&stdout)
+	var names []string
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		names = append(names, h.Name)
+	}
+	if !slices.Contains(names, "public/index.php") {
+		t.Errorf("tar streamed %q", names)
+	}
+	if err := runTransfer(context.Background(), []string{"tar", "-dir", dir, "-include", "logs"}, &stdout, &stderr); err == nil {
+		t.Error("streamed logs")
 	}
 
 	zipped.Reset()

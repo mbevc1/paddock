@@ -222,6 +222,30 @@ func TestSnapshotRefusesUnsafeStreams(t *testing.T) {
 	}
 }
 
+func TestSnapshotStopsAtItsWriteBudget(t *testing.T) {
+	site, _ := siteRoot(t)
+	dest, _ := backups(t)
+	var buf bytes.Buffer
+	if _, err := WriteTar(site, Roots, &buf); err != nil {
+		t.Fatal(err)
+	}
+	stream := buf.Bytes()
+	lim := DefaultLimits
+	lim.MaxWrite = 20
+	if _, err := Snapshot(bytes.NewReader(stream), dest, "one", nil, lim); !errors.Is(err, ErrSpace) {
+		t.Fatalf("Snapshot over its budget = %v, want ErrSpace", err)
+	}
+	first, err := Snapshot(bytes.NewReader(stream), dest, "two", nil, DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Linked files cost nothing, so a later backup of the same files fits a small budget.
+	lim.MaxWrite = 1
+	if _, err := Snapshot(bytes.NewReader(stream), dest, "three", &Previous{Dir: "two", Files: first.Entries}, lim); err != nil {
+		t.Errorf("an unchanged site over a small budget: %v", err)
+	}
+}
+
 func TestReadManifestRefusesBadManifests(t *testing.T) {
 	good := Manifest{Format: ManifestFormat, Kind: KindFull, VhostN: 12, VhostID: "v00012",
 		Files: []FileEntry{{Path: "public/index.php", Type: EntryFile, Size: 1}}, Databases: []string{"v00012_app"}}

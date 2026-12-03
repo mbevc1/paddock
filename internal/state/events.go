@@ -23,6 +23,7 @@ const (
 	EventPMARelease    EventKind = "phpmyadmin_release"
 	EventCertFailed    EventKind = "cert_failed"
 	EventPHPEnding     EventKind = "php_ending"
+	EventBackupFailed  EventKind = "backup_failed"
 )
 
 // Event is something the agent did or noticed that a person may need to know.
