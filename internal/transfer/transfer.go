@@ -512,9 +512,28 @@ func Create(root *os.Root, include []string, out string) (Result, error) {
 }
 
 func pack(root *os.Root, include []string, w io.Writer) (Result, error) {
-	var res Result
 	gz := gzip.NewWriter(w)
-	tw := tar.NewWriter(gz)
+	res, err := tarFolders(root, include, gz)
+	if err != nil {
+		return res, err
+	}
+	return res, gz.Close()
+}
+
+// WriteTar writes the folders include, relative to the vhost directory root, to w as a plain
+// tar stream, as Create packs them. Snapshot reads it.
+func WriteTar(root *os.Root, include []string, w io.Writer) (Result, error) {
+	for _, inc := range include {
+		if err := CheckTarget(inc); err != nil {
+			return Result{}, err
+		}
+	}
+	return tarFolders(root, include, w)
+}
+
+func tarFolders(root *os.Root, include []string, w io.Writer) (Result, error) {
+	var res Result
+	tw := tar.NewWriter(w)
 	for _, inc := range include {
 		if _, err := root.Lstat(inc); errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -568,8 +587,5 @@ func pack(root *os.Root, include []string, w io.Writer) (Result, error) {
 			return res, err
 		}
 	}
-	if err := tw.Close(); err != nil {
-		return res, err
-	}
-	return res, gz.Close()
+	return res, tw.Close()
 }

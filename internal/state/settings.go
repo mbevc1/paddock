@@ -1,0 +1,131 @@
+package state
+
+import (
+	"context"
+	"errors"
+)
+
+// VhostSettings is what a backup or an export records of a vhost (§17.1), as settings.json.
+// This package fills what state.db holds; the agent adds what only the host holds: password
+// hashes and an uploaded certificate.
+type VhostSettings struct {
+	N          int                `json:"n"`
+	ID         string             `json:"id"`
+	Primary    string             `json:"primary"`
+	Aliases    []string           `json:"aliases,omitempty"`
+	PHPVersion string             `json:"php_version"`
+	PHP        SettingsPHP        `json:"php"`
+	Cron       []SettingsCron     `json:"cron,omitempty"`
+	Access     *SettingsAccess    `json:"access,omitempty"`
+	Databases  []string           `json:"databases,omitempty"`
+	DBUsers    []SettingsDBUser   `json:"db_users,omitempty"`
+	Cert       SettingsCert       `json:"cert"`
+	PrimaryDB  *SettingsPrimaryDB `json:"primary_db,omitempty"`
+}
+
+// SettingsPHP are a vhost's PHP limits.
+type SettingsPHP struct {
+	MemoryLimitMB int `json:"memory_limit_mb"`
+	UploadMaxMB   int `json:"upload_max_mb"`
+	MaxExecutionS int `json:"max_execution_s"`
+}
+
+// SettingsCron is one cron job.
+type SettingsCron struct {
+	Schedule string   `json:"schedule"`
+	Script   string   `json:"script"`
+	Args     []string `json:"args,omitempty"`
+	Enabled  bool     `json:"enabled"`
+}
+
+// SettingsAccess is a vhost's SFTP account. The agent sets PasswordHash from /etc/shadow.
+type SettingsAccess struct {
+	Name         string   `json:"name"`
+	Keys         []string `json:"keys,omitempty"`
+	PasswordHash string   `json:"password_hash,omitempty"`
+}
+
+// SettingsDBUser is an extra DB user. The agent sets PasswordHash from MariaDB.
+type SettingsDBUser struct {
+	Name         string `json:"name"`
+	Grants       string `json:"grants"`
+	PasswordHash string `json:"password_hash,omitempty"`
+}
+
+// SettingsPrimaryDB is the vhost's primary DB user, named after the vhost; the agent sets it
+// from MariaDB.
+type SettingsPrimaryDB struct {
+	PasswordHash string `json:"password_hash,omitempty"`
+}
+
+// SettingsCert is where a vhost's certificate comes from. The agent sets Chain and Key from an
+// uploaded certificate's files.
+type SettingsCert struct {
+	Source CertSource `json:"source"`
+	Chain  string     `json:"chain,omitempty"`
+	Key    string     `json:"key,omitempty"`
+}
+
+// VhostSettings returns what state.db holds of vhost n for its settings.json.
+func (s *Store) VhostSettings(ctx context.Context, n int) (VhostSettings, error) {
+	v, err := s.GetVhost(ctx, n)
+	if err != nil {
+		return VhostSettings{}, err
+	}
+	out := VhostSettings{N: v.N, ID: v.ID, PHPVersion: v.PHPVersion,
+		PHP: SettingsPHP{MemoryLimitMB: v.PHP.MemoryLimitMB, UploadMaxMB: v.PHP.UploadMaxMB, MaxExecutionS: v.PHP.MaxExecutionS}}
+
+	domains, err := s.Domains(ctx, n)
+	if err != nil {
+		return VhostSettings{}, err
+	}
+	for _, d := range domains {
+		if d.Primary {
+			out.Primary = d.Name
+		} else {
+			out.Aliases = append(out.Aliases, d.Name)
+		}
+	}
+
+	jobs, err := s.ListCronJobs(ctx, n)
+	if err != nil {
+		return VhostSettings{}, err
+	}
+	for _, j := range jobs {
+		out.Cron = append(out.Cron, SettingsCron{Schedule: j.Schedule, Script: j.Script, Args: j.Args, Enabled: j.Enabled})
+	}
+
+	account, err := s.AccessAccountOf(ctx, n)
+	switch {
+	case errors.Is(err, ErrNotFound):
+	case err != nil:
+		return VhostSettings{}, err
+	default:
+		keys, err := s.ListSSHKeys(ctx, account.Name)
+		if err != nil {
+			return VhostSettings{}, err
+		}
+		out.Access = &SettingsAccess{Name: account.Name}
+		for _, k := range keys {
+			out.Access.Keys = append(out.Access.Keys, k.PublicKey)
+		}
+	}
+
+	if out.Databases, err = s.ListDatabases(ctx, n); err != nil {
+		return VhostSettings{}, err
+	}
+	users, err := s.ListDBUsers(ctx, n)
+	if err != nil {
+		return VhostSettings{}, err
+	}
+	for _, u := range users {
+		out.DBUsers = append(out.DBUsers, SettingsDBUser{Name: u.Name, Grants: u.Grants})
+	}
+
+	c, err := s.GetCert(ctx, n)
+	if err != nil {
+		return VhostSettings{}, err
+	}
+	out.Cert.Source = c.Source
+	return out, nil
+}
