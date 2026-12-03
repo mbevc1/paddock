@@ -20,6 +20,20 @@ func TestBackupSettings(t *testing.T) {
 	if got, _ := s.GetBackupSettings(ctx); got.Location != "/mnt/backups" || got.FloorPct != 15 {
 		t.Errorf("after a new location = %+v", got)
 	}
+	if err := s.SetBackupFloor(ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetBackupSettings(ctx); got.FloorPct != 5 || got.Location != "/mnt/backups" {
+		t.Errorf("after a new floor = %+v", got)
+	}
+	for _, bad := range []int{-1, 91} {
+		if err := s.SetBackupFloor(ctx, bad); !errors.Is(err, ErrConflict) {
+			t.Errorf("floor %d = %v", bad, err)
+		}
+	}
+	if got, _ := s.GetBackupSettings(ctx); got.FloorPct != 5 {
+		t.Errorf("a refused floor was recorded: %+v", got)
+	}
 }
 
 func TestBackupRecords(t *testing.T) {
