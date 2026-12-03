@@ -14,6 +14,7 @@ This page is an overview. [`plan.md`](plan.md) is the specification and has the 
 | Backend Apache, `paddock-httpd@vNNNNN` | the vhost user | `127.64.X.Y:81` | systemd sandbox: sees only `/srv/www/vNNNNN` and its FPM socket, private `/tmp`, other processes hidden. |
 | PHP-FPM, `paddock-phpNN-fpm@vNNNNN` | the vhost user | `/run/paddock/fpm/vNNNNN/phpNN.sock`, `0600` | Same sandbox, in the owner's slice with CPU, memory and task caps. |
 | Cron job | the vhost user | nothing | A systemd timer and service with the vhost's sandbox. |
+| Archive and backup helper, `paddock transfer` | the vhost user | nothing; a backup's stream goes to the agent | Run by the agent through `systemd-run` in the vhost's sandbox and owner slice, at nice 10 and idle IO. |
 | `paddock web` | `paddock` | `:8443` TLS, `:8080` redirect, ACME and phpMyAdmin sign-on sockets | No root. Keeps `web.db`; every host change goes to the agent. |
 | `paddock agent` | root | `/run/paddock/agent.sock`, `root:paddock`, `0660` | Accepts only root and the `paddock` user (`SO_PEERCRED`), and runs a fixed set of typed operations. |
 | sshd | root, then the access account | `:22` | `internal-sftp` chrooted in `/srv/jail/vNNNNN`; port forwarding only to MariaDB. |
@@ -65,9 +66,20 @@ An admin enables phpMyAdmin at a hostname of its own, `db.<panel host>` by defau
 
 The agent downloads phpMyAdmin releases from phpmyadmin.net and checks each tarball's signature with `gpgv` against the keyring in the RPM.
 
+## Backups
+
+The agent backs up on the schedules of admin-defined plans, or when root asks; nothing runs until a plan exists.
+
+1. **Files:** `paddock transfer tar` runs as the vhost's user in its sandbox and streams the vhost's `public` and `private` folders to the agent, so tenant files are only ever read as the tenant.
+2. **Writing:** the agent writes the stream into `<location>/<vhost>/<time>/files/` with the same checks as an archive extract. A file unchanged since the previous backup is hard-linked to it, so each backup is complete yet costs only what changed.
+3. **Databases:** `mariadb-dump` runs as the vhost's user, so it reads only that vhost's databases.
+4. **The rest:** `settings.json` comes from `state.db`, and `manifest.json` is written last; a folder without it is never restored from.
+
+A backup stops before it takes its disk below a free-space floor (15 % by default). The server backup copies `state.db` and `web.db` while in use, `web.env`, certificates, mod_md's store, and the SFTP and DB password hashes, with each path's owner and mode by name. `paddock backup restore-server` puts it back on a server whose vhosts still exist: it checks the backup first, keeps every path it replaces, and rolls back on failure. Backups are root-only and hold password hashes, so the panel never offers a server backup for download.
+
 ## State
 
-- **`state.db`:** kept by the agent and readable only by root. It holds vhosts, owners, limits, domains, databases, access accounts, certificates, admins and their TOTP secrets, jobs and the audit log.
+- **`state.db`:** kept by the agent and readable only by root. It holds vhosts, owners, limits, domains, databases, access accounts, certificates, admins and their TOTP secrets, jobs, the audit log, and backup plans, settings and records.
 - **`web.db`:** kept by the web as user `paddock`. It holds panel users, owners' TOTP secrets, sessions, API tokens and notifications. An admin's TOTP secret is never in it.
 
 ## Outbound connections

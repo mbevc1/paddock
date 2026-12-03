@@ -103,7 +103,26 @@ The upgrade restarts `paddock-agent` and `paddock-web`, and database migrations 
 sudo dnf remove paddock
 ```
 
-This stops and removes Paddock's services and its SELinux module but keeps vhosts, their files under `/srv/www`, the databases, `/var/lib/paddock` and the host configuration. Delete vhosts in the panel first if they should go too. A `paddock teardown` command that removes everything is planned but not available yet.
+This stops and removes Paddock's services and its SELinux module but keeps vhosts, their files under `/srv/www`, the databases, `/var/lib/paddock`, backups and the host configuration. Delete vhosts in the panel first if they should go too. A `paddock teardown` command that removes everything is planned but not available yet.
+
+## Backups
+
+Paddock backs up each vhost's files and databases, and its own data, into hard-linked folders: a file unchanged since the previous backup costs no space. Nothing is backed up until you add a plan. Run these as root; `paddock backup -h` lists them all.
+
+```bash
+sudo paddock backup location                     # where backups go, default /var/backups/paddock
+sudo paddock backup location -floor 10 /mnt/b    # move them, and leave 10 % of that disk free
+sudo paddock backup plan add nightly -schedule "daily at 03:00" -keep 7 -server
+sudo paddock backup plan list
+sudo paddock backup run v00012                   # one vhost now
+sudo paddock backup run server                   # Paddock's own data now
+```
+
+- **Plans:** a plan covers all vhosts, chosen owners' (`-owners acme,beta`) or chosen vhosts (`-vhosts v00012`), runs on `every Nm`, `hourly at :MM`, `daily at HH:MM` or `weekly on Day at HH:MM` in the server's time zone, and keeps its last `-keep` backups of each. `-files=false` or `-databases=false` narrows what it takes, and `-server` adds Paddock's own data. `plan edit NAME` changes only the flags you give; `plan remove NAME` keeps the plan's backups.
+- **Where:** `<location>/<vhost>/<time>/` holds `files/`, `db/<database>.sql.gz`, `settings.json` and `manifest.json`; `<location>/server/<time>/` holds `state.db`, `web.db`, `web.env`, certificates, mod_md's store and password hashes. Both are readable by root only. A backup that would take the disk below the floor (15 % by default) stops and notifies the owner and the admins.
+- **Off the server:** backups on the server's own disk do not survive losing it. Use a location on another disk or a mount, or copy `<location>` away as root, for example with `rsync -aH`, which keeps the hard links.
+- **Restoring Paddock's own data:** `paddock backup restore-server FOLDER` shows what it would replace; add `-yes` to stop Paddock, put the backup back, keep each replaced path as `*.before-restore-<time>`, and start Paddock again. It repairs this server, whose vhosts must still exist; it does not rebuild a new one.
+- **Restoring a vhost's files or a database:** from the panel, in a later release. Until then an admin copies them back as root: files from `<location>/<vhost>/<time>/files/`, owned by the vhost's user afterwards (`chown -R v00012:v00012`), and a dump into the vhost's `dumps/` folder, owned the same way, where the panel's database import loads it.
 
 ## Administration
 
@@ -122,6 +141,7 @@ Run these as root on the server:
 | `paddock admin lock NAME` | End that window early; the next admin action asks for a TOTP code. |
 | `paddock admin reset-password NAME` | Set a new password for a panel user and end their sessions. |
 | `paddock reconcile -all` | Re-render and re-apply every vhost from Paddock's state. |
+| `paddock backup …` | Back up and restore; see [Backups](#backups). |
 | `paddock version` | Print the installed version. |
 
 ## Troubleshooting
