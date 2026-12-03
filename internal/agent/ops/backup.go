@@ -75,6 +75,7 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 		return BackupVhost(ctx, store, h, args.VhostID, 0, manualKeep, BackupContents{Files: true, Databases: true})
 	}})
 	registerBackupPlans(r, store, h)
+	registerRestoreAccounts(r, store, h)
 }
 
 func backupLocation(ctx context.Context, store *state.Store, h *Host, loc string) (any, error) {

@@ -41,6 +41,9 @@ func TestRun(t *testing.T) {
 		{name: "backup plan bad name", args: []string{"backup", "plan", "add", "-x"}, wantCode: 1, wantStderr: "plan name"},
 		{name: "backup plan unknown verb", args: []string{"backup", "plan", "rename", "nightly"}, wantCode: 1, wantStderr: "usage: paddock backup"},
 		{name: "backup plan add without schedule", args: []string{"backup", "plan", "add", "nightly"}, wantCode: 1, wantStderr: "needs -schedule"},
+		{name: "restore-server without folder", args: []string{"backup", "restore-server"}, wantCode: 1, wantStderr: "usage: paddock backup"},
+		{name: "restore-server without -yes", args: []string{"backup", "restore-server", "/var/backups/paddock/server/x"}, wantCode: 1,
+			wantStdout: "Run it again with -yes", wantStderr: "-yes not given"},
 		{name: "agent with stray argument", args: []string{"agent", "extra"}, wantCode: 1, wantStderr: "unexpected arguments"},
 	}
 	for _, tt := range tests {

@@ -187,3 +187,26 @@ func TestUpgradeNeeded(t *testing.T) {
 		}
 	}
 }
+
+func TestSetHash(t *testing.T) {
+	const hash = "*0123456789ABCDEF0123456789ABCDEF01234567"
+	got, err := SetPrimaryHash("v00012", hash)
+	if err != nil || got != "ALTER USER 'v00012'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING '"+hash+"';\n" {
+		t.Errorf("SetPrimaryHash = %q, %v", got, err)
+	}
+	got, err = SetHash("v00012_ro", hash)
+	if err != nil || got != "ALTER USER 'v00012_ro'@'localhost' IDENTIFIED BY PASSWORD '"+hash+"';\n" {
+		t.Errorf("SetHash = %q, %v", got, err)
+	}
+	for _, bad := range []string{"", "*0123", "0123456789ABCDEF0123456789ABCDEF012345678", "*0123456789abcdef0123456789abcdef01234567", hash + "'; DROP USER x; --"} {
+		if _, err := SetPrimaryHash("v00012", bad); !errors.Is(err, ErrInvalidName) {
+			t.Errorf("SetPrimaryHash(%q) = %v", bad, err)
+		}
+		if _, err := SetHash("v00012_ro", bad); !errors.Is(err, ErrInvalidName) {
+			t.Errorf("SetHash(%q) = %v", bad, err)
+		}
+	}
+	if _, err := SetHash("a'b", hash); !errors.Is(err, ErrInvalidName) {
+		t.Errorf("SetHash of a bad name = %v", err)
+	}
+}

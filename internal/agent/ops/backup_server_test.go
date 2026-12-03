@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,6 +47,13 @@ func serverEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(p, []byte(body), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := fmt.Sprintf("tester:x:%d:%d::/:/sbin/nologin\n", os.Getuid(), os.Getgid())
+	groups := fmt.Sprintf("testers:x:%d:\n", os.Getgid())
+	for name, body := range map[string]string{"etc/passwd": ids, "etc/group": groups} {
+		if err := os.WriteFile(filepath.Join(e.root, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -138,6 +146,20 @@ func TestServerBackup(t *testing.T) {
 	}
 	if !slices.Equal(items, []string{"web.env", "web-acme", "pki-paddock", "md-etc", "phpmyadmin-secret"}) || !m.WebDB {
 		t.Errorf("manifest = %+v", m)
+	}
+	entries := map[string]ServerEntry{}
+	for _, en := range m.Entries {
+		entries[en.Path] = en
+	}
+	for path, want := range map[string]ServerEntry{
+		"state.db":               {Path: "state.db", User: "root", Group: "root", Mode: 0o600},
+		"web.db":                 {Path: "web.db", User: "tester", Group: "testers", Mode: 0o644},
+		"pki-paddock/v00001.key": {Path: "pki-paddock/v00001.key", User: "tester", Group: "testers", Mode: 0o600},
+		"md-etc/accounts":        {Path: "md-etc/accounts", User: "tester", Group: "testers", Mode: 0o755},
+	} {
+		if got := entries[path]; got != want {
+			t.Errorf("entry %s = %+v, want %+v", path, got, want)
+		}
 	}
 
 	if all, _ := e.store.ListBackups(ctx, 0); len(all) != 1 || all[0].Result != state.BackupOK || all[0].VhostN != 0 {

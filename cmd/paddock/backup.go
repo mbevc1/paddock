@@ -6,13 +6,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"os/user"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/agent/ops"
+	"github.com/mbevc1/paddock/internal/system"
 	"github.com/mbevc1/paddock/internal/validate"
 )
 
@@ -24,7 +28,8 @@ var errBackupUsage = errors.New(`usage: paddock backup location [PATH]
        paddock backup plans
        paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-server] [-disabled]
        paddock backup plan edit NAME [the flags of add to change]
-       paddock backup plan remove NAME`)
+       paddock backup plan remove NAME
+       paddock backup restore-server [-yes] SERVER_BACKUP_FOLDER`)
 
 // runBackup runs the backup commands of §17.8 as root against the agent.
 func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -47,8 +52,89 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			return errBackupUsage
 		}
 		return b.plan(args[1], args[2], args[3:])
+	case "restore-server":
+		return b.restoreServer(args[1:])
 	}
 	return errBackupUsage
+}
+
+// restoreServer puts a server backup back (§17.6). It stops Paddock, so it asks for -yes.
+func (b backupCLI) restoreServer(args []string) error {
+	fs := b.flags("restore-server")
+	yes := fs.Bool("yes", false, "stop Paddock and replace its data with the backup's")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errBackupUsage
+	}
+	dir := fs.Arg(0)
+	if !*yes {
+		_, err := fmt.Fprintf(b.out, `restore-server stops paddock-web and paddock-agent, replaces state.db, web.db, web.env,
+certificates, mod_md's store and the phpMyAdmin secret with those in
+  %s
+keeping each replaced path beside itself, then puts back SFTP and DB password hashes,
+reconciles, reloads the front Apache and starts Paddock again. Vhost files and databases
+are not touched. Run it again with -yes to go ahead.
+`, dir)
+		if err != nil {
+			return err
+		}
+		return errors.New("not restored: -yes not given")
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("restore-server must run as root")
+	}
+	res, err := ops.RestoreServer(b.ctx, ops.RestoreServerOptions{
+		Dir: dir, FS: &ops.HostFS{}, Run: system.Exec{}, Now: time.Now, Out: b.out,
+		LookupUser: func(name string) (int, error) {
+			u, err := user.Lookup(name)
+			if err != nil {
+				return 0, err
+			}
+			return strconv.Atoi(u.Uid)
+		},
+		LookupGroup: func(name string) (int, error) {
+			g, err := user.LookupGroup(name)
+			if err != nil {
+				return 0, err
+			}
+			return strconv.Atoi(g.Gid)
+		},
+		Call: b.callWhenUp,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(b.out, "Restored %d paths; the replaced ones are kept with the suffix %s.\n"+
+		"Put back %d SFTP and %d DB password hashes; skipped %d.\n",
+		len(res.Replaced), res.Kept, res.Accounts.SFTP, res.Accounts.MariaDB, len(res.Accounts.Skipped))
+	return err
+}
+
+// agentStartWait is how long restore-server waits for the restarted agent's socket.
+const agentStartWait = 2 * time.Minute
+
+// callWhenUp calls the agent, retrying the connection while it starts.
+func (b backupCLI) callWhenUp(ctx context.Context, op string, in, out any) error {
+	deadline := time.Now().Add(agentStartWait)
+	for {
+		client, err := agent.Dial(ctx, b.socket)
+		if err == nil {
+			defer client.Close()
+			ctx, cancel := context.WithTimeout(ctx, backupTimeout)
+			defer cancel()
+			return client.Call(ctx, op, nil, "", in, out)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the agent did not start: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 type backupCLI struct {
