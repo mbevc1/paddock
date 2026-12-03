@@ -1,9 +1,10 @@
 name: Labeler
 
-# pull_request_target gives fork pull requests a token that can label them. The job never checks
-# out or runs pull request code, so that token is never exposed to it.
+# Fork and Dependabot pull requests get a read-only token on pull_request, so the job skips them;
+# Dependabot sets its own labels in dependabot.yaml. The job never checks out or runs pull
+# request code.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions: {}
@@ -14,6 +15,7 @@ concurrency:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
