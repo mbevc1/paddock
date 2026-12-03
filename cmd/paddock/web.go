@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -31,8 +30,8 @@ const (
 )
 
 func runWeb(ctx context.Context, args []string, _, stderr io.Writer) error {
-	fs := flag.NewFlagSet("web", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlags("web", "paddock web [flags]",
+		"Run the web panel as user paddock. It reaches the host only through the agent; systemd starts it as paddock-web.", stderr)
 	hostname := fs.String("hostname", os.Getenv("PADDOCK_HOSTNAME"), "panel hostname (default $PADDOCK_HOSTNAME)")
 	dir := fs.String("dir", defaultWebDir, "directory holding web.db, the panel key, and the ACME cache")
 	socket := fs.String("socket", agent.SocketPath, "agent socket path")
@@ -42,7 +41,7 @@ func runWeb(ctx context.Context, args []string, _, stderr io.Writer) error {
 	acmeEmail := fs.String("acme-email", os.Getenv("PADDOCK_ACME_EMAIL"), "contact address for Let's Encrypt (default $PADDOCK_ACME_EMAIL)")
 	acmeDirectory := fs.String("acme-directory", "", "ACME directory URL (default Let's Encrypt production)")
 	signonSocket := fs.String("pma-socket", render.PMASignonSocket, "socket phpMyAdmin's sign-on script redeems tokens on")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {

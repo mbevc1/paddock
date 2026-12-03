@@ -5,10 +5,12 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 )
 
@@ -54,6 +56,8 @@ func usage(w io.Writer) {
 	for _, c := range commands() {
 		fmt.Fprintf(w, "  %-13s %s\n", c.name, c.summary)
 	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Run paddock help <command>, or a command with -h, for its arguments and flags.")
 }
 
 // run returns the process exit code: 0 on success, 1 when a command fails, 2 on usage errors.
@@ -63,15 +67,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	name := args[0]
-	if name == "help" || name == "-h" || name == "--help" {
-		usage(stdout)
-		return 0
+	if slices.Contains(helpArgs, name) {
+		if len(args) == 1 {
+			usage(stdout)
+			return 0
+		}
+		// "paddock help backup" is "paddock backup -h".
+		name, args = args[1], []string{args[1], "-h"}
 	}
 	for _, c := range commands() {
 		if c.name != name {
 			continue
 		}
 		if err := c.run(ctx, args[1:], stdout, stderr); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
 			fmt.Fprintf(stderr, "paddock %s: %v\n", name, err)
 			return 1
 		}

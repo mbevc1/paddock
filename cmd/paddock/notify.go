@@ -14,14 +14,20 @@ var errNotifyUsage = errors.New("usage: paddock agent-notify md-renewed DOMAIN [
 
 // runAgentNotify is mod_md's MDNotifyCmd: it asks the agent to check and reload the front
 // Apache after a certificate renewal.
-func runAgentNotify(ctx context.Context, args []string, _, stderr io.Writer) error {
+func runAgentNotify(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if wantsHelp(args) {
+		if err := groupHelp(stdout, errNotifyUsage, "As root, ask the agent to activate the certificates mod_md renewed for these domains."); err != nil {
+			return err
+		}
+		return flag.ErrHelp
+	}
 	if len(args) == 0 || args[0] != "md-renewed" {
 		return errNotifyUsage
 	}
-	fs := flag.NewFlagSet("agent-notify md-renewed", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlags("agent-notify md-renewed", "paddock agent-notify md-renewed DOMAIN [DOMAIN ...]",
+		"As root, ask the agent to activate the certificates mod_md renewed for these domains.", stderr)
 	socket := fs.String("socket", agent.SocketPath, "agent socket path")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseArgs(fs, args[1:]); err != nil {
 		return err
 	}
 	if fs.NArg() == 0 {

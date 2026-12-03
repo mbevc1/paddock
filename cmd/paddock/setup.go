@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -12,11 +11,11 @@ import (
 )
 
 func runSetup(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlags("setup", "paddock setup [-admin NAME]",
+		"Create Paddock's databases and the first admin, as root. bootstrap.sh runs it once.", stderr)
 	var opts setup.Options
 	fs.StringVar(&opts.AdminUser, "admin", "admin", "username of the first admin")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {

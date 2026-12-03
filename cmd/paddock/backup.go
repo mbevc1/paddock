@@ -34,6 +34,12 @@ var errBackupUsage = errors.New(`usage: paddock backup location [-floor PERCENT]
 
 // runBackup runs the backup commands of §17.8 as root against the agent.
 func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if wantsHelp(args) {
+		if err := groupHelp(stdout, errBackupUsage, "Manage the backup location and plans, back up now, or restore this server (§17), as root."); err != nil {
+			return err
+		}
+		return flag.ErrHelp
+	}
 	if len(args) == 0 {
 		return errBackupUsage
 	}
@@ -50,13 +56,22 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		return b.plans()
 	case "plan":
-		if len(args) == 2 && (args[1] == "list" || args[1] == "ls") {
-			return b.plans()
+		rest := args[1:]
+		if wantsHelp(rest) {
+			return runBackup(ctx, []string{"-h"}, stdout, stderr)
 		}
-		if len(args) < 3 || args[1] == "list" || args[1] == "ls" {
+		switch {
+		case len(rest) == 0:
+			return errBackupUsage
+		case rest[0] == "list" || rest[0] == "ls":
+			if len(rest) != 1 {
+				return errBackupUsage
+			}
+			return b.plans()
+		case len(rest) < 2:
 			return errBackupUsage
 		}
-		return b.plan(args[1], args[2], args[3:])
+		return b.plan(rest[0], rest[1], rest[2:])
 	case "restore-server":
 		return b.restoreServer(args[1:])
 	}
@@ -65,9 +80,10 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 
 // restoreServer puts a server backup back (§17.6). It stops Paddock, so it asks for -yes.
 func (b backupCLI) restoreServer(args []string) error {
-	fs := b.flags("restore-server")
+	fs := b.flags("restore-server", "paddock backup restore-server [-yes] SERVER_BACKUP_FOLDER",
+		"Repair this server from a server backup (§17.6). Without -yes it only says what it would do.")
 	yes := fs.Bool("yes", false, "stop Paddock and replace its data with the backup's")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
@@ -159,17 +175,17 @@ func (b backupCLI) call(op string, in, out any) error {
 	return client.Call(ctx, op, nil, "", in, out)
 }
 
-func (b *backupCLI) flags(name string) *flag.FlagSet {
-	fs := flag.NewFlagSet("backup "+name, flag.ContinueOnError)
-	fs.SetOutput(b.errOut)
+func (b *backupCLI) flags(name, synopsis, about string) *flag.FlagSet {
+	fs := newFlags("backup "+name, synopsis, about, b.errOut)
 	fs.StringVar(&b.socket, "socket", agent.SocketPath, "agent socket path")
 	return fs
 }
 
 func (b backupCLI) location(args []string) error {
-	fs := b.flags("location")
+	fs := b.flags("location", "paddock backup location [-floor PERCENT] [PATH]",
+		"Show or set where backups go and the share of that filesystem they leave free.")
 	floor := fs.Int("floor", 0, "the share of the location's filesystem, 0 to 90 percent, backups leave free")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {
@@ -199,9 +215,10 @@ func (b backupCLI) location(args []string) error {
 }
 
 func (b backupCLI) run(args []string) error {
-	fs := b.flags("run")
+	fs := b.flags("run", "paddock backup run VHOST | server | -plan NAME",
+		"Back up a vhost, the server, or every item of a plan now.")
 	plan := fs.String("plan", "", "run this plan now instead of backing up one vhost")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if (*plan == "") == (fs.NArg() == 0) || fs.NArg() > 1 {
@@ -302,6 +319,18 @@ func describePlan(p ops.BackupPlanView) string {
 }
 
 func (b backupCLI) plan(verb, name string, args []string) error {
+	isHelp := func(arg string) bool { return slices.Contains(helpArgs[1:], arg) }
+	if isHelp(name) || slices.ContainsFunc(args, isHelp) {
+		if verb != "add" && verb != "edit" {
+			if err := groupHelp(b.out, errBackupUsage, "Manage backup plans (§17.3)."); err != nil {
+				return err
+			}
+			return flag.ErrHelp
+		}
+		fs, _ := b.planFlags(verb, ops.BackupPlanArgs{Keep: 7, Files: true, Databases: true, Enabled: true})
+		fs.Usage()
+		return flag.ErrHelp
+	}
 	if err := validate.BackupPlanName(name); err != nil {
 		return err
 	}
@@ -332,16 +361,8 @@ func (b backupCLI) plan(verb, name string, args []string) error {
 		}
 		a = plans[i].BackupPlanArgs
 	}
-	fs := b.flags("plan " + verb)
-	schedule := fs.String("schedule", a.Schedule, "every Nm, hourly at :MM, daily at HH:MM or weekly on Day at HH:MM")
-	keep := fs.Int("keep", a.Keep, "how many backups of each vhost to keep")
-	owners := fs.String("owners", strings.Join(a.Owners, ","), "comma-separated owners whose vhosts to back up")
-	vhosts := fs.String("vhosts", strings.Join(a.Vhosts, ","), "comma-separated vhosts to back up")
-	files := fs.Bool("files", a.Files, "back up files")
-	databases := fs.Bool("databases", a.Databases, "back up databases")
-	server := fs.Bool("server", a.Server, "also back up the server's own data (§17.4)")
-	disabled := fs.Bool("disabled", !a.Enabled, "keep the plan but do not run it")
-	if err := fs.Parse(args); err != nil {
+	fs, apply := b.planFlags(verb, a)
+	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
@@ -352,8 +373,7 @@ func (b backupCLI) plan(verb, name string, args []string) error {
 	if verb == "add" && !set["schedule"] {
 		return errors.New("a new plan needs -schedule")
 	}
-	a.Schedule, a.Keep, a.Files, a.Databases, a.Server, a.Enabled = *schedule, *keep, *files, *databases, *server, !*disabled
-	a.Owners, a.Vhosts = list(*owners), list(*vhosts)
+	a = apply(a)
 	// Naming one kind of target replaces the other.
 	if set["owners"] && !set["vhosts"] {
 		a.Vhosts = nil
@@ -374,6 +394,26 @@ func (b backupCLI) plan(verb, name string, args []string) error {
 		}
 	}
 	return err
+}
+
+// planFlags defines plan add's and edit's flags with a's values as defaults, and returns a
+// function that copies the parsed values into a plan.
+func (b *backupCLI) planFlags(verb string, a ops.BackupPlanArgs) (*flag.FlagSet, func(ops.BackupPlanArgs) ops.BackupPlanArgs) {
+	fs := b.flags("plan "+verb, "paddock backup plan "+verb+" NAME [flags]",
+		"Add a backup plan, or change the flags given of one (§17.3). Naming owners replaces vhosts, and the other way round.")
+	schedule := fs.String("schedule", a.Schedule, "every Nm, hourly at :MM, daily at HH:MM or weekly on Day at HH:MM")
+	keep := fs.Int("keep", a.Keep, "how many backups of each vhost to keep")
+	owners := fs.String("owners", strings.Join(a.Owners, ","), "comma-separated owners whose vhosts to back up")
+	vhosts := fs.String("vhosts", strings.Join(a.Vhosts, ","), "comma-separated vhosts to back up")
+	files := fs.Bool("files", a.Files, "back up files")
+	databases := fs.Bool("databases", a.Databases, "back up databases")
+	server := fs.Bool("server", a.Server, "also back up the server's own data (§17.4)")
+	disabled := fs.Bool("disabled", !a.Enabled, "keep the plan but do not run it")
+	return fs, func(a ops.BackupPlanArgs) ops.BackupPlanArgs {
+		a.Schedule, a.Keep, a.Files, a.Databases, a.Server, a.Enabled = *schedule, *keep, *files, *databases, *server, !*disabled
+		a.Owners, a.Vhosts = list(*owners), list(*vhosts)
+		return a
+	}
 }
 
 func list(s string) []string {

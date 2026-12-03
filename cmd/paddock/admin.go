@@ -34,16 +34,22 @@ type adminEnv struct {
 }
 
 func runAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if wantsHelp(args) {
+		if err := groupHelp(stdout, errAdminUsage, "Manage the panel's admins and reset passwords, as root."); err != nil {
+			return err
+		}
+		return flag.ErrHelp
+	}
 	if len(args) == 0 {
 		return errAdminUsage
 	}
-	fs := flag.NewFlagSet("admin "+args[0], flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlags("admin "+args[0], "paddock admin "+args[0]+" [flags] USERNAME",
+		"Manage the panel's admins and reset passwords, as root; see paddock admin -h for each subcommand.", stderr)
 	socket := fs.String("socket", agent.SocketPath, "agent socket path")
 	webDir := fs.String("web-dir", setup.WebDir, "directory holding web.db")
 	window := fs.Duration("for", 0, "unlock only: how long the admin may act without a TOTP code (at most 24h)")
 	requestReset := fs.Bool("request-reset", false, "reset-password only: make the user choose a new password at the next sign-in")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseArgs(fs, args[1:]); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {

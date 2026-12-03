@@ -15,14 +15,21 @@ import (
 // runTransfer extracts or creates a site archive. The agent runs it as a vhost's own user in
 // the vhost's sandbox; it refuses root, so it can only touch what that user can.
 func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) error {
+	usage := errors.New("usage: paddock transfer extract|export|tar [flags]")
+	about := "Extract, pack or stream a vhost's files. The agent runs it as the vhost's user in its sandbox."
+	if wantsHelp(args) {
+		if err := groupHelp(stdout, usage, about); err != nil {
+			return err
+		}
+		return flag.ErrHelp
+	}
 	if os.Geteuid() == 0 {
 		return errors.New("refusing to run as root; the agent runs this as a vhost's user")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: paddock transfer extract|export|tar [flags]")
+		return usage
 	}
-	fs := flag.NewFlagSet("transfer "+args[0], flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlags("transfer "+args[0], "paddock transfer "+args[0]+" [flags]", about, stderr)
 	dir := fs.String("dir", "", "the vhost directory")
 	var res transfer.Result
 	var run func(*os.Root) error
@@ -56,9 +63,9 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 			return err
 		}
 	default:
-		return errors.New("usage: paddock transfer extract|export|tar [flags]")
+		return usage
 	}
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseArgs(fs, args[1:]); err != nil {
 		return err
 	}
 	if *dir == "" {
