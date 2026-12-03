@@ -894,6 +894,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Not yet seen on a host: Update and Rollback, until phpMyAdmin publishes a newer 5.x release; the cleanup loop dropping a sign-in account at its two-hour expiry, which uses the same drop as disabling.
 - [ ] **T2.3 Backups and restore.** §17.1 to §17.6 and §17.8: plans, hard-linked vhost backups, the server backup, restores from the panel and the CLI.
     - Slices: (1) the layout and the hard-linking writer in `internal/transfer`; (2) plans, the scheduler and queue, retention, location and free-space floor, `backup_failed`, `paddock backup location|plans|plan|run`; (3) the server backup and `paddock backup restore-server`; (4) owner restores and the vhost page's Backups section, `paddock backup list|restore`; (5) the admin Backups page.
+    - Done: slice 1. `internal/transfer` reads and writes `manifest.json` (refusing any path, link, database or vhost it names outside the vhost), and `Snapshot` writes `WriteTar`'s stream below a backup folder with `files.extract`'s checks, refusing a path twice or below a link it holds, and hard-links a file to the previous backup when its path, size, mtime and exec bit match and the earlier copy is still intact. `state.VhostSettings` gathers what `state.db` holds for `settings.json`.
 - [ ] **T2.4 OIDC login.** §11.2, generic provider configuration, profile linking.
 - [ ] **T2.5 GitHub login.** §11.2.
 - [ ] **T2.6 Invitations.** Single-use, 72 h, link identities on first login.
