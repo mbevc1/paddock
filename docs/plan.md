@@ -148,7 +148,7 @@ Usernames are never derived from domains.
 /var/lib/paddock/               root:root        0755
 /var/lib/paddock/agent/         root:root        0700   state.db, archive/
 /var/lib/paddock/web/           paddock:paddock  0700   web.db, acme/ (panel certificate cache), panel key
-/var/backups/paddock/           root:root        0700   backups (phase 2)
+/var/backups/paddock/           root:root        0700   default backup location (§17.2)
 ```
 
 SELinux: `semanage fcontext -a -t httpd_sys_rw_content_t '/srv/www(/.*)?'`, then `restorecon`. The `paddock` module (`deploy/selinux/paddock.cil`) labels `/run/paddock/acme` `httpd_var_run_t`, lets `httpd_t` connect to the challenge socket, lets systemd (`init_t`) create and mount on each vhost's directory in the tmpfs that its units see over `/srv/www`, which carries `/srv/www`'s label, and lets `httpd_t` connect to HTTP ports (`http_port_t`): mod_md reaches Let's Encrypt on 443 and the front proxies to each backend on port 81, whatever `httpd_graceful_shutdown` or `httpd_can_network_relay` are set to.
@@ -447,7 +447,7 @@ Known limits: a kernel exploit crosses every boundary; SELinux confines Apache a
 - Grants: `GRANT ALL ON \`v00012\_app\`.* TO 'v00012'@'localhost'`. Escape `_` and `%` in database names in grants. Reject database names whose escaped form exceeds 64 characters.
 - `MAX_USER_CONNECTIONS` per user from limits.
 - Quota: database sizes count toward the owner's disk; at 90 % notify, at 100 % revoke `INSERT`, `UPDATE`, `CREATE`, keep `SELECT`, `DELETE`.
-- Backups: `mariadb-dump --single-transaction` per database next to the vhost's file backup.
+- Backups: `mariadb-dump --single-transaction` per database, run as the vhost user, next to the vhost's files (§17.5).
 
 ## 10. TLS
 
@@ -513,7 +513,7 @@ Stored in `web.db`, delivered over SSE; optional SMTP relay and webhook forwardi
 
 ## 13. Data model
 
-**state.db (agent, root only):** `owners`, `limits`, `vhosts` (n, id, owner_id, uid, php_version, status), `domains`, `databases`, `db_users`, `access_accounts`, `ssh_keys`, `certs`, `php_versions`, `admins` (user_id, username, totp_secret, last_used_step, window_until), `jobs`, `audit` (time, actor, op, args without secrets, result).
+**state.db (agent, root only):** `owners`, `limits`, `vhosts` (n, id, owner_id, uid, php_version, status), `domains`, `databases`, `db_users`, `access_accounts`, `ssh_keys`, `certs`, `php_versions`, `admins` (user_id, username, totp_secret, last_used_step, window_until), `jobs`, `audit` (time, actor, op, args without secrets, result), and from §17 `backup_plans` (name, items, schedule, keep, contents), `backups` (item, plan, time, path, size, result) and the backup location and free-space floor among the server settings.
 
 **web.db (web, user paddock):** `users` (id, username, role, owner_id, password_hash, totp_secret for owners only, disabled), `recovery_codes`, `identities` (user_id, issuer, subject), `sessions` (token_hash, user_id, created, last_seen, ip, user_agent, mfa_at), `api_tokens`, `invitations`, `notifications`, `login_events`.
 
@@ -602,7 +602,7 @@ Use these until told otherwise; each is a setting, not a code path.
 - **Access accounts:** SFTP only, which SCP clients also use; no shell or FTP access.
 - **PHP:** the admin installs versions from the panel after the first login (8.3 and 8.4 suggested); new vhosts default to 8.3.
 - **Admin IP allowlist:** off by default, configurable in server settings; when set, admin logins from other addresses are refused by the web process.
-- **Backups (phase 2):** local, under `/var/backups/paddock/`, 7 daily copies per vhost; off-host targets come later.
+- **Backups (phase 2):** a "Nightly" plan for all vhosts and the server at 03:00 keeping 7, in `/var/backups/paddock/` with a 15 % free-space floor (§17); off-host targets come later.
 - **Panel hostname:** given to `bootstrap.sh --hostname`; for the test VM use any name that resolves to it.
 - **Repository owner:** `<owner>` stays a placeholder until set.
 
@@ -627,6 +627,109 @@ Paddock targets EL 9 first but must not block a later move to EL 10. Rules that 
 3. `paddock os-upgrade finish`: install `remi-release-10` and the recorded PHP versions, re-enable the Paddock repository (now `el10`), `dnf upgrade paddock`, rerun `bootstrap.sh`, `paddock reconcile --all`, start vhosts, run the red-team checks.
 
 The in-place path is only offered once phase 0 checks pass on EL 10 and the procedure has been rehearsed on a snapshot of a real server.
+
+## 17. Backups, export and import (phase 2)
+
+Backups keep earlier copies of each vhost and of Paddock's own data on the server, or on a disk mounted there, so a mistake or a broken site can be undone. Export and import move a vhost to another server. Both use one layout, so a backup can be exported and an export imported like a backup. Off-host targets (rsync, object storage) are a later task; until then a backup location on another disk or mount, or an export copied away, is the protection against losing the server.
+
+### 17.1 Layout
+
+A vhost backup is a folder; an export is the same layout packed into one `.tar.gz`.
+
+```
+manifest.json      format version, vhost number and ID, time, source host, Paddock version,
+                   kind (full or delta), base archive of a delta, and each file's path, size,
+                   mtime and mode
+settings.json      domains, PHP version and settings, cron jobs, access accounts with their
+                   password hashes and keys, databases, DB users with grants and password
+                   hashes, certificate source and an uploaded chain and key
+files/public/…     the vhost's public and private folders
+files/private/…
+db/<name>.sql.gz   one mariadb-dump per database
+```
+
+`logs/`, `tmp/`, `sessions/`, `dumps/` and `transfer/` are left out: they are scratch space or copies of what `db/` holds. A folder without `manifest.json` is incomplete and is never restored from; the manifest is written last. Panel users live in `web.db`, which the agent does not export per vhost; the server backup (§17.4) holds them.
+
+### 17.2 Location and storage
+
+- **Location:** a server setting, default `/var/backups/paddock/`, changed by an admin (TOTP) on the Backups page or with `paddock backup location`. The agent accepts an absolute path outside `/srv/www`, `/srv/jail`, `/var/lib/paddock`, `/etc`, `/run`, `/proc` and `/sys`, with no symlinked component, that is empty or already holds a backup layout. It creates the directory `root:root 0700` and, before saving, writes a test file there and hard-links it; a mount without hard links is refused with that reason. Changing the location sends new backups to it; earlier ones stay where they are, listed until they age out.
+- **Hard-linked folders:** each backup is a complete folder, `<location>/<vhost>/<YYYYMMDD-HHMMSS>/`. A file whose path, size, mtime and mode match the previous backup of the vhost is hard-linked to it rather than copied, so a backup costs only what changed since the last one, and deleting the oldest frees only data no newer backup links to. Files are stored uncompressed; database dumps are gzipped and never linked, since they change daily.
+- **Space:** backups do not count against an owner's `disk_mb`. Before each vhost the agent checks the free space of the location's filesystem; a backup that would leave less than the floor (default 15 % free, a server setting) is skipped and recorded as `backup_failed` for the vhost's owner and the admins.
+- **Retention:** each plan keeps its last N backups of each item (§17.3). The oldest is removed only after a new one completes, so the last good backup is never deleted.
+
+### 17.3 Plans
+
+An admin defines backup plans on the Backups page or with `paddock backup plan`:
+
+| Field | Values |
+| --- | --- |
+| Name | free text |
+| Items | all vhosts, the vhosts of chosen owners, or chosen vhosts; and optionally the server backup (§17.4) |
+| Schedule | the cron job formats (T2.11): `every Nm`, `hourly at :MM`, `daily at HH:MM`, `weekly on Day at HH:MM` |
+| Keep | the last N backups per item |
+| Contents | files, databases, or both |
+
+"All vhosts" and owner selections include vhosts created later. A vhost may be in several plans, for example nightly keeping 7 and weekly keeping 4; their backups share links. A fresh install has one plan, "Nightly": all vhosts and the server, daily at 03:00, keep 7, files and databases.
+
+The agent checks plans every minute and puts due items on one server-wide queue, run one at a time at nice 10 and idle IO; an item already queued or running is not queued again. A vhost being backed up carries the busy mark of database imports and exports. Admins can back up any item at once ("Back up now", `paddock backup run`). Owners do not create plans; the vhost page shows which plans cover the vhost.
+
+### 17.4 Server backup
+
+The server backup holds what `paddock reconcile --all` cannot rebuild, in `<location>/server/<YYYYMMDD-HHMMSS>/`:
+
+| Item | Source |
+| --- | --- |
+| `state.db` | `/var/lib/paddock/agent/`, copied with SQLite's `VACUUM INTO` while in use |
+| `web.db` | `/var/lib/paddock/web/`, the same way |
+| Web settings | `/etc/paddock/web.env` |
+| Panel certificate cache | `/var/lib/paddock/web/acme/` |
+| mod_md store | the front Apache's ACME account key and certificates |
+| Uploaded certificates | `/etc/pki/paddock/` |
+| Access account passwords | the `/etc/shadow` entries of `paddock-sftp` members |
+| DB users and passwords | MariaDB's account records for the vhost and `pma_` users |
+| phpMyAdmin secret | `/var/lib/paddock/phpmyadmin/secret` |
+
+It contains admin TOTP secrets, which invariant 5 keeps out of the web process, so the panel shows server backups' status and size but never offers them for download. They are copied off the server as root.
+
+### 17.5 Running a vhost backup
+
+1. The agent runs `paddock transfer` as the vhost's user, in its sandbox and owner slice, which streams a tar of `public` and `private` to stdout. Tenant files are only ever read as the tenant.
+2. The agent writes the stream into the new folder with the checks of `files.extract` (T2.12): an `os.Root`, no link followed, modes `0644` or `0755` without setuid, the entry and size limits. Unchanged files become hard links to the previous backup.
+3. `mariadb-dump --single-transaction --quick --routines --triggers` runs as the vhost user for each database, as `db.export` does, and the agent gzips its output into `db/`.
+4. The agent writes `settings.json` from `state.db` and the account records of §17.4, then `manifest.json`.
+
+### 17.6 Restore
+
+- **Owners (panel, step-up):** restore `public`, `private` or both from a chosen backup, through the Replace path of `files.extract` (unpacked as the vhost user into staging, then swapped in); restore one database from its dump, through `db.import` with Replace; copy a backup into `transfer/` as a `.tar.gz` to download it, which counts against the owner's disk limit while it is there. Restores refuse while the owner is over their disk limit.
+- **Admins:** the same for any vhost, and restore to a new vhost, which is an import (§17.7) from a backup folder.
+- **Server (CLI only):** `paddock backup restore-server BACKUP` stops `paddock-web`, puts back the databases and the items of §17.4, runs `paddock reconcile --all` and starts the web process. Vhost files and databases then come back from their latest backups. A web process cannot restore its own database, and on a fresh server there is no panel holding the data yet.
+
+### 17.7 Export and import
+
+- `paddock export VHOST [--out FILE] [--since BASE]` writes a full archive, or with `--since` a delta against an earlier archive: files whose size, mtime or mode differ, the paths that no longer exist, fresh database dumps and the current settings. Archives hold password hashes and any uploaded key, so they are written `root:root 0600` and nothing from them reaches a log.
+- `paddock import FILE --owner NAME [--renumber]` creates the vhost under an existing owner. Database names and DB users carry the vhost ID, which applications keep in their configuration, so the vhost keeps its number; when the number is taken, import refuses unless `--renumber` is given, and then renames the vhost, its user, databases and DB users and lists what the application's configuration must change. `paddock import --delta FILE` applies a delta to the vhost that the base archive created.
+- An archive is untrusted input. Every name, domain, path and version passes `internal/validate`; DB user passwords are accepted only as MariaDB's known hash formats and access account passwords only as `$6$` or `$y$` hashes, passed to `chpasswd -e` on stdin; identifiers go through the `internal/mariadb` helpers. Import refuses a domain that exists, a PHP version that is not installed, or an owner whose limits would be exceeded.
+- An uploaded certificate moves with the vhost. An ACME vhost gets a new certificate once its DNS points at the new server; until then mod_md fails, and `cert_failed` is expected.
+- **Moving a vhost:** export it while it runs and import it on the new server, where it can be tried with a hosts-file entry; suspend it on the old server; export a delta `--since` the first archive and import it with `--delta`; move DNS or the IP. Resuming the vhost on the old server rolls back. This is the migration of §16.1.
+
+### 17.8 Command line
+
+Every backup action the panel offers has a root CLI equivalent that calls the same agent operation, with the same checks, busy mark and audit entries; the agent accepts root without an admin TOTP code, as for `paddock admin`.
+
+```
+paddock backup location [PATH]
+paddock backup plans
+paddock backup plan add|edit|remove ...
+paddock backup run [--plan NAME] [VHOST|server]
+paddock backup list [VHOST|server]
+paddock backup restore VHOST BACKUP [--files public|private|all] [--db NAME]
+paddock backup restore-server BACKUP
+paddock export VHOST [--out FILE] [--since BASE]
+paddock import FILE --owner NAME [--renumber]
+paddock import --delta FILE
+```
+
+`restore-server`, `export` and `import` are CLI only.
 
 # Part 2: Tasks
 
@@ -789,13 +892,15 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: §12 as written. The phpMyAdmin admin page enables, applies again, disables, checks for releases, updates and rolls back, and shows the DNS record to add while the hostname does not resolve to the panel's addresses; the check only warns. The vhost page's Databases section offers Open phpMyAdmin while the site is enabled and the vhost is active.
     - Verified on web2 (0.11.0, 2026-12-01): Check now read the release index; phpMyAdmin 5.2.3 installed with its signature checked and runs on PHP 8.3, the only installed version in its range; mod_md issued the certificate for `db.web2.zero.si`; Open phpMyAdmin signed in without a login form and listed only that vhost's databases; disabling the vhost dropped the sign-in account at once; no SELinux denials under enforcing.
     - Not yet seen on a host: Update and Rollback, until phpMyAdmin publishes a newer 5.x release; the cleanup loop dropping a sign-in account at its two-hour expiry, which uses the same drop as disabling.
-- [ ] **T2.3 Backups and restore.** Files plus per-database dumps per vhost, retention, restore to the same or a new vhost.
+- [ ] **T2.3 Backups and restore.** §17.1 to §17.6 and §17.8: plans, hard-linked vhost backups, the server backup, restores from the panel and the CLI.
+    - Slices: (1) the layout and the hard-linking writer in `internal/transfer`; (2) plans, the scheduler and queue, retention, location and free-space floor, `backup_failed`, `paddock backup location|plans|plan|run`; (3) the server backup and `paddock backup restore-server`; (4) owner restores and the vhost page's Backups section, `paddock backup list|restore`; (5) the admin Backups page.
 - [ ] **T2.4 OIDC login.** §11.2, generic provider configuration, profile linking.
 - [ ] **T2.5 GitHub login.** §11.2.
 - [ ] **T2.6 Invitations.** Single-use, 72 h, link identities on first login.
 - [ ] **T2.7 API tokens.** Scoped, hashed, expiring; step-up on creation.
 - [ ] **T2.8 Outbound notifications.** SMTP relay and webhook forwarding, password reset by email.
-- [ ] **T2.8a Export and import.** `paddock export <vhost>` and `paddock import` with a final delta sync, per §16.1; also the basis for moving vhosts between servers.
+- [ ] **T2.8a Export and import.** §17.7, in the layout of §17.1; also the basis for moving vhosts between servers (§16.1).
+    - Slices: (6) `paddock export`; (7) `paddock import` with number keeping and `--renumber`; (8) deltas and a migration section in `INSTALL.md`; then restore to a new vhost (§17.6) on the import path.
     - Acceptance: a vhost with a database moves between two VMs with no data loss and under one minute of read-only time.
 - [ ] **T2.9 Package signing.** Signing key held outside GitHub or in a protected `release` environment with required reviewers; `rpmsign --addsign` for RPMs, detached signature for `repodata/repomd.xml` and `SHA256SUMS`; public key `RPM-GPG-KEY-paddock` on Pages with its fingerprint in `README.md` and pinned in `bootstrap.sh`; repo file switched to `gpgcheck=1`, `repo_gpgcheck=1`. Existing servers switch when `bootstrap.sh` is rerun.
     - Acceptance: a tampered RPM or repository metadata fails `dnf install` on a test VM.
