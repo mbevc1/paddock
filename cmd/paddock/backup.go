@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
@@ -17,65 +19,262 @@ import (
 // backupTimeout bounds one CLI backup: the helper and each dump stop after dumpTimeout.
 const backupTimeout = 12 * time.Hour
 
-var errBackupUsage = errors.New("usage: paddock backup location [PATH]\n       paddock backup run VHOST")
+var errBackupUsage = errors.New(`usage: paddock backup location [PATH]
+       paddock backup run VHOST | -plan NAME
+       paddock backup plans
+       paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-disabled]
+       paddock backup plan edit NAME [the flags of add to change]
+       paddock backup plan remove NAME`)
 
 // runBackup runs the backup commands of §17.8 as root against the agent.
 func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errBackupUsage
 	}
-	fs := flag.NewFlagSet("backup "+args[0], flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	socket := fs.String("socket", agent.SocketPath, "agent socket path")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	call := func(op string, in, out any) error {
-		ctx, cancel := context.WithTimeout(ctx, backupTimeout)
-		defer cancel()
-		client, err := agent.Dial(ctx, *socket)
-		if err != nil {
-			return err
-		}
-		defer client.Close()
-		return client.Call(ctx, op, nil, "", in, out)
-	}
+	b := backupCLI{ctx: ctx, socket: agent.SocketPath, out: stdout, errOut: stderr}
 	switch args[0] {
 	case "location":
-		if fs.NArg() > 1 {
-			return errBackupUsage
-		}
-		var in ops.BackupLocationArgs
-		if fs.NArg() == 1 {
-			if err := validate.BackupLocation(fs.Arg(0)); err != nil {
-				return err
-			}
-			in.Path = fs.Arg(0)
-		}
-		var v ops.BackupLocationView
-		if err := call("backup.location", in, &v); err != nil {
-			return err
-		}
-		_, err := fmt.Fprintf(stdout, "Backups go to %s and leave %d %% of its filesystem free.\n", v.Location, v.FloorPct)
-		return err
+		return b.location(args[1:])
 	case "run":
-		if fs.NArg() != 1 {
+		return b.run(args[1:])
+	case "plans":
+		if len(args) != 1 {
 			return errBackupUsage
 		}
-		if _, err := validate.VhostID(fs.Arg(0)); err != nil {
-			return err
+		return b.plans()
+	case "plan":
+		if len(args) < 3 {
+			return errBackupUsage
 		}
-		var v ops.BackupView
-		if err := call("backup.run", ops.BackupRunArgs{VhostID: fs.Arg(0)}, &v); err != nil {
-			return err
-		}
-		_, err := fmt.Fprintf(stdout, "Backed up %s to %s: %d files, %d unchanged and linked, %s written.\n",
-			v.VhostID, path.Join(v.Location, v.Folder), v.Files, v.Linked, mebibytes(v.Bytes))
-		return err
+		return b.plan(args[1], args[2], args[3:])
 	}
 	return errBackupUsage
 }
 
+type backupCLI struct {
+	ctx         context.Context
+	socket      string
+	out, errOut io.Writer
+}
+
+func (b backupCLI) call(op string, in, out any) error {
+	ctx, cancel := context.WithTimeout(b.ctx, backupTimeout)
+	defer cancel()
+	client, err := agent.Dial(ctx, b.socket)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	return client.Call(ctx, op, nil, "", in, out)
+}
+
+func (b *backupCLI) flags(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet("backup "+name, flag.ContinueOnError)
+	fs.SetOutput(b.errOut)
+	fs.StringVar(&b.socket, "socket", agent.SocketPath, "agent socket path")
+	return fs
+}
+
+func (b backupCLI) location(args []string) error {
+	fs := b.flags("location")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 1 {
+		return errBackupUsage
+	}
+	var in ops.BackupLocationArgs
+	if fs.NArg() == 1 {
+		if err := validate.BackupLocation(fs.Arg(0)); err != nil {
+			return err
+		}
+		in.Path = fs.Arg(0)
+	}
+	var v ops.BackupLocationView
+	if err := b.call("backup.location", in, &v); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(b.out, "Backups go to %s and leave %d %% of its filesystem free.\n", v.Location, v.FloorPct)
+	return err
+}
+
+func (b backupCLI) run(args []string) error {
+	fs := b.flags("run")
+	plan := fs.String("plan", "", "run this plan now instead of backing up one vhost")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if (*plan == "") == (fs.NArg() == 0) || fs.NArg() > 1 {
+		return errBackupUsage
+	}
+	if *plan != "" {
+		if err := validate.BackupPlanName(*plan); err != nil {
+			return err
+		}
+		var run ops.BackupPlanRun
+		if err := b.call("backup.plan.run", ops.BackupPlanNameArgs{Name: *plan}, &run); err != nil {
+			return err
+		}
+		for _, v := range run.Backups {
+			if err := b.printBackup(v); err != nil {
+				return err
+			}
+		}
+		for _, f := range run.Failed {
+			if _, err := fmt.Fprintf(b.out, "Failed to back up %s: %s\n", f.VhostID, f.Error); err != nil {
+				return err
+			}
+		}
+		if len(run.Failed) > 0 {
+			return fmt.Errorf("%d of %d backups failed", len(run.Failed), len(run.Failed)+len(run.Backups))
+		}
+		return nil
+	}
+	if _, err := validate.VhostID(fs.Arg(0)); err != nil {
+		return err
+	}
+	var v ops.BackupView
+	if err := b.call("backup.run", ops.BackupRunArgs{VhostID: fs.Arg(0)}, &v); err != nil {
+		return err
+	}
+	return b.printBackup(v)
+}
+
+func (b backupCLI) printBackup(v ops.BackupView) error {
+	_, err := fmt.Fprintf(b.out, "Backed up %s to %s: %d files, %d unchanged and linked, %s written.\n",
+		v.VhostID, path.Join(v.Location, v.Folder), v.Files, v.Linked, mebibytes(v.Bytes))
+	return err
+}
+
 func mebibytes(n int64) string {
 	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+}
+
+func (b backupCLI) listPlans() ([]ops.BackupPlanView, error) {
+	var plans []ops.BackupPlanView
+	return plans, b.call("backup.plans", struct{}{}, &plans)
+}
+
+func (b backupCLI) plans() error {
+	plans, err := b.listPlans()
+	if err != nil {
+		return err
+	}
+	if len(plans) == 0 {
+		_, err := fmt.Fprintln(b.out, "No backup plans; add one with paddock backup plan add.")
+		return err
+	}
+	for _, p := range plans {
+		if _, err := fmt.Fprintln(b.out, describePlan(p)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func describePlan(p ops.BackupPlanView) string {
+	covers := "all vhosts"
+	switch {
+	case len(p.Owners) > 0:
+		covers = "owners " + strings.Join(p.Owners, ",")
+	case len(p.Vhosts) > 0:
+		covers = "vhosts " + strings.Join(p.Vhosts, ",")
+	}
+	var what []string
+	if p.Files {
+		what = append(what, "files")
+	}
+	if p.Databases {
+		what = append(what, "databases")
+	}
+	state := "enabled"
+	if !p.Enabled {
+		state = "disabled"
+	}
+	return fmt.Sprintf("%s: %s, %s, %s, keeps %d, %s, last due %s", p.Name, p.Schedule, covers,
+		strings.Join(what, " and "), p.Keep, state, p.LastDue.Local().Format("2006-01-02 15:04"))
+}
+
+func (b backupCLI) plan(verb, name string, args []string) error {
+	if err := validate.BackupPlanName(name); err != nil {
+		return err
+	}
+	switch verb {
+	case "remove":
+		if len(args) > 0 {
+			return errBackupUsage
+		}
+		if err := b.call("backup.plan.remove", ops.BackupPlanNameArgs{Name: name}, nil); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintf(b.out, "Removed backup plan %s; its backups stay.\n", name)
+		return err
+	case "add", "edit":
+	default:
+		return errBackupUsage
+	}
+
+	a := ops.BackupPlanArgs{Name: name, Keep: 7, Files: true, Databases: true, Enabled: true}
+	if verb == "edit" {
+		plans, err := b.listPlans()
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(plans, func(p ops.BackupPlanView) bool { return p.Name == name })
+		if i < 0 {
+			return fmt.Errorf("backup plan %s not found", name)
+		}
+		a = plans[i].BackupPlanArgs
+	}
+	fs := b.flags("plan " + verb)
+	schedule := fs.String("schedule", a.Schedule, "every Nm, hourly at :MM, daily at HH:MM or weekly on Day at HH:MM")
+	keep := fs.Int("keep", a.Keep, "how many backups of each vhost to keep")
+	owners := fs.String("owners", strings.Join(a.Owners, ","), "comma-separated owners whose vhosts to back up")
+	vhosts := fs.String("vhosts", strings.Join(a.Vhosts, ","), "comma-separated vhosts to back up")
+	files := fs.Bool("files", a.Files, "back up files")
+	databases := fs.Bool("databases", a.Databases, "back up databases")
+	disabled := fs.Bool("disabled", !a.Enabled, "keep the plan but do not run it")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return errBackupUsage
+	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if verb == "add" && !set["schedule"] {
+		return errors.New("a new plan needs -schedule")
+	}
+	a.Schedule, a.Keep, a.Files, a.Databases, a.Enabled = *schedule, *keep, *files, *databases, !*disabled
+	a.Owners, a.Vhosts = list(*owners), list(*vhosts)
+	// Naming one kind of target replaces the other.
+	if set["owners"] && !set["vhosts"] {
+		a.Vhosts = nil
+	}
+	if set["vhosts"] && !set["owners"] {
+		a.Owners = nil
+	}
+	if err := b.call("backup.plan."+verb, a, nil); err != nil {
+		return err
+	}
+	plans, err := b.listPlans()
+	if err != nil {
+		return err
+	}
+	for _, p := range plans {
+		if p.Name == name {
+			_, err = fmt.Fprintln(b.out, describePlan(p))
+		}
+	}
+	return err
+}
+
+func list(s string) []string {
+	var out []string
+	for _, v := range strings.Split(s, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCronScript(t *testing.T) {
@@ -51,5 +52,41 @@ func TestParseCronSchedule(t *testing.T) {
 		if _, err := ParseCronSchedule(bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("ParseCronSchedule(%q) = %v, want invalid", bad, err)
 		}
+	}
+}
+
+func TestCronScheduleLast(t *testing.T) {
+	// Thursday 3 December 2026, 14:37:20.
+	now := time.Date(2026, 12, 3, 14, 37, 20, 0, time.UTC)
+	for schedule, want := range map[string]time.Time{
+		"every 15m":              time.Date(2026, 12, 3, 14, 30, 0, 0, time.UTC),
+		"every 1m":               time.Date(2026, 12, 3, 14, 37, 0, 0, time.UTC),
+		"hourly at :37":          time.Date(2026, 12, 3, 14, 37, 0, 0, time.UTC),
+		"hourly at :45":          time.Date(2026, 12, 3, 13, 45, 0, 0, time.UTC),
+		"daily at 03:00":         time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC),
+		"daily at 23:30":         time.Date(2026, 12, 2, 23, 30, 0, 0, time.UTC),
+		"weekly on Thu at 14:00": time.Date(2026, 12, 3, 14, 0, 0, 0, time.UTC),
+		"weekly on Thu at 15:00": time.Date(2026, 11, 26, 15, 0, 0, 0, time.UTC),
+		"weekly on Sun at 04:00": time.Date(2026, 11, 29, 4, 0, 0, 0, time.UTC),
+		"weekly on Fri at 00:00": time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC),
+	} {
+		c, err := ParseCronSchedule(schedule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Last(now); !got.Equal(want) {
+			t.Errorf("%s: Last = %v, want %v", schedule, got, want)
+		}
+	}
+
+	// In a zone with a DST change the daily time stays on the wall clock.
+	ljubljana, err := time.LoadLocation("Europe/Ljubljana")
+	if err != nil {
+		t.Skip("no zone data")
+	}
+	c, _ := ParseCronSchedule("daily at 03:00")
+	after := time.Date(2026, 3, 29, 12, 0, 0, 0, ljubljana)
+	if got := c.Last(after); got.Hour() != 3 || got.Day() != 29 {
+		t.Errorf("across DST: %v", got)
 	}
 }

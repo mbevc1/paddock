@@ -60,6 +60,8 @@ type Host struct {
 	DiskSpace func(path string) (avail, size uint64, err error)
 	// Version is the agent's version, recorded in backup manifests.
 	Version string
+	// Zone is the time zone backup plans' schedules are read in; nil means the server's.
+	Zone *time.Location
 
 	// mu serializes host changes, so two operations never interleave edits and reloads of
 	// shared services such as the front Apache.

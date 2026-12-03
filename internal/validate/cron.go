@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Cron job bounds.
@@ -119,4 +120,38 @@ func cronTime(s string) (hour, minute int, ok bool) {
 	hour, _ = strconv.Atoi(m[1])
 	minute, _ = strconv.Atoi(m[2])
 	return hour, minute, true
+}
+
+// Last returns the latest time at or before t, to the minute and in t's time zone, at which the
+// schedule falls due. "every Nm" falls due at the minutes of each hour divisible by N, as
+// systemd's *:0/N does.
+func (c CronSchedule) Last(t time.Time) time.Time {
+	t = t.Truncate(time.Minute)
+	at := func(day time.Time) time.Time {
+		return time.Date(day.Year(), day.Month(), day.Day(), c.Hour, c.Minute, 0, 0, t.Location())
+	}
+	switch c.Kind {
+	case "every":
+		return t.Add(-time.Duration(t.Minute()%c.Every) * time.Minute)
+	case "hourly":
+		last := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), c.Minute, 0, 0, t.Location())
+		if last.After(t) {
+			last = last.Add(-time.Hour)
+		}
+		return last
+	case "daily":
+		last := at(t)
+		if last.After(t) {
+			last = at(t.AddDate(0, 0, -1))
+		}
+		return last
+	}
+	want := time.Weekday((slices.Index(CronWeekdays, c.Weekday) + 1) % 7)
+	for back := 0; back <= 7; back++ {
+		day := t.AddDate(0, 0, -back)
+		if last := at(day); day.Weekday() == want && !last.After(t) {
+			return last
+		}
+	}
+	return at(t.AddDate(0, 0, -7))
 }

@@ -33,7 +33,14 @@ func TestRun(t *testing.T) {
 		{name: "backup unknown subcommand", args: []string{"backup", "restore"}, wantCode: 1, wantStderr: "usage: paddock backup"},
 		{name: "backup run without vhost", args: []string{"backup", "run"}, wantCode: 1, wantStderr: "usage: paddock backup"},
 		{name: "backup run bad vhost", args: []string{"backup", "run", "../x"}, wantCode: 1, wantStderr: "vhost"},
+		{name: "backup run bad plan", args: []string{"backup", "run", "-plan", "a b"}, wantCode: 1, wantStderr: "plan name"},
 		{name: "backup location bad path", args: []string{"backup", "location", "/etc/x"}, wantCode: 1, wantStderr: "lies in /etc"},
+		{name: "backup run vhost and plan", args: []string{"backup", "run", "-plan", "nightly", "v00001"}, wantCode: 1, wantStderr: "usage: paddock backup"},
+		{name: "backup plans with arguments", args: []string{"backup", "plans", "x"}, wantCode: 1, wantStderr: "usage: paddock backup"},
+		{name: "backup plan without name", args: []string{"backup", "plan", "add"}, wantCode: 1, wantStderr: "usage: paddock backup"},
+		{name: "backup plan bad name", args: []string{"backup", "plan", "add", "-x"}, wantCode: 1, wantStderr: "plan name"},
+		{name: "backup plan unknown verb", args: []string{"backup", "plan", "rename", "nightly"}, wantCode: 1, wantStderr: "usage: paddock backup"},
+		{name: "backup plan add without schedule", args: []string{"backup", "plan", "add", "nightly"}, wantCode: 1, wantStderr: "needs -schedule"},
 		{name: "agent with stray argument", args: []string{"agent", "extra"}, wantCode: 1, wantStderr: "unexpected arguments"},
 	}
 	for _, tt := range tests {

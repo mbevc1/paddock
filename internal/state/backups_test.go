@@ -61,6 +61,16 @@ func TestBackupRecords(t *testing.T) {
 	if err != nil || latest.ID != three || latest.PlanID != 7 || latest.Linked != 3 {
 		t.Errorf("latest = %+v, %v", latest, err)
 	}
+	dbOnly := start("v00012/20261206-030000", 7, at.Add(72*time.Hour))
+	if err := s.FinishBackup(ctx, dbOnly, BackupOK, "", BackupStats{Bytes: 9}, at.Add(72*time.Hour+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if latest, _ := s.LatestBackup(ctx, 12, "/var/backups/paddock"); latest.ID != three {
+		t.Errorf("a backup without files is the latest to link to: %+v", latest)
+	}
+	if err := s.DeleteBackupRecord(ctx, dbOnly); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.LatestBackup(ctx, 12, "/mnt/backups"); !errors.Is(err, ErrNotFound) {
 		t.Error("a backup in another location counts as the latest")
 	}

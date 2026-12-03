@@ -2,6 +2,7 @@ package validate
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,19 @@ func TestBackupLocation(t *testing.T) {
 		"/mnt/back ups", "/mnt/back\nups", "/mnt/b\\c"} {
 		if err := BackupLocation(bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("BackupLocation(%q) = %v, want ErrInvalid", bad, err)
+		}
+	}
+}
+
+func TestBackupPlanName(t *testing.T) {
+	for _, ok := range []string{"nightly", "Weekly", "offsite-2", "a.b_c"} {
+		if err := BackupPlanName(ok); err != nil {
+			t.Errorf("BackupPlanName(%q) = %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "-x", "with space", "a/b", strings.Repeat("a", 41)} {
+		if err := BackupPlanName(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("BackupPlanName(%q) = %v", bad, err)
 		}
 	}
 }
