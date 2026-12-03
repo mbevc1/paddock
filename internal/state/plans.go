@@ -17,7 +17,9 @@ const (
 )
 
 // BackupPlan is a schedule of backups (§17.3). Targets are owner IDs for ScopeOwners and vhost
-// numbers for ScopeVhosts. QueuedAt is the due time the plan last ran for.
+// numbers for ScopeVhosts. Files and Databases choose what each vhost's backup holds; with
+// neither the plan backs up no vhost. Server adds the server backup (§17.4). QueuedAt is the
+// due time the plan last ran for.
 type BackupPlan struct {
 	ID        int64
 	Name      string
@@ -27,6 +29,7 @@ type BackupPlan struct {
 	Keep      int
 	Files     bool
 	Databases bool
+	Server    bool
 	Enabled   bool
 	QueuedAt  time.Time
 }
@@ -40,6 +43,8 @@ func boolInt(b bool) int {
 
 func (p BackupPlan) check() error {
 	switch {
+	case !p.Files && !p.Databases && !p.Server:
+		return fmt.Errorf("%w: plan %s backs up nothing", ErrConflict, p.Name)
 	case !slices.Contains([]string{ScopeAll, ScopeOwners, ScopeVhosts}, p.Scope):
 		return fmt.Errorf("%w: plan scope %q", ErrConflict, p.Scope)
 	case p.Scope == ScopeAll && len(p.Targets) > 0, p.Scope != ScopeAll && len(p.Targets) == 0:
@@ -55,9 +60,9 @@ func (s *Store) CreateBackupPlan(ctx context.Context, p BackupPlan) (int64, erro
 	}
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO backup_plans (name, scope, schedule, keep, files, databases, enabled, queued_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, p.Name, p.Scope, p.Schedule, p.Keep, boolInt(p.Files), boolInt(p.Databases),
-			boolInt(p.Enabled), p.QueuedAt.UTC().Format(time.RFC3339Nano))
+		res, err := tx.ExecContext(ctx, `INSERT INTO backup_plans (name, scope, schedule, keep, files, databases, server, enabled,
+			queued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.Name, p.Scope, p.Schedule, p.Keep, boolInt(p.Files),
+			boolInt(p.Databases), boolInt(p.Server), boolInt(p.Enabled), p.QueuedAt.UTC().Format(time.RFC3339Nano))
 		if isConstraint(err) {
 			return fmt.Errorf("%w: plan %s", ErrConflict, p.Name)
 		}
@@ -79,8 +84,8 @@ func (s *Store) UpdateBackupPlan(ctx context.Context, p BackupPlan) error {
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE backup_plans SET name = ?, scope = ?, schedule = ?, keep = ?, files = ?,
-			databases = ?, enabled = ? WHERE id = ?`, p.Name, p.Scope, p.Schedule, p.Keep, boolInt(p.Files),
-			boolInt(p.Databases), boolInt(p.Enabled), p.ID)
+			databases = ?, server = ?, enabled = ? WHERE id = ?`, p.Name, p.Scope, p.Schedule, p.Keep, boolInt(p.Files),
+			boolInt(p.Databases), boolInt(p.Server), boolInt(p.Enabled), p.ID)
 		if isConstraint(err) {
 			return fmt.Errorf("%w: plan %s", ErrConflict, p.Name)
 		}
@@ -115,7 +120,7 @@ func (s *Store) SetBackupPlanQueued(ctx context.Context, id int64, at time.Time)
 	return affectedOne(res, err, fmt.Sprintf("plan %d", id))
 }
 
-const planColumns = `id, name, scope, schedule, keep, files, databases, enabled, queued_at`
+const planColumns = `id, name, scope, schedule, keep, files, databases, server, enabled, queued_at`
 
 // ListBackupPlans returns the plans by name.
 func (s *Store) ListBackupPlans(ctx context.Context) ([]BackupPlan, error) {
@@ -159,7 +164,7 @@ func (s *Store) BackupPlanByName(ctx context.Context, name string) (BackupPlan, 
 func scanPlan(row interface{ Scan(...any) error }) (BackupPlan, error) {
 	var p BackupPlan
 	var queued string
-	if err := row.Scan(&p.ID, &p.Name, &p.Scope, &p.Schedule, &p.Keep, &p.Files, &p.Databases, &p.Enabled, &queued); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.Scope, &p.Schedule, &p.Keep, &p.Files, &p.Databases, &p.Server, &p.Enabled, &queued); err != nil {
 		return BackupPlan{}, err
 	}
 	var err error
@@ -185,8 +190,11 @@ func (s *Store) planTargets(ctx context.Context, id int64) ([]int64, error) {
 }
 
 // PlanVhosts returns the active and suspended vhosts a plan covers, by number; targets that
-// no longer exist are left out.
+// no longer exist are left out. A plan of neither files nor databases covers none.
 func (s *Store) PlanVhosts(ctx context.Context, p BackupPlan) ([]Vhost, error) {
+	if !p.Files && !p.Databases {
+		return nil, nil
+	}
 	var all []Vhost
 	switch p.Scope {
 	case ScopeAll:

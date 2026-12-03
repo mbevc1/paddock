@@ -114,16 +114,17 @@ func (s *Store) LatestBackup(ctx context.Context, n int, location string) (Backu
 	return b, err
 }
 
-// ListBackups returns vhost n's backups, newest first.
+// ListBackups returns vhost n's backups, or the server's when n is 0, newest first.
 func (s *Store) ListBackups(ctx context.Context, n int) ([]Backup, error) {
-	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE vhost_n = ? ORDER BY started_at DESC, id DESC`, n)
+	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE vhost_n IS ? ORDER BY started_at DESC, id DESC`,
+		nullInt(int64(n)))
 }
 
-// KeptBackups returns vhost n's finished backups by plan planID, or by hand when it is 0,
-// newest first: the ones that plan's retention counts.
+// KeptBackups returns the finished backups of vhost n, or of the server when n is 0, by plan
+// planID, or by hand when it is 0, newest first: the ones that plan's retention counts.
 func (s *Store) KeptBackups(ctx context.Context, n int, planID int64) ([]Backup, error) {
-	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE vhost_n = ? AND plan_id IS ? AND result = ?
-		ORDER BY started_at DESC, id DESC`, n, nullInt(planID), BackupOK)
+	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE vhost_n IS ? AND plan_id IS ? AND result = ?
+		ORDER BY started_at DESC, id DESC`, nullInt(int64(n)), nullInt(planID), BackupOK)
 }
 
 func (s *Store) backups(ctx context.Context, query string, args ...any) ([]Backup, error) {
@@ -147,4 +148,36 @@ func (s *Store) backups(ctx context.Context, query string, args ...any) ([]Backu
 func (s *Store) DeleteBackupRecord(ctx context.Context, id int64) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM backups WHERE id = ?`, id)
 	return affectedOne(res, err, fmt.Sprintf("backup %d", id))
+}
+
+// BackupTo writes a consistent copy of state.db to path, which must not exist, while the agent
+// keeps using it.
+func (s *Store) BackupTo(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path)
+	return err
+}
+
+// CopyDatabase writes a consistent copy of the SQLite database at src to dst, which must not
+// exist, opening src read-only so a process using it, such as the web process with web.db, is
+// not disturbed.
+func CopyDatabase(ctx context.Context, src, dst string) error {
+	db, err := sql.Open("sqlite", "file:"+src+"?mode=ro")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.ExecContext(ctx, `VACUUM INTO ?`, dst)
+	return err
+}
+
+// Size returns state.db's size in bytes, which a copy of it needs.
+func (s *Store) Size(ctx context.Context) (int64, error) {
+	var pages, size int64
+	if err := s.db.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pages); err != nil {
+		return 0, err
+	}
+	if err := s.db.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&size); err != nil {
+		return 0, err
+	}
+	return pages * size, nil
 }

@@ -683,10 +683,10 @@ The server backup holds what `paddock reconcile --all` cannot rebuild, in `<loca
 | `web.db` | `/var/lib/paddock/web/`, the same way |
 | Web settings | `/etc/paddock/web.env` |
 | Panel certificate cache | `/var/lib/paddock/web/acme/` |
-| mod_md store | the front Apache's ACME account key and certificates |
+| mod_md store | the front Apache's ACME account key and certificates, in `/etc/httpd/md` or `/var/lib/httpd/md`, whichever exist |
 | Uploaded certificates | `/etc/pki/paddock/` |
 | Access account passwords | the `/etc/shadow` entries of `paddock-sftp` members |
-| DB users and passwords | MariaDB's account records for the vhost and `pma_` users |
+| DB users' passwords | the hashes in MariaDB's `mysql.global_priv` of the vhosts' DB users; `pma_` users are temporary and left out |
 | phpMyAdmin secret | `/var/lib/paddock/phpmyadmin/secret` |
 
 It contains admin TOTP secrets, which invariant 5 keeps out of the web process, so the panel shows server backups' status and size but never offers them for download. They are copied off the server as root.
@@ -898,7 +898,8 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Slices: (1) the layout and the hard-linking writer in `internal/transfer`; (2) plans, the scheduler and queue, retention, location and free-space floor, `backup_failed`, `paddock backup location|plans|plan|run`; (3) the server backup and `paddock backup restore-server`; (4) owner restores and the vhost page's Backups section, `paddock backup list|restore`; (5) the admin Backups page.
     - Done: slice 1. `internal/transfer` reads and writes `manifest.json` (refusing any path, link, database or vhost it names outside the vhost), and `Snapshot` writes `WriteTar`'s stream below a backup folder with `files.extract`'s checks, refusing a path twice or below a link it holds, and hard-links a file to the previous backup when its path, size, mtime and exec bit match and the earlier copy is still intact. `state.VhostSettings` gathers what `state.db` holds for `settings.json`.
     - Done: slice 2, first half. `backup_settings` and `backups` in `state.db`; `paddock backup location [PATH]` checks and records a location; `paddock backup run VHOST` backs a vhost up by hand: the files streamed by `paddock transfer tar` as the vhost's user, dumps as the vhost's user, `settings.json` from `state.db`, the manifest last, within the floor, keeping the last 7 by hand, and `backup_failed` on failure. `settings.json` in a backup holds no password hashes or uploaded certificate yet; the server backup and export add those (slices 3 and 6). Nothing runs on its own: plans and their scheduler are the second half, and no plan exists until an admin adds one.
-    - Done: slice 2, second half. `backup_plans` and their targets in `state.db`; `paddock backup plans` and `paddock backup plan add|edit|remove`; `paddock backup run -plan NAME` runs one now; the agent's plan loop runs due plans once a minute, files, databases or both, each plan keeping its own last N per vhost. No plan is created by default. The server item of a plan comes with slice 3.
+    - Done: slice 2, second half. `backup_plans` and their targets in `state.db`; `paddock backup plans` and `paddock backup plan add|edit|remove`; `paddock backup run -plan NAME` runs one now; the agent's plan loop runs due plans once a minute, files, databases or both, each plan keeping its own last N per vhost. No plan is created by default.
+    - Done: slice 3, first half. `paddock backup run server` and a plan's `-server` item back up the items of §17.4 into `<location>/server/<time>/`: `state.db` and `web.db` copied with `VACUUM INTO` (web.db opened read-only), the files and folders that exist, copied with their modes, and `accounts.json` with the SFTP accounts' hashes from `/etc/shadow` and the vhost DB users' from MariaDB; `server.json` last. It needs room above the floor for everything before it starts, keeps its own last N per plan, and a failure records `backup_failed` for the admins.
 - [ ] **T2.4 OIDC login.** §11.2, generic provider configuration, profile linking.
 - [ ] **T2.5 GitHub login.** §11.2.
 - [ ] **T2.6 Invitations.** Single-use, 72 h, link identities on first login.

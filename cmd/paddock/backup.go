@@ -20,9 +20,9 @@ import (
 const backupTimeout = 12 * time.Hour
 
 var errBackupUsage = errors.New(`usage: paddock backup location [PATH]
-       paddock backup run VHOST | -plan NAME
+       paddock backup run VHOST | server | -plan NAME
        paddock backup plans
-       paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-disabled]
+       paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-server] [-disabled]
        paddock backup plan edit NAME [the flags of add to change]
        paddock backup plan remove NAME`)
 
@@ -130,7 +130,7 @@ func (b backupCLI) run(args []string) error {
 		}
 		return nil
 	}
-	if _, err := validate.VhostID(fs.Arg(0)); err != nil {
+	if _, err := validate.VhostID(fs.Arg(0)); err != nil && fs.Arg(0) != ops.ServerBackupDir {
 		return err
 	}
 	var v ops.BackupView
@@ -187,6 +187,12 @@ func describePlan(p ops.BackupPlanView) string {
 	if p.Databases {
 		what = append(what, "databases")
 	}
+	if !p.Files && !p.Databases {
+		covers = "no vhosts"
+	}
+	if p.Server {
+		what = append(what, "the server")
+	}
 	state := "enabled"
 	if !p.Enabled {
 		state = "disabled"
@@ -233,6 +239,7 @@ func (b backupCLI) plan(verb, name string, args []string) error {
 	vhosts := fs.String("vhosts", strings.Join(a.Vhosts, ","), "comma-separated vhosts to back up")
 	files := fs.Bool("files", a.Files, "back up files")
 	databases := fs.Bool("databases", a.Databases, "back up databases")
+	server := fs.Bool("server", a.Server, "also back up the server's own data (§17.4)")
 	disabled := fs.Bool("disabled", !a.Enabled, "keep the plan but do not run it")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -245,7 +252,7 @@ func (b backupCLI) plan(verb, name string, args []string) error {
 	if verb == "add" && !set["schedule"] {
 		return errors.New("a new plan needs -schedule")
 	}
-	a.Schedule, a.Keep, a.Files, a.Databases, a.Enabled = *schedule, *keep, *files, *databases, !*disabled
+	a.Schedule, a.Keep, a.Files, a.Databases, a.Server, a.Enabled = *schedule, *keep, *files, *databases, *server, !*disabled
 	a.Owners, a.Vhosts = list(*owners), list(*vhosts)
 	// Naming one kind of target replaces the other.
 	if set["owners"] && !set["vhosts"] {
