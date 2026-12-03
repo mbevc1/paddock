@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 740" role="img" aria-labelledby="title desc">
   <title id="title">Paddock architecture</title>
-  <desc id="desc">Visitors reach a vhost through the front Apache, which alone may connect to the vhost's backend Apache on its 127.64 loopback address. Owners use the panel, which sends typed requests over a unix socket to the root agent; only the agent writes config, creates databases and reloads units.</desc>
+  <desc id="desc">Visitors reach a vhost through the front Apache, which alone may connect to the vhost's backend Apache on its 127.64 loopback address. Owners use the panel, which sends typed requests over a unix socket to the root agent; only the agent writes config, creates databases, reloads units and writes backups.</desc>
   <style>
     svg { --bg: #ffffff; --fg: #17202b; --muted: #556171; --line: #b9c3cf; --accent: #b5560f; --sand: #e5f0ec; --sand-line: #6f9e90; }
     @media (prefers-color-scheme: dark) {
@@ -166,6 +166,13 @@
   <text class="lbl-c" x="1008" y="384">starts, reloads, stops</text>
 
   <line class="ctl" x1="628" y1="590" x2="628" y2="615" marker-end="url(#ac)"/>
+
+  <path class="box" d="M850 624 V676 A140 7 0 0 0 1130 676 V624"/>
+  <ellipse class="box" cx="990" cy="624" rx="140" ry="7"/>
+  <text class="t" x="990" y="651" text-anchor="middle">backups</text>
+  <text class="m" x="990" y="668" text-anchor="middle">/var/backups/paddock</text>
+  <line class="ctl" x1="738" y1="580" x2="846" y2="640" marker-end="url(#ac)"/>
+  <text class="lbl-c" x="800" y="606" text-anchor="middle">snapshots</text>
 
   <line class="data" x1="228" y1="718" x2="268" y2="718"/>
   <text class="s" x="276" y="722">site and file traffic</text>
