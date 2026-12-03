@@ -308,6 +308,28 @@ func TestBackupLocation(t *testing.T) {
 		_, err := call(bad)
 		wantCode(t, err, api.CodeInvalidArgument)
 	}
+	floor := func(pct int) (BackupLocationView, error) {
+		var v BackupLocationView
+		err := root.Call(ctx, "backup.location", nil, "", BackupLocationArgs{FloorPct: &pct}, &v)
+		return v, err
+	}
+	if v, err := floor(10); err != nil || v != (BackupLocationView{Location: "/mnt/backups", FloorPct: 10}) {
+		t.Errorf("new floor = %+v, %v", v, err)
+	}
+	if v, err := floor(0); err != nil || v.FloorPct != 0 {
+		t.Errorf("no floor = %+v, %v", v, err)
+	}
+	for _, bad := range []int{-5, 91} {
+		_, err := floor(bad)
+		wantCode(t, err, api.CodeInvalidArgument)
+	}
+	// A refused floor leaves a new location unrecorded too.
+	bad := 95
+	wantCode(t, root.Call(ctx, "backup.location", nil, "", BackupLocationArgs{Path: "/srv/other", FloorPct: &bad}, nil), api.CodeInvalidArgument)
+	if v, _ := call(""); v.Location != "/mnt/backups" || v.FloorPct != 0 {
+		t.Errorf("after refused changes = %+v", v)
+	}
+
 	e.host.FS.Owns = func(uint32, int) bool { return false }
 	_, err := call("/srv/backups")
 	wantCode(t, err, api.CodeInvalidArgument)

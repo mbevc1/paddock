@@ -16,6 +16,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/agent/ops"
+	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/system"
 	"github.com/mbevc1/paddock/internal/validate"
 )
@@ -23,9 +24,9 @@ import (
 // backupTimeout bounds one CLI backup: the helper and each dump stop after dumpTimeout.
 const backupTimeout = 12 * time.Hour
 
-var errBackupUsage = errors.New(`usage: paddock backup location [PATH]
+var errBackupUsage = errors.New(`usage: paddock backup location [-floor PERCENT] [PATH]
        paddock backup run VHOST | server | -plan NAME
-       paddock backup plans
+       paddock backup plan list
        paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-server] [-disabled]
        paddock backup plan edit NAME [the flags of add to change]
        paddock backup plan remove NAME
@@ -42,13 +43,17 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return b.location(args[1:])
 	case "run":
 		return b.run(args[1:])
+	// "plans" is how 0.13.0 spelled "plan list".
 	case "plans":
 		if len(args) != 1 {
 			return errBackupUsage
 		}
 		return b.plans()
 	case "plan":
-		if len(args) < 3 {
+		if len(args) == 2 && (args[1] == "list" || args[1] == "ls") {
+			return b.plans()
+		}
+		if len(args) < 3 || args[1] == "list" || args[1] == "ls" {
 			return errBackupUsage
 		}
 		return b.plan(args[1], args[2], args[3:])
@@ -163,6 +168,7 @@ func (b *backupCLI) flags(name string) *flag.FlagSet {
 
 func (b backupCLI) location(args []string) error {
 	fs := b.flags("location")
+	floor := fs.Int("floor", 0, "the share of the location's filesystem, 0 to 90 percent, backups leave free")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -170,6 +176,14 @@ func (b backupCLI) location(args []string) error {
 		return errBackupUsage
 	}
 	var in ops.BackupLocationArgs
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "floor" {
+			in.FloorPct = floor
+		}
+	})
+	if in.FloorPct != nil && (*floor < 0 || *floor > state.MaxBackupFloor) {
+		return fmt.Errorf("-floor is 0 to %d percent", state.MaxBackupFloor)
+	}
 	if fs.NArg() == 1 {
 		if err := validate.BackupLocation(fs.Arg(0)); err != nil {
 			return err

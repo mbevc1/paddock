@@ -28,9 +28,11 @@ const manualKeep = 7
 // maxBackupError bounds the reason a failed backup records.
 const maxBackupError = 300
 
-// BackupLocationArgs are the arguments of backup.location: a new location, or none to read it.
+// BackupLocationArgs are the arguments of backup.location: a new location, a new free-space
+// floor in percent, both, or neither to read them.
 type BackupLocationArgs struct {
-	Path string `json:"path,omitempty"`
+	Path     string `json:"path,omitempty"`
+	FloorPct *int   `json:"floor_pct,omitempty"`
 }
 
 // BackupLocationView is where backups go and the share of its filesystem they leave free.
@@ -62,7 +64,7 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		return backupLocation(ctx, store, h, args.Path)
+		return backupLocation(ctx, store, h, args)
 	}})
 	r.Register(agent.Op{Name: "backup.run", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupRunArgs](c)
@@ -78,14 +80,22 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 	registerRestoreAccounts(r, store, h)
 }
 
-func backupLocation(ctx context.Context, store *state.Store, h *Host, loc string) (any, error) {
-	if loc != "" {
+func backupLocation(ctx context.Context, store *state.Store, h *Host, args BackupLocationArgs) (any, error) {
+	if f := args.FloorPct; f != nil && (*f < 0 || *f > state.MaxBackupFloor) {
+		return nil, api.Errorf(api.CodeInvalidArgument, "the free-space floor is 0 to %d %%", state.MaxBackupFloor)
+	}
+	if loc := args.Path; loc != "" {
 		root, err := h.FS.PrepareBackupLocation(loc)
 		if err != nil {
 			return nil, locationErr(h, loc, err)
 		}
 		_ = root.Close()
 		if err := store.SetBackupLocation(ctx, loc); err != nil {
+			return nil, err
+		}
+	}
+	if args.FloorPct != nil {
+		if err := store.SetBackupFloor(ctx, *args.FloorPct); err != nil {
 			return nil, err
 		}
 	}

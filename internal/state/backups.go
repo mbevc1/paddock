@@ -28,6 +28,18 @@ func (s *Store) SetBackupLocation(ctx context.Context, location string) error {
 	return err
 }
 
+// MaxBackupFloor is the largest share of a filesystem backups may be told to leave free.
+const MaxBackupFloor = 90
+
+// SetBackupFloor records the share of the location's filesystem, in percent, backups leave free.
+func (s *Store) SetBackupFloor(ctx context.Context, pct int) error {
+	if pct < 0 || pct > MaxBackupFloor {
+		return fmt.Errorf("%w: a free-space floor of %d %%", ErrConflict, pct)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE backup_settings SET floor_pct = ? WHERE id = 1`, pct)
+	return err
+}
+
 // Backup results.
 const (
 	BackupRunning = "running"
