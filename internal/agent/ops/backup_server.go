@@ -12,7 +12,9 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
@@ -50,14 +52,26 @@ const (
 	webDBSource = "/var/lib/paddock/web/web.db"
 )
 
-// ServerManifest describes a server backup: what it holds and where each item came from.
+// ServerManifest describes a server backup: what it holds, where each item came from, and the
+// owner, group and mode of every path in it, by name, so a restore sets them right on a host
+// whose IDs differ.
 type ServerManifest struct {
-	Format  int          `json:"format"`
-	Created string       `json:"created"`
-	Host    string       `json:"host"`
-	Version string       `json:"version"`
-	Items   []ServerItem `json:"items"`
-	WebDB   bool         `json:"web_db"`
+	Format  int           `json:"format"`
+	Created string        `json:"created"`
+	Host    string        `json:"host"`
+	Version string        `json:"version"`
+	Items   []ServerItem  `json:"items"`
+	WebDB   bool          `json:"web_db"`
+	Entries []ServerEntry `json:"entries"`
+}
+
+// ServerEntry is one path below the backup folder as its source had it. A user or group with
+// no name on the host is "#" and its number. Links have no mode.
+type ServerEntry struct {
+	Path  string `json:"path"`
+	User  string `json:"user"`
+	Group string `json:"group"`
+	Mode  uint32 `json:"mode,omitempty"`
 }
 
 // Accounts are the password hashes only the host holds: SFTP accounts' from /etc/shadow and
@@ -176,13 +190,24 @@ func writeServerBackup(ctx context.Context, store *state.Store, h *Host, sroot *
 			transfer.ErrSpace, need>>20, settings.Location, settings.FloorPct)
 	}
 
+	names, err := h.FS.idNames()
+	if err != nil {
+		return state.BackupStats{}, h.applyFailed("reading the host's users and groups", err)
+	}
+	var entries []ServerEntry
 	if err := store.BackupTo(ctx, filepath.Join(full, stateDBName)); err != nil {
 		return state.BackupStats{}, h.applyFailed("copying state.db", err)
 	}
+	entries = append(entries, ServerEntry{Path: stateDBName, User: "root", Group: "root", Mode: 0o600})
 	if hasWebDB {
 		if err := state.CopyDatabase(ctx, webDB, filepath.Join(full, webDBName)); err != nil {
 			return state.BackupStats{}, h.applyFailed("copying web.db", err)
 		}
+		e, err := names.entry(webDB, webDBName)
+		if err != nil {
+			return state.BackupStats{}, err
+		}
+		entries = append(entries, e)
 	}
 	stats := state.BackupStats{}
 	for _, name := range []string{stateDBName, webDBName} {
@@ -201,6 +226,11 @@ func writeServerBackup(ctx context.Context, store *state.Store, h *Host, sroot *
 		}
 		stats.Files += n
 		stats.Bytes += written
+		itemEntries, err := names.walk(h.FS.hostPath(it.Source), it.Name)
+		if err != nil {
+			return state.BackupStats{}, h.applyFailed("reading the owners of "+it.Source, err)
+		}
+		entries = append(entries, itemEntries...)
 	}
 
 	accounts, err := readAccounts(ctx, store, h)
@@ -217,7 +247,7 @@ func writeServerBackup(ctx context.Context, store *state.Store, h *Host, sroot *
 
 	host, _ := os.Hostname()
 	m := ServerManifest{Format: transfer.ManifestFormat, Created: h.now().UTC().Format("2006-01-02T15:04:05Z"), Host: host,
-		Version: h.Version, Items: items, WebDB: hasWebDB}
+		Version: h.Version, Items: items, WebDB: hasWebDB, Entries: entries}
 	if body, err = json.Marshal(m); err != nil {
 		return state.BackupStats{}, err
 	}
@@ -374,4 +404,82 @@ WHERE Host = 'localhost' AND User REGEXP '^v[0-9]{5}(_[a-z0-9]{1,8})?$';`+"\n")
 		}
 	}
 	return a, nil
+}
+
+// hostIDs names the host's users and groups by number.
+type hostIDs struct {
+	users, groups map[uint32]string
+}
+
+// idNames reads /etc/passwd and /etc/group.
+func (f *HostFS) idNames() (hostIDs, error) {
+	ids := hostIDs{users: map[uint32]string{}, groups: map[uint32]string{}}
+	for file, into := range map[string]map[uint32]string{"/etc/passwd": ids.users, "/etc/group": ids.groups} {
+		b, err := os.ReadFile(f.hostPath(file))
+		if err != nil {
+			return hostIDs{}, err
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			fields := strings.Split(line, ":")
+			if len(fields) < 3 {
+				continue
+			}
+			id, err := strconv.ParseUint(fields[2], 10, 32)
+			if err != nil {
+				continue
+			}
+			if _, seen := into[uint32(id)]; !seen {
+				into[uint32(id)] = fields[0]
+			}
+		}
+	}
+	return ids, nil
+}
+
+func (ids hostIDs) name(m map[uint32]string, id uint32) string {
+	if n, ok := m[id]; ok {
+		return n
+	}
+	return "#" + strconv.FormatUint(uint64(id), 10)
+}
+
+// entry records the owner, group and mode of the host path src as name in the backup.
+func (ids hostIDs) entry(src, name string) (ServerEntry, error) {
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return ServerEntry{}, err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return ServerEntry{}, fmt.Errorf("%s has no owner", src)
+	}
+	e := ServerEntry{Path: name, User: ids.name(ids.users, st.Uid), Group: ids.name(ids.groups, st.Gid)}
+	if fi.Mode()&fs.ModeSymlink == 0 {
+		e.Mode = uint32(fi.Mode().Perm())
+	}
+	return e, nil
+}
+
+// walk records src and, for a folder, everything below it, as name and the paths below name.
+func (ids hostIDs) walk(src, name string) ([]ServerEntry, error) {
+	var out []ServerEntry
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && !d.Type().IsRegular() && d.Type()&fs.ModeSymlink == 0 {
+			return nil
+		}
+		e, err := ids.entry(p, path.Join(name, filepath.ToSlash(rel)))
+		if err != nil {
+			return err
+		}
+		out = append(out, e)
+		return nil
+	})
+	return out, err
 }

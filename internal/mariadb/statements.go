@@ -2,6 +2,7 @@ package mariadb
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -266,4 +267,32 @@ func writeGrants(verb, prep, vhostID string, databases, writeUsers []string) ([]
 func AllDatabaseSizes() string {
 	return stmts("SELECT table_schema, COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables" +
 		" WHERE table_schema REGEXP '^v[0-9]{5}_' GROUP BY table_schema")
+}
+
+// nativeHash is mysql_native_password's stored form, as mysql.global_priv holds it.
+var nativeHash = regexp.MustCompile(`^\*[0-9A-F]{40}$`)
+
+// SetPrimaryHash gives a vhost's primary user a stored password hash, as a server backup holds
+// it, and keeps unix_socket.
+func SetPrimaryHash(vhostID, hash string) (string, error) {
+	acct, err := Account(vhostID)
+	if err != nil {
+		return "", err
+	}
+	if !nativeHash.MatchString(hash) {
+		return "", fmt.Errorf("%w: password hash of %s", ErrInvalidName, vhostID)
+	}
+	return stmts(fmt.Sprintf("ALTER USER %s IDENTIFIED VIA unix_socket OR mysql_native_password USING %s", acct, String(hash))), nil
+}
+
+// SetHash gives an extra user a stored password hash.
+func SetHash(name, hash string) (string, error) {
+	acct, err := Account(name)
+	if err != nil {
+		return "", err
+	}
+	if !nativeHash.MatchString(hash) {
+		return "", fmt.Errorf("%w: password hash of %s", ErrInvalidName, name)
+	}
+	return stmts(fmt.Sprintf("ALTER USER %s IDENTIFIED BY PASSWORD %s", acct, String(hash))), nil
 }
