@@ -33,3 +33,13 @@ func BackupLocation(p string) error {
 	}
 	return nil
 }
+
+var backupPlanPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`)
+
+// BackupPlanName checks a backup plan's name, such as "nightly" or "weekly-offsite".
+func BackupPlanName(name string) error {
+	if !backupPlanPattern.MatchString(name) {
+		return invalid("plan name %q: start with a letter or digit, then up to 39 letters, digits, dots, dashes or underscores", name)
+	}
+	return nil
+}

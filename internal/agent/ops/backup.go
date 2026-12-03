@@ -54,8 +54,8 @@ type BackupView struct {
 	Bytes    int64  `json:"bytes"`
 }
 
-// registerBackups adds backup.location and backup.run for the root CLI (§17.8). Nothing runs a
-// backup on its own yet: plans come with their scheduler.
+// registerBackups adds backup.location, backup.run and the plan operations for the root CLI
+// (§17.8).
 func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "backup.location", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupLocationArgs](c)
@@ -69,8 +69,9 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		return BackupVhost(ctx, store, h, args.VhostID, 0, manualKeep)
+		return BackupVhost(ctx, store, h, args.VhostID, 0, manualKeep, BackupContents{Files: true, Databases: true})
 	}})
+	registerBackupPlans(r, store, h)
 }
 
 func backupLocation(ctx context.Context, store *state.Store, h *Host, loc string) (any, error) {
@@ -114,10 +115,16 @@ func (h *Host) diskSpace(p string) (avail, size uint64, err error) {
 	return st.Bavail * bs, st.Blocks * bs, nil
 }
 
+// BackupContents choose what a backup holds: the vhost's files, its databases, or both.
+type BackupContents struct {
+	Files     bool
+	Databases bool
+}
+
 // BackupVhost backs up one vhost into the backup location (§17.5), by plan planID or by hand
 // when it is 0, then removes that plan's backups of the vhost beyond the newest keep. A failure
 // removes the unfinished folder and records backup_failed for the vhost's owner and the admins.
-func BackupVhost(ctx context.Context, store *state.Store, h *Host, vhostID string, planID int64, keep int) (BackupView, error) {
+func BackupVhost(ctx context.Context, store *state.Store, h *Host, vhostID string, planID int64, keep int, what BackupContents) (BackupView, error) {
 	n, err := validate.VhostID(vhostID)
 	if err != nil {
 		return BackupView{}, invalidArg(err)
@@ -167,7 +174,7 @@ func BackupVhost(ctx context.Context, store *state.Store, h *Host, vhostID strin
 		return BackupView{}, err
 	}
 
-	stats, err := writeVhostBackup(ctx, store, h, sv, vroot, dir, settings)
+	stats, err := writeVhostBackup(ctx, store, h, sv, vroot, dir, settings, what)
 	switch {
 	case errors.Is(err, transfer.ErrSpace):
 		err = api.Errorf(api.CodeLimitExceeded, "%v", err)
@@ -227,7 +234,8 @@ func backupReason(err error) string {
 
 // writeVhostBackup writes the files, database dumps, settings and, last, the manifest of one
 // backup into dir below vroot, within the space the location's floor leaves.
-func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, vroot *os.Root, dir string, settings state.BackupSettings) (state.BackupStats, error) {
+func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, vroot *os.Root, dir string,
+	settings state.BackupSettings, what BackupContents) (state.BackupStats, error) {
 	avail, size, err := h.diskSpace(h.FS.hostPath(settings.Location))
 	if err != nil {
 		return state.BackupStats{}, h.applyFailed("reading the free space of "+settings.Location, err)
@@ -241,25 +249,30 @@ func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state
 	}
 	budget := int64(min(avail-floor, math.MaxInt64))
 
-	var prev *transfer.Previous
-	if last, err := store.LatestBackup(ctx, sv.N, settings.Location); err == nil {
-		lastDir := path.Base(last.Folder)
-		if m, err := transfer.ReadManifest(vroot, lastDir); err == nil {
-			prev = &transfer.Previous{Dir: lastDir, Files: m.Files}
-		} else {
-			h.logger().Warn("the previous backup cannot be linked to", "vhost", sv.ID, "folder", last.Folder, "err", err)
+	var snap transfer.SnapshotResult
+	if what.Files {
+		var prev *transfer.Previous
+		if last, err := store.LatestBackup(ctx, sv.N, settings.Location); err == nil {
+			lastDir := path.Base(last.Folder)
+			if m, err := transfer.ReadManifest(vroot, lastDir); err == nil {
+				prev = &transfer.Previous{Dir: lastDir, Files: m.Files}
+			} else {
+				h.logger().Warn("the previous backup cannot be linked to", "vhost", sv.ID, "folder", last.Folder, "err", err)
+			}
 		}
-	}
-
-	snap, err := snapshotFiles(ctx, store, h, sv, vroot, dir, prev, budget)
-	if err != nil {
+		if snap, err = snapshotFiles(ctx, store, h, sv, vroot, dir, prev, budget); err != nil {
+			return state.BackupStats{}, err
+		}
+		budget -= snap.Bytes
+	} else if err := vroot.Mkdir(dir, 0o700); err != nil {
 		return state.BackupStats{}, err
 	}
-	budget -= snap.Bytes
 
-	databases, err := store.ListDatabases(ctx, sv.N)
-	if err != nil {
-		return state.BackupStats{}, err
+	var databases []string
+	if what.Databases {
+		if databases, err = store.ListDatabases(ctx, sv.N); err != nil {
+			return state.BackupStats{}, err
+		}
 	}
 	if len(databases) > 0 {
 		if err := vroot.Mkdir(path.Join(dir, transfer.DBDir), 0o700); err != nil {

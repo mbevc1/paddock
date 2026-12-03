@@ -602,7 +602,7 @@ Use these until told otherwise; each is a setting, not a code path.
 - **Access accounts:** SFTP only, which SCP clients also use; no shell or FTP access.
 - **PHP:** the admin installs versions from the panel after the first login (8.3 and 8.4 suggested); new vhosts default to 8.3.
 - **Admin IP allowlist:** off by default, configurable in server settings; when set, admin logins from other addresses are refused by the web process.
-- **Backups (phase 2):** a "Nightly" plan for all vhosts and the server at 03:00 keeping 7, in `/var/backups/paddock/` with a 15 % free-space floor (§17); off-host targets come later.
+- **Backups (phase 2):** no plan until an admin adds one (a nightly plan at 03:00 keeping 7 is the suggested start), in `/var/backups/paddock/` with a 15 % free-space floor (§17); off-host targets come later.
 - **Panel hostname:** given to `bootstrap.sh --hostname`; for the test VM use any name that resolves to it.
 - **Repository owner:** `<owner>` stays a placeholder until set.
 
@@ -669,9 +669,9 @@ An admin defines backup plans on the Backups page or with `paddock backup plan`:
 | Keep | the last N backups per item |
 | Contents | files, databases, or both |
 
-"All vhosts" and owner selections include vhosts created later. A vhost may be in several plans, for example nightly keeping 7 and weekly keeping 4; their backups share links. A fresh install has one plan, "Nightly": all vhosts and the server, daily at 03:00, keep 7, files and databases.
+"All vhosts" and owner selections include vhosts created later. A vhost may be in several plans, for example nightly keeping 7 and weekly keeping 4; their backups share links. A fresh install has no plan, so nothing is backed up until an admin adds one; the suggested start is `paddock backup plan add nightly -schedule "daily at 03:00"` (all vhosts, keep 7, files and databases).
 
-The agent checks plans every minute and puts due items on one server-wide queue, run one at a time at nice 10 and idle IO; an item already queued or running is not queued again. A vhost being backed up carries the busy mark of database imports and exports. Admins can back up any item at once ("Back up now", `paddock backup run`). Owners do not create plans; the vhost page shows which plans cover the vhost.
+The agent checks plans every minute, in the server's time zone, and runs each due plan's vhosts one after another in a single loop, so no two backups overlap; the helper and dumps run at nice 10 and idle IO. A plan runs once for its latest due time, however many passed while the agent was down, and a new plan waits for its next due time. A vhost being backed up carries the busy mark of database imports and exports. Admins can back up any item at once ("Back up now", `paddock backup run`). Owners do not create plans; the vhost page shows which plans cover the vhost.
 
 ### 17.4 Server backup
 
@@ -719,8 +719,10 @@ Every backup action the panel offers has a root CLI equivalent that calls the sa
 ```
 paddock backup location [PATH]
 paddock backup plans
-paddock backup plan add|edit|remove ...
-paddock backup run [--plan NAME] [VHOST|server]
+paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-disabled]
+paddock backup plan edit NAME [the flags of add to change]
+paddock backup plan remove NAME
+paddock backup run VHOST | -plan NAME
 paddock backup list [VHOST|server]
 paddock backup restore VHOST BACKUP [--files public|private|all] [--db NAME]
 paddock backup restore-server BACKUP
@@ -896,6 +898,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Slices: (1) the layout and the hard-linking writer in `internal/transfer`; (2) plans, the scheduler and queue, retention, location and free-space floor, `backup_failed`, `paddock backup location|plans|plan|run`; (3) the server backup and `paddock backup restore-server`; (4) owner restores and the vhost page's Backups section, `paddock backup list|restore`; (5) the admin Backups page.
     - Done: slice 1. `internal/transfer` reads and writes `manifest.json` (refusing any path, link, database or vhost it names outside the vhost), and `Snapshot` writes `WriteTar`'s stream below a backup folder with `files.extract`'s checks, refusing a path twice or below a link it holds, and hard-links a file to the previous backup when its path, size, mtime and exec bit match and the earlier copy is still intact. `state.VhostSettings` gathers what `state.db` holds for `settings.json`.
     - Done: slice 2, first half. `backup_settings` and `backups` in `state.db`; `paddock backup location [PATH]` checks and records a location; `paddock backup run VHOST` backs a vhost up by hand: the files streamed by `paddock transfer tar` as the vhost's user, dumps as the vhost's user, `settings.json` from `state.db`, the manifest last, within the floor, keeping the last 7 by hand, and `backup_failed` on failure. `settings.json` in a backup holds no password hashes or uploaded certificate yet; the server backup and export add those (slices 3 and 6). Nothing runs on its own: plans and their scheduler are the second half, and no plan exists until an admin adds one.
+    - Done: slice 2, second half. `backup_plans` and their targets in `state.db`; `paddock backup plans` and `paddock backup plan add|edit|remove`; `paddock backup run -plan NAME` runs one now; the agent's plan loop runs due plans once a minute, files, databases or both, each plan keeping its own last N per vhost. No plan is created by default. The server item of a plan comes with slice 3.
 - [ ] **T2.4 OIDC login.** §11.2, generic provider configuration, profile linking.
 - [ ] **T2.5 GitHub login.** §11.2.
 - [ ] **T2.6 Invitations.** Single-use, 72 h, link identities on first login.

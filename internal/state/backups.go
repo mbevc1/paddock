@@ -102,11 +102,12 @@ func (s *Store) FinishBackup(ctx context.Context, id int64, result, msg string, 
 	return affectedOne(res, err, fmt.Sprintf("backup %d", id))
 }
 
-// LatestBackup returns vhost n's newest finished backup in location, which a new one links
-// unchanged files to.
+// LatestBackup returns vhost n's newest finished backup of files in location, which a new one
+// links unchanged files to.
 func (s *Store) LatestBackup(ctx context.Context, n int, location string) (Backup, error) {
 	b, err := scanBackup(s.db.QueryRowContext(ctx, `SELECT `+backupColumns+` FROM backups
-		WHERE vhost_n = ? AND location = ? AND result = ? ORDER BY started_at DESC, id DESC LIMIT 1`, n, location, BackupOK))
+		WHERE vhost_n = ? AND location = ? AND result = ? AND files > 0 ORDER BY started_at DESC, id DESC LIMIT 1`,
+		n, location, BackupOK))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Backup{}, fmt.Errorf("%w: backup of vhost %d", ErrNotFound, n)
 	}
