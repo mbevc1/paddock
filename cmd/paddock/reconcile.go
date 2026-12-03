@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"time"
@@ -18,11 +17,11 @@ var errReconcileUsage = errors.New("usage: paddock reconcile -all")
 
 // runReconcile asks the agent, as root, to re-render and re-apply everything in state.db.
 func runReconcile(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("reconcile", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlags("reconcile", "paddock reconcile -all [-socket PATH]",
+		"Ask the agent, as root, to re-render and re-apply every vhost's files and units from state.db.", stderr)
 	all := fs.Bool("all", false, "reconcile every vhost")
 	socket := fs.String("socket", agent.SocketPath, "agent socket path")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if !*all || fs.NArg() > 0 {

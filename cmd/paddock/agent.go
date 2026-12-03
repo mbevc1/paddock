@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -27,12 +26,12 @@ const (
 )
 
 func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
-	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+	fs := newFlags("agent", "paddock agent [flags]",
+		"Run the root agent on its socket. It makes every change to the host; systemd starts it as paddock-agent.", stderr)
 	socket := fs.String("socket", agent.SocketPath, "agent socket path")
 	statePath := fs.String("state", defaultStatePath, "state database path")
 	webUser := fs.String("web-user", "paddock", "user the web process runs as")
-	if err := fs.Parse(args); err != nil {
+	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
