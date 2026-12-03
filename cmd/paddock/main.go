@@ -57,7 +57,8 @@ func usage(w io.Writer) {
 		fmt.Fprintf(w, "  %-13s %s\n", c.name, c.summary)
 	}
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Run paddock help <command>, or a command with -h, for its arguments and flags.")
+	fmt.Fprintln(w, "Run paddock help <command>, or a command with -h, for its arguments and flags;")
+	fmt.Fprintln(w, "paddock -v, -version or --version prints the version.")
 }
 
 // run returns the process exit code: 0 on success, 1 when a command fails, 2 on usage errors.
@@ -67,6 +68,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	name := args[0]
+	if slices.Contains([]string{"-v", "-version", "--version"}, name) {
+		name, args = "version", []string{"version"}
+	}
 	if slices.Contains(helpArgs, name) {
 		if len(args) == 1 {
 			usage(stdout)
