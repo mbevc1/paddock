@@ -21,7 +21,8 @@ const maxBackupKeep = 366
 const BackupPlanInterval = time.Minute
 
 // BackupPlanArgs describe a plan for backup.plan.add and backup.plan.edit (§17.3). With no
-// owners and no vhosts it covers every vhost; owners and vhosts do not mix.
+// owners and no vhosts it covers every vhost; owners and vhosts do not mix. Server adds the
+// server backup; a plan of neither files nor databases backs up only the server.
 type BackupPlanArgs struct {
 	Name      string   `json:"name"`
 	Schedule  string   `json:"schedule"`
@@ -30,6 +31,7 @@ type BackupPlanArgs struct {
 	Vhosts    []string `json:"vhosts,omitempty"`
 	Files     bool     `json:"files"`
 	Databases bool     `json:"databases"`
+	Server    bool     `json:"server"`
 	Enabled   bool     `json:"enabled"`
 }
 
@@ -148,13 +150,15 @@ func planFromArgs(ctx context.Context, store *state.Store, a BackupPlanArgs) (st
 	switch {
 	case a.Keep < 1 || a.Keep > maxBackupKeep:
 		return state.BackupPlan{}, api.Errorf(api.CodeInvalidArgument, "a plan keeps 1 to %d backups", maxBackupKeep)
-	case !a.Files && !a.Databases:
-		return state.BackupPlan{}, api.Errorf(api.CodeInvalidArgument, "a plan backs up files, databases or both")
+	case !a.Files && !a.Databases && !a.Server:
+		return state.BackupPlan{}, api.Errorf(api.CodeInvalidArgument, "a plan backs up files, databases, the server, or a mix")
+	case !a.Files && !a.Databases && len(a.Owners)+len(a.Vhosts) > 0:
+		return state.BackupPlan{}, api.Errorf(api.CodeInvalidArgument, "a plan of neither files nor databases backs up no vhosts")
 	case len(a.Owners) > 0 && len(a.Vhosts) > 0:
 		return state.BackupPlan{}, api.Errorf(api.CodeInvalidArgument, "a plan covers owners or vhosts, not both")
 	}
 	p := state.BackupPlan{Name: a.Name, Scope: state.ScopeAll, Schedule: sched.String(), Keep: a.Keep, Files: a.Files,
-		Databases: a.Databases, Enabled: a.Enabled}
+		Databases: a.Databases, Server: a.Server, Enabled: a.Enabled}
 	if len(a.Owners) > 0 {
 		owners, err := store.ListOwners(ctx)
 		if err != nil {
@@ -199,7 +203,7 @@ func listPlans(ctx context.Context, store *state.Store) ([]BackupPlanView, error
 	out := make([]BackupPlanView, 0, len(plans))
 	for _, p := range plans {
 		v := BackupPlanView{BackupPlanArgs: BackupPlanArgs{Name: p.Name, Schedule: p.Schedule, Keep: p.Keep, Files: p.Files,
-			Databases: p.Databases, Enabled: p.Enabled}, LastDue: p.QueuedAt}
+			Databases: p.Databases, Server: p.Server, Enabled: p.Enabled}, LastDue: p.QueuedAt}
 		for _, t := range p.Targets {
 			switch p.Scope {
 			case state.ScopeOwners:
@@ -218,8 +222,8 @@ func listPlans(ctx context.Context, store *state.Store) ([]BackupPlanView, error
 	return out, nil
 }
 
-// RunBackupPlan backs up each vhost plan p covers, one after another. A vhost that fails does
-// not stop the others; BackupVhost has recorded why.
+// RunBackupPlan backs up each vhost plan p covers, one after another, then the server when the
+// plan includes it. A failure does not stop the rest; BackupVhost and BackupServer record why.
 func RunBackupPlan(ctx context.Context, store *state.Store, h *Host, p state.BackupPlan) (BackupPlanRun, error) {
 	vhosts, err := store.PlanVhosts(ctx, p)
 	if err != nil {
@@ -236,6 +240,14 @@ func RunBackupPlan(ctx context.Context, store *state.Store, h *Host, p state.Bac
 			continue
 		}
 		run.Backups = append(run.Backups, v)
+	}
+	if p.Server && ctx.Err() == nil {
+		v, err := BackupServer(ctx, store, h, p.ID, p.Keep)
+		if err != nil {
+			run.Failed = append(run.Failed, BackupFailure{VhostID: ServerBackupDir, Error: backupReason(err)})
+		} else {
+			run.Backups = append(run.Backups, v)
+		}
 	}
 	return run, nil
 }

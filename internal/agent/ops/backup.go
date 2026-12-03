@@ -39,7 +39,7 @@ type BackupLocationView struct {
 	FloorPct int    `json:"floor_pct"`
 }
 
-// BackupRunArgs are the arguments of backup.run.
+// BackupRunArgs are the arguments of backup.run: a vhost, or "server" for the server backup.
 type BackupRunArgs struct {
 	VhostID string `json:"vhost_id"`
 }
@@ -68,6 +68,9 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 		args, err := agent.DecodeArgs[BackupRunArgs](c)
 		if err != nil {
 			return nil, err
+		}
+		if args.VhostID == ServerBackupDir {
+			return BackupServer(ctx, store, h, 0, manualKeep)
 		}
 		return BackupVhost(ctx, store, h, args.VhostID, 0, manualKeep, BackupContents{Files: true, Databases: true})
 	}})
