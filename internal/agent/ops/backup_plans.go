@@ -35,10 +35,11 @@ type BackupPlanArgs struct {
 	Enabled   bool     `json:"enabled"`
 }
 
-// BackupPlanView is a plan with the due time it last ran for.
+// BackupPlanView is a plan with the due time it last ran for and, when enabled, the next.
 type BackupPlanView struct {
 	BackupPlanArgs
 	LastDue time.Time `json:"last_due"`
+	Next    time.Time `json:"next,omitzero"`
 }
 
 // BackupPlanNameArgs name a plan for backup.plan.remove and backup.plan.run.
@@ -59,12 +60,12 @@ type BackupFailure struct {
 	Error   string `json:"error"`
 }
 
-// registerBackupPlans adds the root CLI's plan operations (§17.8).
+// registerBackupPlans adds the plan operations for admins and root (§17.8).
 func registerBackupPlans(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "backup.plans", Class: agent.ClassRoot, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
-		return listPlans(ctx, store)
+	r.Register(agent.Op{Name: "backup.plans", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		return listPlans(ctx, store, h)
 	}})
-	r.Register(agent.Op{Name: "backup.plan.add", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.plan.add", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupPlanArgs](c)
 		if err != nil {
 			return nil, err
@@ -80,7 +81,7 @@ func registerBackupPlans(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return nil, nil
 	}})
-	r.Register(agent.Op{Name: "backup.plan.edit", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.plan.edit", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupPlanArgs](c)
 		if err != nil {
 			return nil, err
@@ -96,7 +97,7 @@ func registerBackupPlans(r *agent.Registry, store *state.Store, h *Host) {
 		p.ID = old.ID
 		return nil, planErr(store.UpdateBackupPlan(ctx, p))
 	}})
-	r.Register(agent.Op{Name: "backup.plan.remove", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.plan.remove", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupPlanNameArgs](c)
 		if err != nil {
 			return nil, err
@@ -107,7 +108,7 @@ func registerBackupPlans(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return nil, store.DeleteBackupPlan(ctx, p.ID)
 	}})
-	r.Register(agent.Op{Name: "backup.plan.run", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.plan.run", Class: agent.ClassAdmin, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupPlanNameArgs](c)
 		if err != nil {
 			return nil, err
@@ -191,7 +192,7 @@ func planFromArgs(ctx context.Context, store *state.Store, a BackupPlanArgs) (st
 	return p, nil
 }
 
-func listPlans(ctx context.Context, store *state.Store) ([]BackupPlanView, error) {
+func listPlans(ctx context.Context, store *state.Store, h *Host) ([]BackupPlanView, error) {
 	plans, err := store.ListBackupPlans(ctx)
 	if err != nil {
 		return nil, err
@@ -204,6 +205,9 @@ func listPlans(ctx context.Context, store *state.Store) ([]BackupPlanView, error
 	for _, p := range plans {
 		v := BackupPlanView{BackupPlanArgs: BackupPlanArgs{Name: p.Name, Schedule: p.Schedule, Keep: p.Keep, Files: p.Files,
 			Databases: p.Databases, Server: p.Server, Enabled: p.Enabled}, LastDue: p.QueuedAt}
+		if sched, err := validate.ParseCronSchedule(p.Schedule); err == nil && p.Enabled {
+			v.Next = sched.Next(h.now().In(h.zone()))
+		}
 		for _, t := range p.Targets {
 			switch p.Scope {
 			case state.ScopeOwners:

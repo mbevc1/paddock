@@ -75,7 +75,7 @@ func serverEnv(t *testing.T) *env {
 func runServerBackup(t *testing.T, e *env) (BackupView, error) {
 	t.Helper()
 	var v BackupView
-	err := e.client(0).Call(context.Background(), "backup.run", nil, "", BackupRunArgs{VhostID: ServerBackupDir}, &v)
+	err := e.client(0).Await(context.Background(), "backup.run", nil, "", BackupRunArgs{VhostID: ServerBackupDir}, &v)
 	return v, err
 }
 
@@ -204,7 +204,7 @@ func TestServerInPlans(t *testing.T) {
 
 	for range 3 {
 		var run BackupPlanRun
-		if err := root.Call(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: "server"}, &run); err != nil {
+		if err := root.Await(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: "server"}, &run); err != nil {
 			t.Fatal(err)
 		}
 		if len(run.Backups) != 1 || run.Backups[0].VhostID != "server" || len(run.Failed) != 0 {
@@ -229,7 +229,7 @@ func TestServerInPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	var run BackupPlanRun
-	if err := root.Call(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: "everything"}, &run); err != nil {
+	if err := root.Await(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: "everything"}, &run); err != nil {
 		t.Fatal(err)
 	}
 	if len(run.Backups) != 2 || run.Backups[0].VhostID != "v00001" || run.Backups[1].VhostID != "server" {

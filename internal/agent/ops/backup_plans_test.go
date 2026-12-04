@@ -81,8 +81,8 @@ func TestBackupPlanOps(t *testing.T) {
 	unknown.Name = "monthly"
 	wantCode(t, root.Call(ctx, "backup.plan.edit", nil, "", unknown, nil), api.CodeNotFound)
 	wantCode(t, root.Call(ctx, "backup.plan.remove", nil, "", BackupPlanNameArgs{Name: "monthly"}, nil), api.CodeNotFound)
-	wantCode(t, web.Call(ctx, "backup.plans", nil, "", struct{}{}, nil), api.CodeForbidden)
-	wantCode(t, web.Call(ctx, "backup.plan.add", nil, "", nightlyArgs(), nil), api.CodeForbidden)
+	wantCode(t, web.Call(ctx, "backup.plans", nil, "", struct{}{}, nil), api.CodeInvalidArgument)
+	wantCode(t, web.Call(ctx, "backup.plan.add", nil, "", nightlyArgs(), nil), api.CodeInvalidArgument)
 
 	if err := root.Call(ctx, "backup.plan.remove", nil, "", BackupPlanNameArgs{Name: "nightly"}, nil); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestRunDuePlans(t *testing.T) {
 	}
 
 	var run BackupPlanRun
-	if err := e.client(0).Call(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: "nightly"}, &run); err != nil {
+	if err := e.client(0).Await(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: "nightly"}, &run); err != nil {
 		t.Fatal(err)
 	}
 	if len(run.Backups) != 1 || run.Backups[0].VhostID != "v00001" || len(run.Failed) != 0 {
@@ -210,7 +210,7 @@ func TestPlanContents(t *testing.T) {
 	run := func(name string) BackupView {
 		t.Helper()
 		var r BackupPlanRun
-		if err := root.Call(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: name}, &r); err != nil || len(r.Backups) != 1 {
+		if err := root.Await(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: name}, &r); err != nil || len(r.Backups) != 1 {
 			t.Fatalf("run %s = %+v, %v", name, r, err)
 		}
 		e.now = e.now.Add(time.Minute)

@@ -155,3 +155,20 @@ func (c CronSchedule) Last(t time.Time) time.Time {
 	}
 	return at(t.AddDate(0, 0, -7))
 }
+
+// Next returns the earliest time after t, to the minute and in t's time zone, at which the
+// schedule falls due.
+func (c CronSchedule) Next(t time.Time) time.Time {
+	t = t.Truncate(time.Minute)
+	switch c.Kind {
+	case "every":
+		return t.Add(time.Duration(c.Every-t.Minute()%c.Every) * time.Minute)
+	case "hourly":
+		return c.Last(t).Add(time.Hour)
+	case "daily":
+		last := c.Last(t)
+		return time.Date(last.Year(), last.Month(), last.Day()+1, c.Hour, c.Minute, 0, 0, t.Location())
+	}
+	last := c.Last(t)
+	return time.Date(last.Year(), last.Month(), last.Day()+7, c.Hour, c.Minute, 0, 0, t.Location())
+}

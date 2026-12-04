@@ -63,7 +63,7 @@ func backupEnv(t *testing.T) *env {
 func runBackup(t *testing.T, e *env) (BackupView, error) {
 	t.Helper()
 	var v BackupView
-	err := e.client(0).Call(context.Background(), "backup.run", nil, "", BackupRunArgs{VhostID: "v00001"}, &v)
+	err := e.client(0).Await(context.Background(), "backup.run", nil, "", BackupRunArgs{VhostID: "v00001"}, &v)
 	return v, err
 }
 
@@ -152,13 +152,6 @@ func TestBackupRun(t *testing.T) {
 	if kinds := eventKinds(t, e); len(kinds) != 0 {
 		t.Errorf("events = %v", kinds)
 	}
-}
-
-func TestBackupRunIsRootOnly(t *testing.T) {
-	e, web, owner, _ := activeVhost(t)
-	_ = e
-	wantCode(t, web.Call(context.Background(), "backup.run", nil, "", BackupRunArgs{VhostID: "v00001"}, nil), api.CodeForbidden)
-	wantCode(t, web.Call(context.Background(), "backup.run", owner, "", BackupRunArgs{VhostID: "v00001"}, nil), api.CodeForbidden)
 }
 
 func TestBackupRetention(t *testing.T) {
@@ -256,8 +249,8 @@ func TestBackupFailures(t *testing.T) {
 	wantCode(t, func() error { _, err := runBackup(t, e); return err }(), api.CodeConflict)
 	delete(e.host.dumping, "v00001")
 	var v BackupView
-	wantCode(t, e.client(0).Call(ctx, "backup.run", nil, "", BackupRunArgs{VhostID: "v00009"}, &v), api.CodeNotFound)
-	wantCode(t, e.client(0).Call(ctx, "backup.run", nil, "", BackupRunArgs{VhostID: "../x"}, &v), api.CodeInvalidArgument)
+	wantCode(t, e.client(0).Await(ctx, "backup.run", nil, "", BackupRunArgs{VhostID: "v00009"}, &v), api.CodeNotFound)
+	wantCode(t, e.client(0).Await(ctx, "backup.run", nil, "", BackupRunArgs{VhostID: "../x"}, &v), api.CodeInvalidArgument)
 }
 
 // backupEnvFrom finishes backupEnv on an env whose earlier rules decide the helper or dump.

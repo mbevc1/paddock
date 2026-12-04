@@ -56,17 +56,17 @@ type BackupView struct {
 	Bytes    int64  `json:"bytes"`
 }
 
-// registerBackups adds backup.location, backup.run and the plan operations for the root CLI
-// (§17.8).
+// registerBackups adds the backup operations, which admins call from the panel and root from
+// the CLI (§17.8).
 func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "backup.location", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.location", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupLocationArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return backupLocation(ctx, store, h, args)
 	}})
-	r.Register(agent.Op{Name: "backup.run", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.run", Class: agent.ClassAdmin, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupRunArgs](c)
 		if err != nil {
 			return nil, err
@@ -77,6 +77,7 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 		return BackupVhost(ctx, store, h, args.VhostID, 0, manualKeep, BackupContents{Files: true, Databases: true})
 	}})
 	registerBackupPlans(r, store, h)
+	registerBackupStatus(r, store, h)
 	registerRestoreAccounts(r, store, h)
 }
 

@@ -11,9 +11,9 @@ import (
 func TestDescribePlan(t *testing.T) {
 	due := time.Date(2026, 12, 3, 3, 0, 0, 0, time.Local)
 	for want, p := range map[string]ops.BackupPlanView{
-		"nightly: daily at 03:00, all vhosts, files and databases, keeps 7, enabled, last due 2026-12-03 03:00": {
+		"nightly: daily at 03:00, all vhosts, files and databases, keeps 7, enabled, last due 2026-12-03 03:00, next 2026-12-04 03:00": {
 			BackupPlanArgs: ops.BackupPlanArgs{Name: "nightly", Schedule: "daily at 03:00", Keep: 7, Files: true, Databases: true, Enabled: true},
-			LastDue:        due},
+			LastDue:        due, Next: due.AddDate(0, 0, 1)},
 		"acme: weekly on Sun at 04:00, owners acme,beta, databases, keeps 4, disabled, last due 2026-12-03 03:00": {
 			BackupPlanArgs: ops.BackupPlanArgs{Name: "acme", Schedule: "weekly on Sun at 04:00", Keep: 4, Owners: []string{"acme", "beta"},
 				Databases: true}, LastDue: due},
@@ -27,6 +27,25 @@ func TestDescribePlan(t *testing.T) {
 		if got := describePlan(p); got != want {
 			t.Errorf("describePlan =\n%s\nwant\n%s", got, want)
 		}
+	}
+}
+
+func TestDescribeRecord(t *testing.T) {
+	for want, r := range map[string]ops.BackupRecordView{
+		"/var/backups/paddock/v00001/20261203-030000 by plan nightly, ok: 120 files, 118 linked, 2.5 MB written": {
+			Location: "/var/backups/paddock", Folder: "v00001/20261203-030000", Plan: "nightly", Result: "ok",
+			Files: 120, Linked: 118, Bytes: 5 << 19},
+		"/var/backups/paddock/server/20261203-030000 by hand, failed: less than 15 % free": {
+			Location: "/var/backups/paddock", Folder: "server/20261203-030000", Result: "failed", Error: "less than 15 % free"},
+		"/var/backups/paddock/v00002/20261203-030000 by hand, running": {
+			Location: "/var/backups/paddock", Folder: "v00002/20261203-030000", Result: "running"},
+	} {
+		if got := describeRecord(r); got != want {
+			t.Errorf("describeRecord =\n%s\nwant\n%s", got, want)
+		}
+	}
+	if got := mebibytes(uint64(3) << 30); got != "3.0 GB" {
+		t.Errorf("mebibytes = %s", got)
 	}
 }
 

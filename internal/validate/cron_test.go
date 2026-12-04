@@ -90,3 +90,27 @@ func TestCronScheduleLast(t *testing.T) {
 		t.Errorf("across DST: %v", got)
 	}
 }
+
+func TestCronScheduleNext(t *testing.T) {
+	// Thursday 3 December 2026, 14:37:20.
+	now := time.Date(2026, 12, 3, 14, 37, 20, 0, time.UTC)
+	for schedule, want := range map[string]time.Time{
+		"every 15m":              time.Date(2026, 12, 3, 14, 45, 0, 0, time.UTC),
+		"every 1m":               time.Date(2026, 12, 3, 14, 38, 0, 0, time.UTC),
+		"hourly at :37":          time.Date(2026, 12, 3, 15, 37, 0, 0, time.UTC),
+		"hourly at :45":          time.Date(2026, 12, 3, 14, 45, 0, 0, time.UTC),
+		"daily at 03:00":         time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC),
+		"daily at 23:30":         time.Date(2026, 12, 3, 23, 30, 0, 0, time.UTC),
+		"weekly on Thu at 14:00": time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC),
+		"weekly on Thu at 15:00": time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC),
+		"weekly on Mon at 04:00": time.Date(2026, 12, 7, 4, 0, 0, 0, time.UTC),
+	} {
+		c, err := ParseCronSchedule(schedule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Next(now); !got.Equal(want) {
+			t.Errorf("%s: Next = %v, want %v", schedule, got, want)
+		}
+	}
+}
