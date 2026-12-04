@@ -49,7 +49,7 @@
     <fieldset><legend>PHP versions (none ticked: all installed)</legend>
       {{range .Data.PHPVersions}}<label class="check"><input type="checkbox" name="php_versions" value="{{.}}"{{if has $l.PHPVersions .}} checked{{end}}> {{.}}{{if retired .}} (retired){{end}}</label>{{end}}
     </fieldset>
-    <label>Your TOTP code (optional) <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>
+    {{if not $.Unlocked}}<label>Your TOTP code <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>{{end}}
     <button type="submit">Save limits</button>
   </form>
 </section>
@@ -58,7 +58,7 @@
   <p>Only owners without vhosts can be deleted.</p>
   <form method="post" action="/admin/owners/{{$o.ID}}/delete" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
     <button type="submit">Delete owner</button>
   </form>
 </section>

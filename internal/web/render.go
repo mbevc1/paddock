@@ -25,6 +25,9 @@ type Page struct {
 	Data     any
 	// Path is the request's path, which the navigation marks as current.
 	Path string
+	// Unlocked says an admin call made for this page succeeded, so the admin's window is open
+	// and forms need no TOTP code.
+	Unlocked bool
 }
 
 // Active reports whether the page belongs to the section at prefix, for the navigation.
@@ -165,6 +168,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 		p.Identity = identityFrom(r)
 	}
 	p.Path = r.URL.Path
+	if use, ok := r.Context().Value(codeUseKey{}).(*codeUse); ok {
+		p.Unlocked = use.unlocked
+	}
 	if p.Identity != nil && !p.Identity.Pending {
 		if n, err := s.store.UnreadCount(r.Context(), p.Identity.User.ID); err == nil {
 			p.Unread = n

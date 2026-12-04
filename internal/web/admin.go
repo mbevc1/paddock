@@ -39,8 +39,9 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/audit", Perm: PermAudit, Handler: s.auditPage})
 }
 
-// codeUse tracks whether a request already sent its TOTP code to the agent.
-type codeUse struct{ sent bool }
+// codeUse tracks whether a request already sent its TOTP code to the agent, and whether an
+// admin call succeeded, which leaves the admin's window open.
+type codeUse struct{ sent, unlocked bool }
 
 type codeUseKey struct{}
 
@@ -51,21 +52,19 @@ func (s *Server) adminCall(r *http.Request, op string, args, result any) error {
 	id := identityFrom(r)
 	actor := &api.Actor{UserID: id.User.ID, Role: api.RoleAdmin}
 	code := strings.TrimSpace(r.PostFormValue("totp"))
-	if use, ok := r.Context().Value(codeUseKey{}).(*codeUse); ok {
+	use, _ := r.Context().Value(codeUseKey{}).(*codeUse)
+	if use != nil {
 		if use.sent {
 			code = ""
 		} else if code != "" {
 			use.sent = true
 		}
 	}
-	return s.agent.Call(r.Context(), op, actor, code, args, result)
-}
-
-// adminCallWithoutCode runs an admin operation on the open admin window, keeping the form's
-// TOTP code for a later call that needs it.
-func (s *Server) adminCallWithoutCode(r *http.Request, op string, args, result any) error {
-	id := identityFrom(r)
-	return s.agent.Call(r.Context(), op, &api.Actor{UserID: id.User.ID, Role: api.RoleAdmin}, "", args, result)
+	err := s.agent.Call(r.Context(), op, actor, code, args, result)
+	if err == nil && use != nil {
+		use.unlocked = true
+	}
+	return err
 }
 
 // adminRead runs an admin read; when the agent wants a fresh code it shows the unlock form.

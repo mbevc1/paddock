@@ -129,8 +129,7 @@ func changedSettings(r *http.Request) ([]ops.DBSetArgs, error) {
 	return out, nil
 }
 
-// saveSettings applies the changed settings, then restarts MariaDB when asked. A restart needs
-// the form's TOTP code itself, so the settings go through the open admin window without it.
+// saveSettings applies the changed settings, then restarts MariaDB when asked.
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	const back = "/admin/database"
 	changes, err := changedSettings(r)
@@ -138,18 +137,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		redirectError(w, r, back, err.Error())
 		return
 	}
-	restart := r.PostFormValue("restart") != ""
-	if restart && strings.TrimSpace(r.PostFormValue("totp")) == "" {
-		redirectError(w, r, back, "Enter a code from your authenticator to restart MariaDB.")
-		return
-	}
 	for i, c := range changes {
-		var err error
-		if restart {
-			err = s.adminCallWithoutCode(r, "db.server.set", c, nil)
-		} else {
-			err = s.adminCall(r, "db.server.set", c, nil)
-		}
+		err := s.adminCall(r, "db.server.set", c, nil)
 		if err != nil && i > 0 {
 			redirectError(w, r, back, fmt.Sprintf("Saved %d of the changes; %s was not: %s", i, settingText[c.Name][0], agentMessage(err)))
 			return
@@ -159,7 +148,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if restart {
+	if r.PostFormValue("restart") != "" {
 		s.adminJob(w, r, "db.server.restart", struct{}{}, back)
 		return
 	}

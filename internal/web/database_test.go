@@ -51,7 +51,10 @@ func TestDatabasePage(t *testing.T) {
 		`mariadbd[1]: ready for connections`,
 	)
 	wantBody(t, body, `data-confirm="Restart MariaDB? Every vhost loses its database connections for a few seconds."`,
-		`placeholder="TOTP code" autocomplete="one-time-code" required>`, `value="restart" class="warn">Restart MariaDB</button>`)
+		`value="restart" class="warn">Restart MariaDB</button>`)
+	if strings.Contains(body, `name="totp"`) {
+		t.Error("the page asks for a TOTP code while the admin window is open")
+	}
 	for _, unwanted := range []string{`class="banner"`, "expected 127.0.0.1", "expected OFF", `value="upgrade"`} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("a healthy server's page has %q", unwanted)
@@ -166,9 +169,9 @@ func TestDatabaseSettings(t *testing.T) {
 		"was_innodb_buffer_pool_size": {"256"}, "value_innodb_buffer_pool_size": {"512"},
 		"was_max_connections": {"151"}, "value_max_connections": {"151"},
 		"was_slow_query_log": {"OFF"}, "value_slow_query_log": {"ON"},
-		"default_long_query_time": {"on"}, "totp": {"123456"}}
+		"default_long_query_time": {"on"}}
 	wantRedirect(t, b.do("POST", "/admin/database", form), "/admin/database")
-	want := []string{`{"name":"innodb_buffer_pool_size","value":"536870912"} code=123456`, `{"name":"slow_query_log","value":"ON"} code=`,
+	want := []string{`{"name":"innodb_buffer_pool_size","value":"536870912"} code=`, `{"name":"slow_query_log","value":"ON"} code=`,
 		`{"name":"long_query_time","value":""} code=`}
 	if strings.Join(asked, " | ") != strings.Join(want, " | ") || restartCode != "none" {
 		t.Errorf("asked %v, restart %q", asked, restartCode)
@@ -177,19 +180,11 @@ func TestDatabaseSettings(t *testing.T) {
 	asked = nil
 	form.Set("restart", "on")
 	rec := b.do("POST", "/admin/database", form)
-	if got := rec.Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next=%2Fadmin%2Fdatabase" || restartCode != "123456" {
-		t.Errorf("save and restart went to %q with restart code %q", got, restartCode)
-	}
-	if len(asked) != 3 || !strings.HasSuffix(asked[0], "code=") {
-		t.Errorf("the settings used the restart's code: %v", asked)
+	if got := rec.Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next=%2Fadmin%2Fdatabase" || restartCode != "" || len(asked) != 3 {
+		t.Errorf("save and restart went to %q with restart code %q after %v", got, restartCode, asked)
 	}
 
-	asked, restartCode = nil, "none"
-	form.Del("totp")
-	rec = b.do("POST", "/admin/database", form)
-	if !strings.Contains(rec.Header().Get("Location"), "error=") || len(asked) != 0 || restartCode != "none" {
-		t.Errorf("a restart without a code = %q, asked %v", rec.Header().Get("Location"), asked)
-	}
+	asked = nil
 	rec = b.do("POST", "/admin/database", url.Values{"action": {"settings"}, "value_max_allowed_packet": {"1.5"}})
 	if !strings.Contains(rec.Header().Get("Location"), "error=") || len(asked) != 0 {
 		t.Errorf("a fractional MB = %q, asked %d", rec.Header().Get("Location"), len(asked))

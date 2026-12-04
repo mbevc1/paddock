@@ -244,33 +244,6 @@ func (a allowCode) Authorize(_ context.Context, _ *api.Actor, code string) error
 	return nil
 }
 
-// openWindow is a gate for an admin whose window is open: it accepts any code or none.
-type openWindow struct{}
-
-func (openWindow) Authorize(context.Context, *api.Actor, string) error { return nil }
-
-func TestFreshCodeIgnoresTheWindow(t *testing.T) {
-	fresh := echoOp("fresh", ClassAdmin)
-	fresh.FreshCode, fresh.Root = true, true
-	ops := func(s *Server) {
-		s.Gate = openWindow{}
-		s.Registry.Register(fresh)
-		s.Registry.Register(echoOp("adm", ClassAdmin))
-	}
-	admin := &api.Actor{UserID: 1, Role: api.RoleAdmin}
-	h := start(t, webUID, ops)
-	if resp := h.request(api.Request{Op: "adm", Actor: admin}); !resp.OK {
-		t.Fatalf("the open window was refused for an ordinary admin op: %+v", resp)
-	}
-	wantCode(t, h.request(api.Request{Op: "fresh", Actor: admin}), api.CodeTOTPRequired)
-	if resp := h.request(api.Request{Op: "fresh", Actor: admin, AdminTOTP: "246810"}); !resp.OK {
-		t.Errorf("a fresh code was refused: %+v", resp)
-	}
-	if resp := start(t, 0, ops).request(api.Request{Op: "fresh"}); !resp.OK {
-		t.Errorf("root was refused: %+v", resp)
-	}
-}
-
 func TestAdminGateIsConsulted(t *testing.T) {
 	h := start(t, webUID, func(s *Server) {
 		s.Gate = allowCode("246810")
@@ -393,11 +366,10 @@ func TestRegistryPanics(t *testing.T) {
 	r := NewRegistry()
 	r.Register(echoOp("x", ClassOwner))
 	for name, op := range map[string]Op{
-		"duplicate":   echoOp("x", ClassOwner),
-		"no handler":  {Name: "y", Class: ClassOwner},
-		"no class":    {Name: "z", Handler: echoOp("z", ClassOwner).Handler},
-		"root twice":  {Name: "w", Class: ClassRoot, Root: true, Handler: echoOp("w", ClassRoot).Handler},
-		"fresh owner": {Name: "v", Class: ClassOwner, FreshCode: true, Handler: echoOp("v", ClassOwner).Handler},
+		"duplicate":  echoOp("x", ClassOwner),
+		"no handler": {Name: "y", Class: ClassOwner},
+		"no class":   {Name: "z", Handler: echoOp("z", ClassOwner).Handler},
+		"root twice": {Name: "w", Class: ClassRoot, Root: true, Handler: echoOp("w", ClassRoot).Handler},
 	} {
 		func() {
 			defer func() {
