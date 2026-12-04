@@ -1,0 +1,47 @@
+package web
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestAdminMenu(t *testing.T) {
+	_, b := adminOverviewHarness(t)
+	body := b.do("GET", "/admin/php", nil).Body.String()
+	nav := body[strings.Index(body, "<nav>"):strings.Index(body, "</nav>")]
+	for _, want := range []string{`<a href="/admin/owners">Users</a>`, `<a href="/admin/status" aria-current="page">Server</a>`, `<a href="/admin/audit">Audit</a>`} {
+		if !strings.Contains(nav, want) {
+			t.Errorf("menu lacks %q:\n%s", want, nav)
+		}
+	}
+	for _, gone := range []string{">PHP<", ">Backups<", ">Admins<", ">Notifications"} {
+		if strings.Contains(nav, gone) {
+			t.Errorf("the top menu still lists %s", gone)
+		}
+	}
+	wantBody(t, body,
+		`<nav class="tabs" aria-label="Section"><a href="/admin/status">Status</a><a href="/admin/php" aria-current="page">PHP</a><a href="/admin/database">Database</a><a href="/admin/phpmyadmin">phpMyAdmin</a><a href="/admin/backups">Backups</a></nav>`,
+		`<a class="bell" href="/notifications" title="Notifications">`,
+		`<span class="visually-hidden">Notifications</span> <span id="unread" data-stream="/notifications/stream">`,
+	)
+
+	body = b.do("GET", "/admin/admins", nil).Body.String()
+	wantBody(t, body, `<a href="/admin/owners" aria-current="page">Users</a>`,
+		`<nav class="tabs" aria-label="Section"><a href="/admin/owners">Owners</a><a href="/admin/admins" aria-current="page">Admins</a></nav>`)
+	if body := b.do("GET", "/admin/audit", nil).Body.String(); strings.Contains(body, `class="tabs"`) {
+		t.Error("the audit page, in no section, shows tabs")
+	}
+}
+
+func TestOwnerMenu(t *testing.T) {
+	_, b := vhostBrowser(t)
+	body := b.do("GET", "/notifications", nil).Body.String()
+	nav := body[strings.Index(body, "<nav>"):strings.Index(body, "</nav>")]
+	if strings.Contains(nav, ">Users<") || strings.Contains(nav, ">Server<") || strings.Contains(nav, ">Audit<") {
+		t.Errorf("an owner sees admin sections:\n%s", nav)
+	}
+	wantBody(t, body, `<a class="bell" href="/notifications" aria-current="page" title="Notifications">`)
+	if strings.Contains(body, `class="tabs"`) {
+		t.Error("an owner sees section tabs")
+	}
+}

@@ -36,6 +36,15 @@ header nav a { text-decoration: none; color: var(--muted); padding: .3rem .1rem;
 header nav a:hover { color: var(--fg); }
 header nav a[aria-current=page] { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
 .account { display: flex; align-items: center; gap: .75rem; margin-left: auto; }
+.account .bell { display: inline-flex; align-items: center; gap: .2rem; color: var(--muted); text-decoration: none; padding: .3rem .1rem; border-bottom: 2px solid transparent; }
+.account .bell:hover { color: var(--fg); }
+.account .bell[aria-current=page] { color: var(--fg); border-bottom-color: var(--accent); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The pages of one top menu section. */
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; border-bottom: 1px solid var(--line); margin: .25rem 0 1rem; }
+.tabs a { text-decoration: none; color: var(--muted); padding: .4rem .1rem; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a:hover { color: var(--fg); }
+.tabs a[aria-current=page] { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
 .account .whoami { color: var(--muted); font-size: .92rem; white-space: nowrap; text-decoration: none; padding: .3rem .1rem; border-bottom: 2px solid transparent; }
 .account .whoami:hover { color: var(--fg); }
 .account .whoami[aria-current=page] { color: var(--fg); border-bottom-color: var(--accent); }
