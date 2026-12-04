@@ -1,0 +1,55 @@
+{{define "content"}}
+{{$d := .Data}}{{$st := $d.Status}}
+<div class="page-head">
+  <h1>Backups</h1>
+  <div class="actions"><a class="button secondary" href="/admin/backups">Refresh</a></div>
+</div>
+<div class="tiles">
+  <div class="tile"><span class="tile-label">Location</span><span class="tile-text break"><code>{{$st.Location}}</code></span></div>
+  <div class="tile"><span class="tile-label">Free space</span><span class="tile-text">{{if ge $d.FreePct 0}}{{size64 $st.Avail}} of {{size64 $st.Size}} ({{$d.FreePct}} %){{if $d.LowSpace}} <span class="badge failed">below the floor</span>{{end}}{{else}}<span class="muted">unknown</span>{{end}}</span></div>
+  <div class="tile"><span class="tile-label">Floor</span><span class="tile-value">{{$st.FloorPct}} %</span></div>
+  <div class="tile"><span class="tile-label">Plans enabled</span><span class="tile-value">{{$d.Enabled}}</span></div>
+  <div class="tile"><span class="tile-label">Failing</span><span class="tile-value">{{$d.Failing}}</span></div>
+</div>
+{{if $d.LowSpace}}<p class="banner">The location has less free space than the {{$st.FloorPct}} % floor, so backups refuse to start. Free space there, or lower the floor with <code>paddock backup location -floor PERCENT</code>.</p>{{end}}
+{{if eq $d.Enabled 0}}<p class="banner">No backup plan is enabled, so nothing is backed up on a schedule. Add one as root, for example <code>paddock backup plan add nightly -schedule "daily at 03:00"</code>.</p>{{end}}
+<section class="flush">
+  <h2>Plans</h2>
+  {{with $d.Plans}}
+  <table>
+    <thead><tr><th>Plan</th><th>Covers</th><th>Schedule</th><th>Keeps</th><th>Next run</th><th></th></tr></thead>
+    <tbody>
+    {{range .}}<tr><td>{{.Name}}{{if not .Enabled}} <span class="badge suspended">disabled</span>{{end}}</td>
+      <td>{{.Covers}}<br><span class="muted">{{.Contents}}</span></td>
+      <td>{{.Schedule}}</td><td>{{.Keep}}</td>
+      <td>{{if .Enabled}}{{time .Next}}{{else}}<span class="muted">–</span>{{end}}</td>
+      <td class="row-actions">{{if $.Can "backups.manage"}}<form method="post" action="/admin/backups" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="plan" value="{{.Name}}">
+        <button type="submit" name="action" value="run-plan" class="secondary small">Run now</button></form>{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No backup plans.</p>{{end}}
+</section>
+<section class="flush">
+  <h2>Latest backups</h2>
+  <table>
+    <thead><tr><th>Item</th><th>Plans</th><th>Latest backup</th><th>Last good</th><th></th></tr></thead>
+    <tbody>
+    {{range $st.Items}}<tr{{with .Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}>
+      <td>{{if eq .VhostID "server"}}Server<br><span class="muted">state, settings, certificates and password hashes</span>{{else}}{{.Primary}} <code class="muted">{{.VhostID}}</code>{{if ne .Status "active"}} <span class="badge {{.Status}}">{{.Status}}</span>{{end}}<br><span class="muted">{{.Owner}}</span>{{end}}</td>
+      <td>{{with .Plans}}{{join . ", "}}{{else}}<span class="badge warn">no plan</span>{{end}}</td>
+      <td>{{with .Last}}{{if eq .Result "running"}}<span class="badge active">running</span> since {{time .StartedAt}}
+        {{else if eq .Result "failed"}}<span class="badge failed">failed</span> {{time .FinishedAt}}<br><span class="muted">{{.Error}}</span>
+        {{else}}{{time .FinishedAt}}<br><span class="muted">{{.Files}} files, {{.Linked}} unchanged, {{size .Bytes}} written{{with .Plan}}, by {{.}}{{else}}, by hand{{end}}</span>{{end}}
+        {{else}}<span class="muted">never</span>{{end}}</td>
+      <td>{{if .LastOK.IsZero}}<span class="muted">never</span>{{else}}{{time .LastOK}}{{end}}</td>
+      <td class="row-actions">{{if $.Can "backups.manage"}}<form method="post" action="/admin/backups" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="item" value="{{.VhostID}}">
+        <button type="submit" name="action" value="run" class="secondary small">Back up now</button></form>{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="muted">A backup made here or with <code>paddock backup run</code> counts as by hand; each vhost and the server keep their last 7 of those. Server backups hold admin TOTP secrets and password hashes, so the panel never offers them for download; copy them off the server as root.</p>
+</section>
+{{end}}
