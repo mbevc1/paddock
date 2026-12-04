@@ -58,6 +58,8 @@ type Host struct {
 	// DiskSpace returns the bytes available to root and the size of the filesystem holding a
 	// path; nil asks statfs.
 	DiskSpace func(path string) (avail, size uint64, err error)
+	// MemTotal returns the server's memory in bytes; nil reads /proc/meminfo.
+	MemTotal func() (uint64, error)
 	// Version is the agent's version, recorded in backup manifests.
 	Version string
 	// Zone is the time zone backup plans' schedules are read in; nil means the server's.

@@ -105,6 +105,10 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 		h.logger().Error("reconcile: phpMyAdmin", "err", err)
 		res.Errors = append(res.Errors, problem("phpMyAdmin", err))
 	}
+	if err := reconcileDBTuning(ctx, store, h, &res); err != nil {
+		h.logger().Error("reconcile: MariaDB settings", "err", err)
+		res.Errors = append(res.Errors, problem("MariaDB settings", err))
+	}
 	return res, nil
 }
 

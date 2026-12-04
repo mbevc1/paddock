@@ -2,9 +2,13 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
+	"github.com/mbevc1/paddock/internal/mariadb"
 )
 
 func (s *Server) databaseRoutes(rt *Router) {
@@ -19,18 +23,162 @@ func (s *Server) changeDatabase(w http.ResponseWriter, r *http.Request) {
 		s.adminJob(w, r, "db.server.restart", struct{}{}, back)
 	case "upgrade":
 		s.adminJob(w, r, "db.server.upgrade", struct{}{}, back)
+	case "settings":
+		s.saveSettings(w, r)
 	default:
 		redirectError(w, r, back, "Unknown action.")
 	}
 }
 
 // DatabaseData is what the database server page shows. QueriesPerSec is the average since
-// MariaDB started; LogOK is false when the agent could not read the journal.
+// MariaDB started; LogOK and SettingsOK are false when the agent could not read them.
 type DatabaseData struct {
 	Status        ops.DBServerStatus
 	QueriesPerSec float64
 	Log           []string
 	LogOK         bool
+	Settings      []SettingRow
+	SettingsOK    bool
+	View          ops.DBSettingsView
+	// Crowded says one owner's DB users could take every connection MariaDB allows.
+	Crowded bool
+}
+
+// SettingRow is one setting on the page, its values in the units the form takes: MB for
+// sizes, seconds for times.
+type SettingRow struct {
+	ops.DBSettingView
+	Label, Help, Unit    string
+	Now, Input           string
+	MinIn, MaxIn, StepIn string
+}
+
+var settingText = map[string][2]string{
+	"innodb_buffer_pool_size": {"Buffer pool", "Memory InnoDB caches tables and indexes in; the more of the databases fits, the fewer reads go to disk."},
+	"max_connections":         {"Most connections", "Connections MariaDB accepts at once, from every vhost together."},
+	"max_allowed_packet":      {"Largest packet", "The largest statement or row a client may send; an import with bigger rows fails."},
+	"wait_timeout":            {"Idle timeout", "MariaDB closes a connection that stays idle this long."},
+	"slow_query_log":          {"Slow query log", "Logs queries slower than the threshold below; off by default."},
+	"long_query_time":         {"Slow query threshold", "How long a query runs before the slow query log records it."},
+}
+
+// inUnits writes a setting's value in the form's units.
+func inUnits(kind, v string) string {
+	if kind != mariadb.KindBytes || v == "" {
+		return v
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return v
+	}
+	return strconv.FormatFloat(n/(1<<20), 'f', -1, 64)
+}
+
+func settingRows(v ops.DBSettingsView) []SettingRow {
+	var out []SettingRow
+	for _, s := range v.Settings {
+		text := settingText[s.Name]
+		row := SettingRow{DBSettingView: s, Label: text[0], Help: text[1]}
+		scale := 1.0
+		switch s.Kind {
+		case mariadb.KindBytes:
+			row.Unit, scale = "MB", 1<<20
+		case mariadb.KindSeconds, mariadb.KindDecimal:
+			row.Unit = "s"
+		}
+		row.Now = inUnits(s.Kind, s.Current)
+		row.Input = row.Now
+		if s.Saved != "" {
+			row.Input = inUnits(s.Kind, s.Saved)
+		}
+		f := func(x float64) string { return strconv.FormatFloat(x/scale, 'f', -1, 64) }
+		row.MinIn, row.MaxIn = f(s.Min), f(s.Max)
+		switch s.Kind {
+		case mariadb.KindDecimal:
+			row.StepIn = "0.1"
+		case mariadb.KindSwitch:
+		default:
+			row.StepIn = f(math.Max(s.Step, 1))
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// changedSettings reads the settings form: for each setting, a new value differing from the
+// one shown ("was_<name>"), or "default_<name>" ticked to reset it.
+func changedSettings(r *http.Request) ([]ops.DBSetArgs, error) {
+	var out []ops.DBSetArgs
+	for _, st := range mariadb.Settings {
+		if r.PostFormValue("default_"+st.Name) != "" {
+			out = append(out, ops.DBSetArgs{Name: st.Name})
+			continue
+		}
+		value := strings.TrimSpace(r.PostFormValue("value_" + st.Name))
+		if value == "" || value == r.PostFormValue("was_"+st.Name) {
+			continue
+		}
+		v, err := settingValue(st.Name, value)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ops.DBSetArgs{Name: st.Name, Value: v})
+	}
+	return out, nil
+}
+
+// saveSettings applies the changed settings, then restarts MariaDB when asked. A restart needs
+// the form's TOTP code itself, so the settings go through the open admin window without it.
+func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
+	const back = "/admin/database"
+	changes, err := changedSettings(r)
+	if err != nil {
+		redirectError(w, r, back, err.Error())
+		return
+	}
+	restart := r.PostFormValue("restart") != ""
+	if restart && strings.TrimSpace(r.PostFormValue("totp")) == "" {
+		redirectError(w, r, back, "Enter a code from your authenticator to restart MariaDB.")
+		return
+	}
+	for i, c := range changes {
+		var err error
+		if restart {
+			err = s.adminCallWithoutCode(r, "db.server.set", c, nil)
+		} else {
+			err = s.adminCall(r, "db.server.set", c, nil)
+		}
+		if err != nil && i > 0 {
+			redirectError(w, r, back, fmt.Sprintf("Saved %d of the changes; %s was not: %s", i, settingText[c.Name][0], agentMessage(err)))
+			return
+		}
+		if err != nil {
+			s.agentFailed(w, r, back, err)
+			return
+		}
+	}
+	if restart {
+		s.adminJob(w, r, "db.server.restart", struct{}{}, back)
+		return
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+// settingValue turns the form's value into the one the agent takes: MB into bytes.
+func settingValue(name, value string) (string, error) {
+	s, err := mariadb.LookupSetting(name)
+	if err != nil {
+		return "", fmt.Errorf("unknown setting")
+	}
+	value = strings.TrimSpace(value)
+	if s.Kind != mariadb.KindBytes {
+		return value, nil
+	}
+	mb, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || mb < 0 || mb > math.MaxInt64>>20 {
+		return "", fmt.Errorf("%s is a whole number of MB", settingText[name][0])
+	}
+	return strconv.FormatInt(mb<<20, 10), nil
 }
 
 func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +192,10 @@ func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
 	var log ops.DBServerLog
 	if err := s.adminCall(r, "db.server.log", struct{}{}, &log); err == nil {
 		d.Log, d.LogOK = log.Lines, true
+	}
+	if err := s.adminCall(r, "db.server.settings", struct{}{}, &d.View); err == nil {
+		d.Settings, d.SettingsOK = settingRows(d.View), true
+		d.Crowded = d.Status.MaxConnections > 0 && d.View.OwnerConnections >= d.Status.MaxConnections
 	}
 	s.render(w, r, http.StatusOK, "database.html", Page{Title: "Database server", Data: d, Error: r.URL.Query().Get("error")})
 }

@@ -119,3 +119,79 @@ func TestDatabaseActions(t *testing.T) {
 		t.Errorf("an unknown action = %q", rec.Header().Get("Location"))
 	}
 }
+
+func settingsView() ops.DBSettingsView {
+	return ops.DBSettingsView{RAMBytes: 8 << 30, SuggestedBufferPool: 2 << 30, OwnerConnections: 160, Owner: "Acme Ltd",
+		Settings: []ops.DBSettingView{
+			{Name: "innodb_buffer_pool_size", Kind: "bytes", Current: "134217728", Saved: "268435456", Default: "134217728", Min: 128 << 20, Max: 6 << 30, Step: 128 << 20},
+			{Name: "max_connections", Kind: "count", Current: "151", Default: "151", Min: 50, Max: 5000, Step: 1},
+			{Name: "slow_query_log", Kind: "switch", Current: "OFF", Default: "OFF"},
+			{Name: "long_query_time", Kind: "decimal", Current: "10", Default: "10", Min: 0.1, Max: 60},
+		}}
+}
+
+func TestDatabaseSettings(t *testing.T) {
+	h, b := databaseHarness(t, ops.DBServerStatus{Service: ops.UnitActive, Reachable: true, MaxConnections: 151}, []string{})
+	h.agent.on("db.server.settings", func(*api.Actor, string, json.RawMessage) (any, error) { return settingsView(), nil })
+	var asked []string
+	h.agent.on("db.server.set", func(_ *api.Actor, totp string, raw json.RawMessage) (any, error) {
+		asked = append(asked, string(raw)+" code="+totp)
+		return nil, nil
+	})
+	restartCode := "none"
+	h.agent.on("db.server.restart", func(_ *api.Actor, totp string, _ json.RawMessage) (any, error) {
+		restartCode = totp
+		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, nil
+	})
+	body := b.do("GET", "/admin/database", nil).Body.String()
+	wantBody(t, body,
+		"The DB users of Acme Ltd could hold 160 connections together, as many as MariaDB allows in all (151)",
+		"Suggested here: 2.0 GB, a quarter of the server's 8.0 GB",
+		`now 128 MB <span class="badge">set here</span></div>`,
+		`<input type="hidden" name="was_innodb_buffer_pool_size" value="256">`,
+		`name="value_innodb_buffer_pool_size" type="number" aria-label="Buffer pool in MB" value="256" min="128" max="6144" step="128">`,
+		`<input type="checkbox" name="default_innodb_buffer_pool_size"> MariaDB's default</label>`,
+		`value="151" min="50" max="5000" step="1">`,
+		`<option>ON</option><option selected>OFF</option>`,
+		`value="10" min="0.1" max="60" step="0.1">`,
+		`now 10 s</div>`,
+		`<input type="checkbox" name="restart"> Restart MariaDB after saving</label>`,
+		`<button type="submit" name="action" value="settings">Save</button>`,
+	)
+	if strings.Count(body, `name="default_`) != 1 {
+		t.Error("MariaDB's default is offered for settings left at MariaDB's value")
+	}
+
+	form := url.Values{"action": {"settings"},
+		"was_innodb_buffer_pool_size": {"256"}, "value_innodb_buffer_pool_size": {"512"},
+		"was_max_connections": {"151"}, "value_max_connections": {"151"},
+		"was_slow_query_log": {"OFF"}, "value_slow_query_log": {"ON"},
+		"default_long_query_time": {"on"}, "totp": {"123456"}}
+	wantRedirect(t, b.do("POST", "/admin/database", form), "/admin/database")
+	want := []string{`{"name":"innodb_buffer_pool_size","value":"536870912"} code=123456`, `{"name":"slow_query_log","value":"ON"} code=`,
+		`{"name":"long_query_time","value":""} code=`}
+	if strings.Join(asked, " | ") != strings.Join(want, " | ") || restartCode != "none" {
+		t.Errorf("asked %v, restart %q", asked, restartCode)
+	}
+
+	asked = nil
+	form.Set("restart", "on")
+	rec := b.do("POST", "/admin/database", form)
+	if got := rec.Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next=%2Fadmin%2Fdatabase" || restartCode != "123456" {
+		t.Errorf("save and restart went to %q with restart code %q", got, restartCode)
+	}
+	if len(asked) != 3 || !strings.HasSuffix(asked[0], "code=") {
+		t.Errorf("the settings used the restart's code: %v", asked)
+	}
+
+	asked, restartCode = nil, "none"
+	form.Del("totp")
+	rec = b.do("POST", "/admin/database", form)
+	if !strings.Contains(rec.Header().Get("Location"), "error=") || len(asked) != 0 || restartCode != "none" {
+		t.Errorf("a restart without a code = %q, asked %v", rec.Header().Get("Location"), asked)
+	}
+	rec = b.do("POST", "/admin/database", url.Values{"action": {"settings"}, "value_max_allowed_packet": {"1.5"}})
+	if !strings.Contains(rec.Header().Get("Location"), "error=") || len(asked) != 0 {
+		t.Errorf("a fractional MB = %q, asked %d", rec.Header().Get("Location"), len(asked))
+	}
+}
