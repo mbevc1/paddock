@@ -86,7 +86,7 @@ section > :last-child { margin-bottom: 0; }
 /* Forms: fields fill their column; buttons keep their natural width. */
 form { margin: 0; }
 .stack { display: grid; gap: var(--gap); max-width: 32rem; justify-items: start; }
-.stack > label, .stack > fieldset { width: 100%; }
+.stack > label, .stack > fieldset, .stack > .grid { width: 100%; }
 .grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); align-items: end; }
 .grid > button { justify-self: start; }
 .buttons { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
@@ -103,6 +103,9 @@ label.check { display: flex; align-items: center; gap: .5rem; color: var(--fg); 
 .inline > label.check.small { min-height: 0; align-self: center; font-size: .88rem; }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem .75rem; margin: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 legend { font-size: .92rem; color: var(--muted); padding: 0 .25rem; }
+/* A fieldset row of its own, and the choices that belong to the option above them. */
+fieldset > .line { flex-basis: 100%; }
+fieldset > .choices { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding-left: 1.6rem; }
 input, select, textarea { font: inherit; padding: .4rem .6rem; border: 1px solid var(--field-line); border-radius: .35rem; background: var(--field); color: var(--fg); }
 input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: var(--accent); }
 textarea { resize: vertical; }

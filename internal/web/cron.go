@@ -21,9 +21,14 @@ var newCronForm = CronForm{Every: "every:5", At: "03:00", Day: validate.CronWeek
 // cronFormFor fills the form from a job; a schedule the form cannot show falls back to the
 // new-job defaults for it.
 func cronFormFor(j ops.CronJobView) CronForm {
-	f := newCronForm
+	f := scheduleForm(newCronForm, j.Schedule)
 	f.Script, f.Args = j.Script, strings.Join(j.Args, " ")
-	c, err := validate.ParseCronSchedule(j.Schedule)
+	return f
+}
+
+// scheduleForm sets f's schedule fields from schedule, or leaves f's when it cannot be read.
+func scheduleForm(f CronForm, schedule string) CronForm {
+	c, err := validate.ParseCronSchedule(schedule)
 	if err != nil {
 		return f
 	}
