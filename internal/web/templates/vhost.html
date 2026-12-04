@@ -185,8 +185,8 @@
   {{with $v.Access}}{{$host := $p.Data.SSHHost}}
   <div class="connect">
     <p>Account <code>{{.Account}}</code>, server <code>{{$host}}</code>, port 22. The site is the <code>{{$v.Primary}}/</code> folder; files go into <code>{{$v.Primary}}/public/</code>, the web root.</p>
-    <pre><code>sftp {{.Account}}@{{$host}}</code></pre>
-    <pre><code>scp -r ./* {{.Account}}@{{$host}}:{{$v.Primary}}/public/</code></pre>
+    <pre class="wrap"><code>sftp {{.Account}}@{{$host}}</code></pre>
+    <pre class="wrap"><code>scp -r ./* {{.Account}}@{{$host}}:{{$v.Primary}}/public/</code></pre>
     {{with $p.Data.HostKeys}}
     <p class="muted">On the first connection, check that the client shows one of these server fingerprints:</p>
     <ul class="items">{{range .}}<li><span class="badge">{{.Type}}</span> <code>{{.Fingerprint}}</code></li>{{end}}</ul>
