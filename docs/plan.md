@@ -495,7 +495,7 @@ Collaborators are phase 3.
 
 Server-rendered `html/template` pages with htmx for partial updates. Every route registers a permission; templates render actions with `{{if .Can "perm"}}`. Resources load through owner-scoped queries, so foreign IDs return 404. Notifications stream over Server-Sent Events.
 
-Pages: login, TOTP, dashboard, vhost list, vhost detail (domains, PHP version, settings, logs), databases, DB users, access accounts and keys, certificates, notifications, profile and security, API tokens; admin: owners, limits, PHP versions, server status, audit log.
+Pages: login, TOTP, dashboard, vhost list, vhost detail (domains, PHP version, settings, logs), databases, DB users, access accounts and keys, certificates, notifications, profile and security, API tokens; admin: owners, limits, PHP versions, server status, database server (§18), backups (§17), audit log.
 
 ### 11.5 Notifications
 
@@ -733,6 +733,58 @@ paddock import --delta FILE
 
 `restore-server`, `export` and `import` are CLI only.
 
+## 18. Database server page (phase 2)
+
+Admins manage MariaDB from the panel instead of a root shell: its health, its load, its journal, a restart, `mariadb-upgrade`, and a short list of settings. The MariaDB tile on the status page links to the page at `/admin/database`. Every operation is an admin operation (fresh TOTP code or an open admin window) that root may also call, and the page never runs SQL that a form supplies.
+
+### 18.1 What it shows
+
+| Area | Contents | Source |
+| --- | --- | --- |
+| Server | version, uptime, whether `mariadb.service` is active, whether `mariadb-upgrade` is needed | `db.server.version`, `SHOW GLOBAL STATUS`, `systemctl is-active`, `mariadb-upgrade --check-if-upgrade-is-needed` |
+| Storage | size of `/var/lib/mysql`, free space on its filesystem | `statfs`, the sizes MariaDB reports |
+| Load | connections against `max_connections` and the most since start, threads running, queries per second, slow queries, aborted connections, InnoDB buffer pool size and hit rate | `SHOW GLOBAL STATUS`, `SHOW GLOBAL VARIABLES` |
+| Vhosts | each vhost's database size and open connections, by owner | `information_schema`, `information_schema.PROCESSLIST` grouped by user |
+| Log | the last 100 lines of `mariadb.service`'s journal | `journalctl -u mariadb.service` |
+| Fixed settings | `bind-address=127.0.0.1` and `event_scheduler=DISABLED`, shown read-only: they keep MariaDB local and keep events from running outside every vhost's sandbox (§9) | `SHOW GLOBAL VARIABLES` |
+
+The vhost table shows counts and the longest running time only, never query text, which can hold a tenant's data.
+
+### 18.2 Actions
+
+- **Restart MariaDB:** `systemctl restart mariadb.service` as a job, behind a fresh TOTP code and a confirmation, since it drops every vhost's connections. The audit log records it.
+- **Run `mariadb-upgrade`:** offered only while the check says the system tables are older than the server; it runs as a job and the page checks again afterwards. Bootstrap already runs it at install (T1.26); the button covers a MariaDB update applied later with `dnf`.
+
+### 18.3 Settings
+
+A fixed list, each with a range the agent checks. All are dynamic in MariaDB 10.11, so the agent applies a change with `SET GLOBAL` (values as integers or `ON`/`OFF`, never text from the form) and writes the full list to `/etc/my.cnf.d/paddock-tuning.cnf` so it survives a restart; no restart is needed. The file is written to a temp file in the same directory and renamed, and a failed `SET GLOBAL` restores the previous file.
+
+| Setting | Range | Default shown | Why |
+| --- | --- | --- | --- |
+| `innodb_buffer_pool_size` | 128 MB to 75 % of RAM, in 128 MB steps | MariaDB's 128 MB | the main performance setting; the page suggests a value from RAM |
+| `max_connections` | 50 to 5000 | 151 | the page warns when one owner's DB users, each allowed the owner's `max_user_connections`, could together take every connection, since MariaDB then refuses everyone else |
+| `max_allowed_packet` | 16 MB to 1 GB | 16 MB | large imports fail below the size of their biggest row or statement |
+| `wait_timeout` | 60 s to 8 h | 8 h | closes connections PHP applications leave idle |
+| `slow_query_log` | on, off | off | when on, `long_query_time` applies and the page shows the slow log |
+| `long_query_time` | 0.1 s to 60 s | 10 s | the threshold for the slow log |
+
+A setting with no saved value shows MariaDB's current one and is left out of the file. Changing `bind-address`, `event_scheduler`, users, grants or replication is not offered, nor editing `my.cnf` as text.
+
+### 18.4 Slow query log
+
+When `slow_query_log` is on, MariaDB writes to `/var/lib/mysql/<host>-slow.log`. The page shows its last 50 entries to admins only: queries hold tenants' data, so owners never see them, and the log is turned off by default. The agent truncates the log when it reaches 100 MB.
+
+### 18.5 Command line
+
+```
+paddock db status
+paddock db restart [-yes]
+paddock db upgrade
+paddock db set NAME VALUE
+```
+
+These call the same agent operations as the page.
+
 # Part 2: Tasks
 
 Phase gates: phase 1 starts only when every phase 0 check passes; phase 2 starts only when a fresh install serves a PHP application through the panel; phase 3 starts after an external security review of agent and panel.
@@ -918,6 +970,8 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: a job is a script path inside the vhost plus arguments (no shell), and a schedule of `every Nm` (1, 2, 5, 10, 15 or 30), `hourly at :MM`, `daily at HH:MM` or `weekly on Day at HH:MM` in the server's time zone; the agent builds `OnCalendar=` itself, and arguments admit no character systemd would split, unquote or expand. Each job is `paddock-cron-<vhost>-<id>.service` and `.timer`: the service runs the script with the vhost's PHP CLI as the vhost user, in the vhost's sandbox and the owner's slice, with the pool's PHP settings and DB environment, stops a run after an hour, and logs to the journal; runs at least 5 minutes apart get a fixed random delay of up to 30 s. Disable and suspend stop a vhost's jobs, enable and resume start them, a PHP switch or new PHP settings rewrite them, delete removes them, and reconcile restores them. The vhost page lists jobs with their schedule, next run, last run and result, and offers Run now, Pause, Resume, Edit, Delete and a log page with the journal's last 50 lines.
     - Done later: an Edit page per job changes its schedule, script and arguments in place through `cron.update`, keeping its ID, log and paused or running state.
     - Deferred: checks on the VM.
+- [ ] **T2.13 Database server page.** §18: the admin page, its actions and settings, and `paddock db`.
+    - Slices: (1) the read-only page of §18.1 and the link from the status page's MariaDB tile; (2) restart and `mariadb-upgrade` (§18.2); (3) the settings of §18.3 with the `max_connections` warning; (4) the slow query log (§18.4); `paddock db` grows with each slice.
 
 ## Phase 3: extensions
 
