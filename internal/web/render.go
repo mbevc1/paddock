@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -62,6 +63,7 @@ var funcs = template.FuncMap{
 	"cronKinds":     func() []string { return []string{"hourly", "daily", "weekly"} },
 	"newCron":       func() CronForm { return newCronForm },
 	"size":          humanSize,
+	"size64":        func(b uint64) string { return humanSize(int64(min(b, math.MaxInt64))) },
 	"mb":            func(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) },
 	"join":          strings.Join,
 	"labels":        func(domain string) []string { return strings.Split(domain, ".") },

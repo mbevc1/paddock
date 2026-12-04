@@ -260,6 +260,9 @@ func (s *Server) authorize(ctx context.Context, op Op, c *Call, code string) err
 			return api.Errorf(api.CodeInvalidArgument, "%s takes no actor", op.Name)
 		}
 	case ClassOwner, ClassAdmin:
+		if op.Root && c.CallerUID == 0 && c.Actor == nil {
+			return nil
+		}
 		if err := checkActor(c.Actor); err != nil {
 			return err
 		}
@@ -411,9 +414,9 @@ type JobView struct {
 	Error  *api.Error      `json:"error,omitempty"`
 }
 
-// RegisterJobGet adds job.get, which shows a job to its owner and to admins.
+// RegisterJobGet adds job.get, which shows a job to its owner, to admins and to root.
 func (s *Server) RegisterJobGet() {
-	s.Registry.Register(Op{Name: "job.get", Class: ClassOwner, Handler: func(ctx context.Context, c *Call) (any, error) {
+	s.Registry.Register(Op{Name: "job.get", Class: ClassOwner, Root: true, Handler: func(ctx context.Context, c *Call) (any, error) {
 		args, err := DecodeArgs[struct {
 			JobID string `json:"job_id"`
 		}](c)
@@ -421,7 +424,7 @@ func (s *Server) RegisterJobGet() {
 			return nil, err
 		}
 		j, err := s.Store.GetJob(ctx, args.JobID)
-		if errors.Is(err, state.ErrNotFound) || err == nil && c.Actor.Role != api.RoleAdmin && j.OwnerID != c.Actor.OwnerID {
+		if errors.Is(err, state.ErrNotFound) || err == nil && c.Actor != nil && c.Actor.Role != api.RoleAdmin && j.OwnerID != c.Actor.OwnerID {
 			return nil, api.Errorf(api.CodeNotFound, "job not found")
 		}
 		if err != nil {

@@ -116,8 +116,13 @@ sudo paddock backup plan add nightly -schedule "daily at 03:00" -keep 7 -server
 sudo paddock backup plan list
 sudo paddock backup run v00012                   # one vhost now
 sudo paddock backup run server                   # Paddock's own data now
+sudo paddock backup list                         # each vhost's and the server's newest backup
+sudo paddock backup list v00012                  # every backup of one vhost
 ```
 
+Admins see the same on the panel's Backups page: the location and its free space, the plans with their next run, and each vhost's and the server's newest backup, with Run now and Back up now. Adding and changing plans from the page comes in a later release.
+
+- **Runs:** a backup runs in the agent, so it carries on if the command that started it is interrupted. Each vhost and the server keep their last 7 backups made by hand.
 - **Plans:** a plan covers all vhosts, chosen owners' (`-owners acme,beta`) or chosen vhosts (`-vhosts v00012`), runs on `every Nm`, `hourly at :MM`, `daily at HH:MM` or `weekly on Day at HH:MM` in the server's time zone, and keeps its last `-keep` backups of each. `-files=false` or `-databases=false` narrows what it takes, and `-server` adds Paddock's own data. `plan edit NAME` changes only the flags you give; `plan remove NAME` keeps the plan's backups.
 - **Where:** `<location>/<vhost>/<time>/` holds `files/`, `db/<database>.sql.gz`, `settings.json` and `manifest.json`; `<location>/server/<time>/` holds `state.db`, `web.db`, `web.env`, certificates, mod_md's store and password hashes. Both are readable by root only. A backup that would take the disk below the floor (15 % by default) stops and notifies the owner and the admins.
 - **Off the server:** backups on the server's own disk do not survive losing it. Use a location on another disk or a mount, or copy `<location>` away as root, for example with `rsync -aH`, which keeps the hard links.

@@ -1,0 +1,208 @@
+package ops
+
+import (
+	"context"
+	"path"
+	"slices"
+	"time"
+
+	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/validate"
+)
+
+// BackupRecordView is one backup of a vhost or of the server. Plan is the name of the plan
+// that made it, empty for a backup by hand.
+type BackupRecordView struct {
+	Location   string    `json:"location"`
+	Folder     string    `json:"folder"`
+	Plan       string    `json:"plan,omitempty"`
+	StartedAt  time.Time `json:"started_at"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
+	Result     string    `json:"result"`
+	Error      string    `json:"error,omitempty"`
+	Files      int       `json:"files"`
+	Linked     int       `json:"linked"`
+	Bytes      int64     `json:"bytes"`
+}
+
+// BackupItemView is a vhost, or the server when VhostID is "server", with the enabled plans
+// that cover it, its newest backup and the time of its newest successful one.
+type BackupItemView struct {
+	VhostID string            `json:"vhost_id"`
+	Primary string            `json:"primary,omitempty"`
+	Owner   string            `json:"owner,omitempty"`
+	Status  state.VhostStatus `json:"status,omitempty"`
+	Plans   []string          `json:"plans"`
+	Last    *BackupRecordView `json:"last,omitempty"`
+	LastOK  time.Time         `json:"last_ok,omitzero"`
+}
+
+// BackupStatusView is what backup.status returns. Avail and Size describe the filesystem that
+// holds the location, or its nearest existing parent before the first backup creates it; both
+// are 0 when neither can be read.
+type BackupStatusView struct {
+	BackupLocationView
+	Avail uint64           `json:"avail"`
+	Size  uint64           `json:"size"`
+	Plans []BackupPlanView `json:"plans"`
+	Items []BackupItemView `json:"items"`
+}
+
+// BackupListArgs name a vhost, or "server", for backup.list.
+type BackupListArgs struct {
+	VhostID string `json:"vhost_id"`
+}
+
+func registerBackupStatus(r *agent.Registry, store *state.Store, h *Host) {
+	r.Register(agent.Op{Name: "backup.status", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		return backupStatus(ctx, store, h)
+	}})
+	r.Register(agent.Op{Name: "backup.list", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[BackupListArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		n := 0
+		if args.VhostID != ServerBackupDir {
+			if n, err = validate.VhostID(args.VhostID); err != nil {
+				return nil, invalidArg(err)
+			}
+		}
+		names, err := planNames(ctx, store)
+		if err != nil {
+			return nil, err
+		}
+		list, err := store.ListBackups(ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]BackupRecordView, 0, len(list))
+		for _, b := range list {
+			out = append(out, recordView(b, names))
+		}
+		return out, nil
+	}})
+}
+
+func planNames(ctx context.Context, store *state.Store) (map[int64]string, error) {
+	plans, err := store.ListBackupPlans(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[int64]string, len(plans))
+	for _, p := range plans {
+		names[p.ID] = p.Name
+	}
+	return names, nil
+}
+
+func recordView(b state.Backup, plans map[int64]string) BackupRecordView {
+	v := BackupRecordView{Location: b.Location, Folder: b.Folder, StartedAt: b.StartedAt, FinishedAt: b.FinishedAt,
+		Result: b.Result, Error: b.Error, Files: b.Files, Linked: b.Linked, Bytes: b.Bytes}
+	if b.PlanID != 0 {
+		v.Plan = plans[b.PlanID]
+		if v.Plan == "" {
+			v.Plan = "a removed plan"
+		}
+	}
+	return v
+}
+
+func backupStatus(ctx context.Context, store *state.Store, h *Host) (BackupStatusView, error) {
+	settings, err := store.GetBackupSettings(ctx)
+	if err != nil {
+		return BackupStatusView{}, err
+	}
+	v := BackupStatusView{BackupLocationView: BackupLocationView{Location: settings.Location, FloorPct: settings.FloorPct}}
+	v.Avail, v.Size = h.spaceNear(settings.Location)
+	if v.Plans, err = listPlans(ctx, store, h); err != nil {
+		return BackupStatusView{}, err
+	}
+	plans, err := store.ListBackupPlans(ctx)
+	if err != nil {
+		return BackupStatusView{}, err
+	}
+	names := make(map[int64]string, len(plans))
+	covers := map[int][]string{}
+	var server []string
+	for _, p := range plans {
+		names[p.ID] = p.Name
+		if !p.Enabled {
+			continue
+		}
+		if p.Server {
+			server = append(server, p.Name)
+		}
+		vhosts, err := store.PlanVhosts(ctx, p)
+		if err != nil {
+			return BackupStatusView{}, err
+		}
+		for _, sv := range vhosts {
+			covers[sv.N] = append(covers[sv.N], p.Name)
+		}
+	}
+	owners, err := store.ListOwners(ctx)
+	if err != nil {
+		return BackupStatusView{}, err
+	}
+	vhosts, err := store.ListVhosts(ctx, 0)
+	if err != nil {
+		return BackupStatusView{}, err
+	}
+	for _, sv := range vhosts {
+		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
+			continue
+		}
+		vv, err := vhostView(ctx, store, sv)
+		if err != nil {
+			return BackupStatusView{}, err
+		}
+		item := BackupItemView{VhostID: sv.ID, Primary: vv.Primary, Status: sv.Status, Plans: covers[sv.N]}
+		if i := slices.IndexFunc(owners, func(o state.Owner) bool { return o.ID == sv.OwnerID }); i >= 0 {
+			item.Owner = owners[i].Name
+		}
+		if err := lastBackups(ctx, store, sv.N, names, &item); err != nil {
+			return BackupStatusView{}, err
+		}
+		v.Items = append(v.Items, item)
+	}
+	item := BackupItemView{VhostID: ServerBackupDir, Plans: server}
+	if err := lastBackups(ctx, store, 0, names, &item); err != nil {
+		return BackupStatusView{}, err
+	}
+	v.Items = append(v.Items, item)
+	for i := range v.Items {
+		if v.Items[i].Plans == nil {
+			v.Items[i].Plans = []string{}
+		}
+	}
+	return v, nil
+}
+
+// lastBackups sets item's newest backup and the time of its newest successful one.
+func lastBackups(ctx context.Context, store *state.Store, n int, plans map[int64]string, item *BackupItemView) error {
+	list, err := store.ListBackups(ctx, n)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	last := recordView(list[0], plans)
+	item.Last = &last
+	if i := slices.IndexFunc(list, func(b state.Backup) bool { return b.Result == state.BackupOK }); i >= 0 {
+		item.LastOK = list[i].FinishedAt
+	}
+	return nil
+}
+
+// spaceNear returns the space of the filesystem holding p, or its nearest existing parent.
+func (h *Host) spaceNear(p string) (avail, size uint64) {
+	for {
+		if a, s, err := h.diskSpace(p); err == nil {
+			return a, s
+		}
+		if p == "/" || p == "." {
+			return 0, 0
+		}
+		p = path.Dir(p)
+	}
+}
