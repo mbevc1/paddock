@@ -21,8 +21,8 @@ const (
 	journalctl  = "/usr/bin/journalctl"
 	unitDir     = "/etc/systemd/system"
 	cronLogRows = 50
-	// maxCronLogLine bounds one line of job output passed to the panel.
-	maxCronLogLine = 500
+	// maxLogLine bounds one journal line passed to the panel.
+	maxLogLine = 500
 )
 
 // CronJobArgs are the arguments of cron.create and, with JobID, cron.update.
@@ -407,20 +407,9 @@ func cronLog(ctx context.Context, store *state.Store, h *Host, actor *api.Actor,
 	if err != nil {
 		return CronLogView{}, err
 	}
-	res, err := h.Run.Run(ctx, []string{journalctl, "--unit=" + v.CronUnit(args.JobID) + ".service",
-		"--lines=" + strconv.Itoa(cronLogRows), "--no-pager", "--output=short-iso", "--quiet"}, system.Opts{})
+	lines, err := h.journal(ctx, v.CronUnit(args.JobID)+".service", cronLogRows)
 	if err != nil {
 		return CronLogView{}, h.applyFailed("reading the log of cron job "+strconv.FormatInt(args.JobID, 10), err)
-	}
-	lines := []string{}
-	for _, l := range strings.Split(strings.TrimRight(string(res.Stdout), "\n"), "\n") {
-		if l == "" {
-			continue
-		}
-		if len(l) > maxCronLogLine {
-			l = strings.ToValidUTF8(l[:maxCronLogLine], "") + "..."
-		}
-		lines = append(lines, l)
 	}
 	return CronLogView{Lines: lines}, nil
 }

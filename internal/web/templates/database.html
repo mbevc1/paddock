@@ -1,0 +1,66 @@
+{{define "content"}}
+{{$d := .Data}}{{$st := $d.Status}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/admin/status">Status</a> <span aria-current="page">Database server</span></nav>
+<div class="page-head">
+  <h1>Database server</h1>
+  <div class="actions"><a class="button secondary" href="/admin/database">Refresh</a></div>
+</div>
+{{if eq $st.Service "inactive"}}<p class="banner">MariaDB is stopped, so no vhost can reach its databases. Start it as root with <code>systemctl start mariadb</code>; the log below says why it stopped.</p>
+{{else if eq $st.Service "unknown"}}<p class="banner">The agent could not tell whether MariaDB runs.</p>
+{{else if not $st.Reachable}}<p class="banner">MariaDB runs but did not answer the agent. The log below may say why.</p>{{end}}
+{{if $st.UpgradeNeeded}}<p class="banner">MariaDB's system tables are older than the server, so database exports fail. Run <code>mariadb-upgrade</code> as root; it leaves the databases as they are.</p>{{end}}
+<div class="tiles">
+  <div class="tile"><span class="tile-label">MariaDB</span><span class="tile-text">{{with $st.Version}}{{.}}{{else}}<span class="muted">unknown</span>{{end}} {{if eq $st.Service "active"}}<span class="badge active">running</span>{{else if eq $st.Service "inactive"}}<span class="badge failed">stopped</span>{{else}}<span class="badge">unknown</span>{{end}}</span></div>
+  {{if $st.Reachable}}
+  <div class="tile"><span class="tile-label">Uptime</span><span class="tile-text">{{duration $st.UptimeSeconds}}</span></div>
+  <div class="tile"><span class="tile-label">Connections</span><span class="tile-text">{{$st.Connections}} of {{$st.MaxConnections}}<br><span class="muted">at most {{$st.MaxUsed}} since start</span></span></div>
+  <div class="tile"><span class="tile-label">Buffer pool</span><span class="tile-text">{{size $st.BufferPoolBytes}}<br><span class="muted">{{if ge $st.BufferPoolHit 0.0}}{{printf "%.1f" $st.BufferPoolHit}} % read from memory{{else}}no reads yet{{end}}</span></span></div>
+  {{end}}
+  <div class="tile"><span class="tile-label">Storage</span><span class="tile-text">{{if $st.Reachable}}{{size $st.DataBytes}} in vhost databases<br>{{end}}<span class="muted">{{if $st.Size}}{{size64 $st.Avail}} free of {{size64 $st.Size}}{{else}}free space unknown{{end}}</span></span></div>
+</div>
+{{if $st.Reachable}}
+<section>
+  <h2>Load</h2>
+  <table>
+    <tbody>
+      <tr><th>Threads running</th><td>{{$st.ThreadsRunning}}</td></tr>
+      <tr><th>Queries</th><td>{{printf "%.1f" $d.QueriesPerSec}} a second on average since start</td></tr>
+      <tr><th>Slow queries</th><td>{{$st.SlowQueries}} since start</td></tr>
+      <tr><th>Aborted connections</th><td>{{$st.AbortedConnects}} since start <span class="muted">failed sign-ins and clients that broke off</span></td></tr>
+      <tr><th>Data directory</th><td class="break"><code>{{$st.DataDir}}</code></td></tr>
+    </tbody>
+  </table>
+</section>
+<section>
+  <h2>Fixed settings</h2>
+  <table>
+    <tbody>
+      <tr><th>Listen address</th><td><code>bind-address = {{$st.BindAddress}}</code>{{if ne $st.BindAddress "127.0.0.1"}} <span class="badge failed">expected 127.0.0.1</span>{{end}}<br><span class="muted">MariaDB listens on this server only; remote clients use SSH port forwarding.</span></td></tr>
+      <tr><th>Events</th><td><code>event_scheduler = {{$st.EventScheduler}}</code>{{if ne $st.EventScheduler "OFF"}} <span class="badge failed">expected OFF</span>{{end}}<br><span class="muted">Events would run inside the server, outside every vhost's sandbox and limits.</span></td></tr>
+    </tbody>
+  </table>
+</section>
+{{end}}
+<section class="flush">
+  <h2>Vhosts</h2>
+  {{with $st.Vhosts}}
+  <table>
+    <thead><tr><th>Vhost</th><th class="wide-only">Owner</th><th>Databases</th><th>Connections</th></tr></thead>
+    <tbody>
+    {{range .}}<tr><td>{{.Primary}} <code class="muted">{{.VhostID}}</code></td><td class="wide-only">{{.Owner}}</td>
+      <td>{{.Databases}}{{if .Databases}} <span class="muted">{{size .Bytes}}</span>{{end}}</td>
+      <td>{{.Connections}}{{if .Connections}} <span class="muted">longest {{duration .LongestSeconds}}</span>{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No vhosts yet.</p>{{end}}
+</section>
+<section>
+  <h2>Log</h2>
+  {{if not $d.LogOK}}<p class="muted">The agent could not read MariaDB's journal.</p>
+  {{else}}{{with $d.Log}}<p class="muted">The last {{len .}} lines of <code>mariadb.service</code>'s journal.</p>
+  <pre class="log"><code>{{range .}}{{.}}
+{{end}}</code></pre>
+  {{else}}<p class="muted">The journal holds nothing for <code>mariadb.service</code>.</p>{{end}}{{end}}
+</section>
+{{end}}

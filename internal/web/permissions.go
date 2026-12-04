@@ -22,6 +22,7 @@ const (
 	PermPHP         Permission = "php.manage"
 	PermPMA         Permission = "pma.manage"
 	PermBackups     Permission = "backups.manage"
+	PermDatabase    Permission = "dbserver.manage"
 	PermServer      Permission = "server.view"
 	PermAudit       Permission = "audit.view"
 	PermImpersonate Permission = "impersonate"
@@ -32,7 +33,7 @@ var ownerPermissions = []Permission{PermSelf, PermVhosts, PermDatabases, PermAcc
 var grants = map[api.Role]map[Permission]bool{
 	api.RoleOwner: set(ownerPermissions...),
 	// Admins manage owners' resources by impersonating them, so the agent sees the owner.
-	api.RoleAdmin: set(append(ownerPermissions, PermOwners, PermPHP, PermPMA, PermBackups, PermServer, PermAudit, PermImpersonate)...),
+	api.RoleAdmin: set(append(ownerPermissions, PermOwners, PermPHP, PermPMA, PermBackups, PermDatabase, PermServer, PermAudit, PermImpersonate)...),
 }
 
 func set(ps ...Permission) map[Permission]bool {

@@ -33,6 +33,7 @@ func commands() []command {
 		{"teardown", "remove all vhosts and Paddock's host configuration", notImplemented},
 		{"reconcile", "re-render and re-apply everything from state.db (root)", runReconcile},
 		{"backup", "manage the backup location and plans, or back up now (root)", runBackup},
+		{"db", "show the database server's health and load (root)", runDB},
 		{"admin", "add an admin, reset an admin's TOTP, or reset a password (root)", runAdmin},
 		{"agent-notify", "as root, ask the agent to activate certificates mod_md renewed", runAgentNotify},
 		{"transfer", "extract or create a site archive (run by the agent as a vhost's user)", runTransfer},

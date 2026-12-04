@@ -147,6 +147,7 @@ Run these as root on the server:
 | `paddock admin reset-password NAME` | Set a new password for a panel user and end their sessions. |
 | `paddock reconcile -all` | Re-render and re-apply every vhost from Paddock's state. |
 | `paddock backup …` | Back up and restore; see [Backups](#backups). |
+| `paddock db status` | Show MariaDB's health, load, and each vhost's databases and connections; the panel's Database server page, linked from Status, shows the same with its journal. |
 | `paddock version` | Print the installed version. |
 
 ## Troubleshooting

@@ -1295,8 +1295,14 @@ func TestPagesShowTheMariaDBVersion(t *testing.T) {
 	h2.agent.on("db.server.version", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.DBServerView{Product: "MariaDB", Version: "10.11.10"}, nil
 	})
-	if body := admin.do("GET", "/admin/status", nil).Body.String(); !strings.Contains(body, `<span class="tile-label">MariaDB</span><span class="tile-text">10.11.10</span>`) {
-		t.Error("status page does not show the MariaDB version")
+	if body := admin.do("GET", "/admin/status", nil).Body.String(); !strings.Contains(body, `<a class="tile" href="/admin/database"><span class="tile-label">MariaDB</span><span class="tile-text">10.11.10</span></a>`) {
+		t.Error("status page does not link the MariaDB version to the database page")
+	}
+	h2.agent.on("db.server.version", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeApplyFailed, "reading the MariaDB version failed")
+	})
+	if body := admin.do("GET", "/admin/status", nil).Body.String(); !strings.Contains(body, `<a class="tile" href="/admin/database"><span class="tile-label">MariaDB</span><span class="tile-text"><span class="badge failed">not answering</span></span></a>`) {
+		t.Error("status page hides the database link when MariaDB does not answer")
 	}
 }
 

@@ -57,3 +57,21 @@ func TestList(t *testing.T) {
 		t.Errorf("list of nothing = %q", got)
 	}
 }
+
+func TestDescribeDBServer(t *testing.T) {
+	st := ops.DBServerStatus{Version: "10.11.10", Service: ops.UnitActive, Reachable: true, UptimeSeconds: 7260, DataDir: "/var/lib/mysql",
+		Connections: 12, MaxConnections: 151, MaxUsed: 40, ThreadsRunning: 2, SlowQueries: 3, BufferPoolBytes: 128 << 20,
+		DataBytes: 5 << 20, Avail: 40 << 30, Size: 100 << 30,
+		Vhosts: []ops.DBVhostLoad{{VhostID: "v00001", Primary: "shop.example.com", Owner: "acme", Databases: 2, Bytes: 5 << 20, Connections: 3}}}
+	want := `MariaDB 10.11.10, up 2h1m0s.
+Connections 12 of 151, at most 40 since start; 2 threads running, 3 slow queries.
+Buffer pool 128.0 MB; vhost databases 5.0 MB; 40.0 GB free of 100.0 GB in /var/lib/mysql.
+v00001 shop.example.com (acme): 2 databases, 5.0 MB, 3 connections
+`
+	if got := describeDBServer(st); got != want {
+		t.Errorf("describeDBServer =\n%s\nwant\n%s", got, want)
+	}
+	if got := describeDBServer(ops.DBServerStatus{Service: ops.UnitInactive}); got != "MariaDB is stopped.\n" {
+		t.Errorf("stopped = %q", got)
+	}
+}
