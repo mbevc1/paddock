@@ -55,6 +55,34 @@
   <p class="muted">{{if eq $st.Service "inactive"}}Starting{{else}}A restart drops every open connection, so sites may show database errors until it answers again, usually within seconds; it{{end}} needs a code from your authenticator now, even while your admin window is open. The log below shows how it went.</p>
 </section>
 {{end}}
+{{if $d.SettingsOK}}
+<section>
+  <h2>Settings</h2>
+  {{if $d.Crowded}}<p class="banner">The DB users of {{$d.View.Owner}} could hold {{$d.View.OwnerConnections}} connections together, as many as MariaDB allows in all ({{$st.MaxConnections}}), so one owner could keep every other site from connecting. Raise Most connections, or lower that owner's connection limit.</p>{{end}}
+  {{if $.Can "dbserver.manage"}}<form method="post" action="/admin/database">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">{{end}}
+  <table class="settings">
+    <tbody>
+    {{range $d.Settings}}<tr>
+      <th>{{.Label}}<br><span class="muted">{{.Help}}{{if eq .Name "innodb_buffer_pool_size"}} Suggested here: {{size $d.View.SuggestedBufferPool}}, a quarter of the server's {{size64 $d.View.RAMBytes}}, since PHP and Apache share it.{{end}}</span></th>
+      <td><div>{{if .Now}}now {{.Now}}{{with .Unit}} {{.}}{{end}}{{else}}<span class="muted">unknown</span>{{end}}{{if .Saved}} <span class="badge">set here</span>{{end}}</div>
+        {{if $.Can "dbserver.manage"}}<div class="inline"><input type="hidden" name="was_{{.Name}}" value="{{.Input}}">
+          {{if eq .Kind "switch"}}<select name="value_{{.Name}}" aria-label="{{.Label}}"><option{{if eq .Input "ON"}} selected{{end}}>ON</option><option{{if ne .Input "ON"}} selected{{end}}>OFF</option></select>
+          {{else}}<input name="value_{{.Name}}" type="number" aria-label="{{.Label}}{{with .Unit}} in {{.}}{{end}}" value="{{.Input}}" min="{{.MinIn}}" max="{{.MaxIn}}" step="{{.StepIn}}">{{end}}
+          {{if .Saved}}<label class="check small"><input type="checkbox" name="default_{{.Name}}"> MariaDB's default</label>{{end}}
+        </div>{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{if $.Can "dbserver.manage"}}<div class="inline">
+    <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code for the restart" autocomplete="one-time-code">
+    <label class="check"><input type="checkbox" name="restart"> Restart MariaDB after saving</label>
+    <button type="submit" name="action" value="settings">Save</button>
+  </div>
+  </form>{{end}}
+  <p class="muted">Save applies the changed values at once, without a restart, and keeps them in <code>/etc/my.cnf.d/paddock-tuning.cnf</code> for the next one; MariaDB's default drops a value from it. A restart afterwards, which needs a code from your authenticator, checks that MariaDB starts with them and lets a new buffer pool size settle in one go.</p>
+</section>
+{{end}}
 <section class="flush">
   <h2>Vhosts</h2>
   {{with $st.Vhosts}}

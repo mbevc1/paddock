@@ -61,6 +61,13 @@ func (s *Server) adminCall(r *http.Request, op string, args, result any) error {
 	return s.agent.Call(r.Context(), op, actor, code, args, result)
 }
 
+// adminCallWithoutCode runs an admin operation on the open admin window, keeping the form's
+// TOTP code for a later call that needs it.
+func (s *Server) adminCallWithoutCode(r *http.Request, op string, args, result any) error {
+	id := identityFrom(r)
+	return s.agent.Call(r.Context(), op, &api.Actor{UserID: id.User.ID, Role: api.RoleAdmin}, "", args, result)
+}
+
 // adminRead runs an admin read; when the agent wants a fresh code it shows the unlock form.
 func (s *Server) adminRead(w http.ResponseWriter, r *http.Request, op string, args, result any) bool {
 	err := s.adminCall(r, op, args, result)

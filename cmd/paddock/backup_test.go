@@ -75,3 +75,32 @@ v00001 shop.example.com (acme): 2 databases, 5.0 MB, 3 connections
 		t.Errorf("stopped = %q", got)
 	}
 }
+
+func TestCLISettingValue(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"innodb_buffer_pool_size", "2G", "2147483648"},
+		{"max_allowed_packet", "64M", "67108864"},
+		{"max_allowed_packet", "16777216", "16777216"},
+		{"max_connections", "300", "300"},
+		{"slow_query_log", "ON", "ON"},
+		{"wait_timeout", "default", ""},
+	} {
+		if got, err := cliSettingValue(tc[0], tc[1]); err != nil || got != tc[2] {
+			t.Errorf("%s %s = %q, %v; want %q", tc[0], tc[1], got, err, tc[2])
+		}
+	}
+}
+
+func TestDescribeDBSettings(t *testing.T) {
+	v := ops.DBSettingsView{RAMBytes: 8 << 30, SuggestedBufferPool: 2 << 30, OwnerConnections: 40, Owner: "acme",
+		Settings: []ops.DBSettingView{
+			{Name: "innodb_buffer_pool_size", Kind: "bytes", Current: "134217728", Saved: "268435456"},
+			{Name: "slow_query_log", Kind: "switch", Current: "OFF"},
+			{Name: "long_query_time", Kind: "decimal"},
+		}}
+	want := "innodb_buffer_pool_size  128 MB (set to 256 MB here)\nslow_query_log           OFF\nlong_query_time          unknown\n" +
+		"Suggested buffer pool: 2.0 GB, a quarter of 8.0 GB of memory.\nThe DB users of acme could hold 40 connections together.\n"
+	if got := describeDBSettings(v); got != want {
+		t.Errorf("describeDBSettings =\n%s\nwant\n%s", got, want)
+	}
+}

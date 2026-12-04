@@ -149,6 +149,7 @@ Run these as root on the server:
 | `paddock backup …` | Back up and restore; see [Backups](#backups). |
 | `paddock db status` | Show MariaDB's health, load, and each vhost's databases and connections; the panel's Server › Database page shows the same with its journal. |
 | `paddock db restart -yes` | Restart MariaDB, or start it when stopped, and wait for it to answer. Every vhost's database connections drop meanwhile. |
+| `paddock db settings`, `paddock db set [-restart] NAME VALUE` | List and change the MariaDB settings the panel manages, such as `paddock db set innodb_buffer_pool_size 2G`; `default` returns one to MariaDB's own value, and `-restart` restarts MariaDB afterwards. |
 | `paddock db upgrade` | Run `mariadb-upgrade` when MariaDB's system tables are older than the server, as after a `dnf` update of MariaDB. |
 | `paddock version` | Print the installed version. |
 
