@@ -35,6 +35,7 @@ func TestDatabasePage(t *testing.T) {
 	_, b := databaseHarness(t, st, []string{"2026-12-04T03:00:00+0000 web2 mariadbd[1]: ready for connections"})
 	body := b.do("GET", "/admin/database", nil).Body.String()
 	wantBody(t, body,
+		`<a href="/admin/database" aria-current="page">Database</a>`,
 		`<a href="/admin/status">Status</a> <span aria-current="page">Database server</span>`,
 		`10.11.10 <span class="badge active">running</span>`,
 		`<span class="tile-text">3 d 4 h</span>`,
@@ -76,6 +77,9 @@ func TestDatabasePageIsForAdmins(t *testing.T) {
 	_, b := vhostBrowser(t)
 	if rec := b.do("GET", "/admin/database", nil); rec.Code != 403 && rec.Code != 404 {
 		t.Errorf("an owner got the database page: %d", rec.Code)
+	}
+	if body := b.do("GET", "/dashboard", nil).Body.String(); strings.Contains(body, `href="/admin/database"`) {
+		t.Error("an owner sees the Database tab")
 	}
 }
 
