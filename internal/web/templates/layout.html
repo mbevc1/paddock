@@ -17,17 +17,12 @@
   <nav>
     <a href="/dashboard"{{if .Active "/dashboard"}} aria-current="page"{{end}}>Dashboard</a>
     {{if .Can "vhost.manage"}}<a href="/vhosts"{{if .Active "/vhosts"}} aria-current="page"{{end}}>Vhosts</a>{{end}}
-    {{if .Can "owner.manage"}}<a href="/admin/owners"{{if .Active "/admin/owners"}} aria-current="page"{{end}}>Owners</a>{{end}}
-    {{if .Can "php.manage"}}<a href="/admin/php"{{if .Active "/admin/php"}} aria-current="page"{{end}}>PHP</a>{{end}}
-    {{if .Can "pma.manage"}}<a href="/admin/phpmyadmin"{{if .Active "/admin/phpmyadmin"}} aria-current="page"{{end}}>phpMyAdmin</a>{{end}}
-    {{if .Can "backups.manage"}}<a href="/admin/backups"{{if .Active "/admin/backups"}} aria-current="page"{{end}}>Backups</a>{{end}}
-    {{if .Can "dbserver.manage"}}<a href="/admin/database"{{if .Active "/admin/database"}} aria-current="page"{{end}}>Database</a>{{end}}
-    {{if .Can "server.view"}}<a href="/admin/admins"{{if .Active "/admin/admins"}} aria-current="page"{{end}}>Admins</a>{{end}}
-    {{if .Can "server.view"}}<a href="/admin/status"{{if .Active "/admin/status"}} aria-current="page"{{end}}>Status</a>{{end}}
+    {{with .SectionHref "users"}}<a href="{{.}}"{{if $.InSection "users"}} aria-current="page"{{end}}>Users</a>{{end}}
+    {{with .SectionHref "server"}}<a href="{{.}}"{{if $.InSection "server"}} aria-current="page"{{end}}>Server</a>{{end}}
     {{if .Can "audit.view"}}<a href="/admin/audit"{{if .Active "/admin/audit"}} aria-current="page"{{end}}>Audit</a>{{end}}
-    <a href="/notifications"{{if .Active "/notifications"}} aria-current="page"{{end}}>Notifications <span id="unread" data-stream="/notifications/stream">{{if .Unread}}{{.Unread}}{{end}}</span></a>
   </nav>
   <div class="account">
+    <a class="bell" href="/notifications"{{if .Active "/notifications"}} aria-current="page"{{end}} title="Notifications"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Zm-2.5 15.5a2.5 2.5 0 0 0 5 0Z" fill="currentColor"/></svg><span class="visually-hidden">Notifications</span> <span id="unread" data-stream="/notifications/stream">{{if .Unread}}{{.Unread}}{{end}}</span></a>
     <a class="whoami" href="/security"{{if .Active "/security"}} aria-current="page"{{end}}>{{.Identity.User.Username}} <span class="badge">{{if .Identity.Admin}}admin{{else}}owner{{end}}</span></a>
     <form method="post" action="/logout" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -48,6 +43,7 @@
 </div>
 {{end}}
 <main>
+{{with .Tabs}}<nav class="tabs" aria-label="Section">{{range .}}<a href="{{.Href}}"{{if $.Active .Href}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
 {{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{template "content" .}}

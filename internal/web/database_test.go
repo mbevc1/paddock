@@ -36,7 +36,7 @@ func TestDatabasePage(t *testing.T) {
 	body := b.do("GET", "/admin/database", nil).Body.String()
 	wantBody(t, body,
 		`<a href="/admin/database" aria-current="page">Database</a>`,
-		`<a href="/admin/status">Status</a> <span aria-current="page">Database server</span>`,
+		`<a href="/admin/status" aria-current="page">Server</a>`,
 		`10.11.10 <span class="badge active">running</span>`,
 		`<span class="tile-text">3 d 4 h</span>`,
 		`12 of 151<br><span class="muted">at most 40 since start</span>`,
