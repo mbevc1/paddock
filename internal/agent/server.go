@@ -270,9 +270,6 @@ func (s *Server) authorize(ctx context.Context, op Op, c *Call, code string) err
 			if c.Actor.Role != api.RoleAdmin {
 				return api.Errorf(api.CodeForbidden, "%s needs an admin", op.Name)
 			}
-			if op.FreshCode && code == "" {
-				return api.Errorf(api.CodeTOTPRequired, "%s needs a current TOTP code", op.Name)
-			}
 			return s.gate().Authorize(ctx, c.Actor, code)
 		}
 	default:

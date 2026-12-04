@@ -49,10 +49,10 @@
   <h2>{{if eq $st.Service "inactive"}}Start{{else}}Restart{{end}}</h2>
   <form method="post" action="/admin/database" class="inline" data-confirm="{{if eq $st.Service "inactive"}}Start MariaDB?{{else}}Restart MariaDB? Every vhost loses its database connections for a few seconds.{{end}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" required>
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
     <button type="submit" name="action" value="restart" class="warn">{{if eq $st.Service "inactive"}}Start MariaDB{{else}}Restart MariaDB{{end}}</button>
   </form>
-  <p class="muted">{{if eq $st.Service "inactive"}}Starting{{else}}A restart drops every open connection, so sites may show database errors until it answers again, usually within seconds; it{{end}} needs a code from your authenticator now, even while your admin window is open. The log below shows how it went.</p>
+  {{if ne $st.Service "inactive"}}<p class="muted">A restart drops every open connection, so sites may show database errors until MariaDB answers again, usually within seconds. The log below shows how it went.</p>{{end}}
 </section>
 {{end}}
 {{if $d.SettingsOK}}
@@ -75,12 +75,12 @@
     </tbody>
   </table>
   {{if $.Can "dbserver.manage"}}<div class="inline">
-    <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code for the restart" autocomplete="one-time-code">
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
     <label class="check"><input type="checkbox" name="restart"> Restart MariaDB after saving</label>
     <button type="submit" name="action" value="settings">Save</button>
   </div>
   </form>{{end}}
-  <p class="muted">Save applies the changed values at once, without a restart, and keeps them in <code>/etc/my.cnf.d/paddock-tuning.cnf</code> for the next one; MariaDB's default drops a value from it. A restart afterwards, which needs a code from your authenticator, checks that MariaDB starts with them and lets a new buffer pool size settle in one go.</p>
+  <p class="muted">Save applies the changed values at once, without a restart, and keeps them in <code>/etc/my.cnf.d/paddock-tuning.cnf</code> for the next one; MariaDB's default drops a value from it. A restart afterwards checks that MariaDB starts with them and lets a new buffer pool size settle in one go.</p>
 </section>
 {{end}}
 <section class="flush">

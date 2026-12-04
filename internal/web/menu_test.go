@@ -1,8 +1,13 @@
 package web
 
 import (
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/mbevc1/paddock/internal/agent/ops"
+	"github.com/mbevc1/paddock/internal/api"
 )
 
 func TestAdminMenu(t *testing.T) {
@@ -43,5 +48,23 @@ func TestOwnerMenu(t *testing.T) {
 	wantBody(t, body, `<a class="bell" href="/notifications" aria-current="page" title="Notifications">`)
 	if strings.Contains(body, `class="tabs"`) {
 		t.Error("an owner sees section tabs")
+	}
+}
+
+func TestOpenWindowHidesTOTPFields(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("pma.status", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.PMAView{}, nil })
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
+	})
+	for _, path := range []string{"/admin/owners", "/admin/owners/3", "/admin/php", "/admin/phpmyadmin"} {
+		rec := b.do("GET", path, nil)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s = %d", path, rec.Code)
+			continue
+		}
+		if body := rec.Body.String(); strings.Contains(body, `name="totp"`) {
+			t.Errorf("%s asks for a TOTP code while the admin window is open", path)
+		}
 	}
 }

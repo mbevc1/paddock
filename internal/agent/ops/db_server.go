@@ -232,7 +232,7 @@ type DBServerUpgrade struct {
 const restartWait = time.Minute
 
 func registerDBServerActions(r *agent.Registry, h *Host) {
-	r.Register(agent.Op{Name: "db.server.restart", Class: agent.ClassAdmin, Root: true, Long: true, FreshCode: true,
+	r.Register(agent.Op{Name: "db.server.restart", Class: agent.ClassAdmin, Root: true, Long: true,
 		Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 			if err := h.run(ctx, systemctl, "restart", mariadbUnit); err != nil {
 				return nil, h.applyFailed("restarting MariaDB", err)

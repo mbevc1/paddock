@@ -91,7 +91,7 @@ func TestDBServerLog(t *testing.T) {
 
 func TestDBServerRestart(t *testing.T) {
 	ctx := context.Background()
-	e, web, _, mark := activeVhost(t)
+	e, web, owner, mark := activeVhost(t)
 	e.run.OnCall(stdinHas("SELECT VERSION()")).Return(system.Result{Stdout: []byte("10.11.10-MariaDB\n")}, nil)
 	var v DBServerRestart
 	if err := e.client(0).Await(ctx, "db.server.restart", nil, "", struct{}{}, &v); err != nil || v.Version != "10.11.10" {
@@ -103,8 +103,11 @@ func TestDBServerRestart(t *testing.T) {
 		t.Error("MariaDB was not restarted")
 	}
 
+	wantCode(t, web.Call(ctx, "db.server.restart", owner, "", struct{}{}, nil), api.CodeForbidden)
 	admin := adminSession(t, e, web)
-	wantCode(t, web.Call(ctx, "db.server.restart", admin, "", struct{}{}, nil), api.CodeTOTPRequired)
+	if v := runJob(t, web, "db.server.restart", admin, struct{}{}); v.Error != nil {
+		t.Errorf("an admin with an open window could not restart: %+v", v.Error)
+	}
 }
 
 func TestDBServerRestartFails(t *testing.T) {
