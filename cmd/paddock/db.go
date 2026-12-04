@@ -12,28 +12,51 @@ import (
 	"github.com/mbevc1/paddock/internal/agent/ops"
 )
 
-const dbTimeout = time.Minute
+// dbTimeout bounds one command; an upgrade of large system tables can take minutes.
+const dbTimeout = 30 * time.Minute
 
-var errDBUsage = errors.New("usage: paddock db status")
+var errDBUsage = errors.New(`usage: paddock db status
+       paddock db restart [-yes]
+       paddock db upgrade`)
 
 // runDB runs the database server commands of §18.5 as root against the agent.
 func runDB(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if wantsHelp(args) {
-		if err := groupHelp(stdout, errDBUsage, "Show the database server's health and load (§18), as root."); err != nil {
+		if err := groupHelp(stdout, errDBUsage, "Show the database server's health, restart it, or upgrade its system tables (§18), as root."); err != nil {
 			return err
 		}
 		return flag.ErrHelp
 	}
-	if len(args) == 0 || args[0] != "status" {
+	if len(args) == 0 {
 		return errDBUsage
 	}
-	fs := newFlags("db status", "paddock db status", "Show MariaDB's health, load and each vhost's databases and connections.", stderr)
+	var fs *flag.FlagSet
+	yes := new(bool)
+	switch args[0] {
+	case "status":
+		fs = newFlags("db status", "paddock db status", "Show MariaDB's health, load and each vhost's databases and connections.", stderr)
+	case "restart":
+		fs = newFlags("db restart", "paddock db restart [-yes]",
+			"Restart MariaDB, or start it when stopped, and wait for it to answer. Without -yes it only says what it would do.", stderr)
+		yes = fs.Bool("yes", false, "restart MariaDB")
+	case "upgrade":
+		fs = newFlags("db upgrade", "paddock db upgrade", "Run mariadb-upgrade when MariaDB's system tables are older than the server.", stderr)
+	default:
+		return errDBUsage
+	}
 	socket := fs.String("socket", agent.SocketPath, "agent socket path")
 	if err := parseArgs(fs, args[1:]); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return errDBUsage
+	}
+	if args[0] == "restart" && !*yes {
+		_, err := fmt.Fprintln(stdout, "restart drops every vhost's database connections until MariaDB answers again. Run it again with -yes to go ahead.")
+		if err != nil {
+			return err
+		}
+		return errors.New("not restarted: -yes not given")
 	}
 	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
@@ -42,6 +65,25 @@ func runDB(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer client.Close()
+	switch args[0] {
+	case "restart":
+		var v ops.DBServerRestart
+		if err := client.Await(ctx, "db.server.restart", nil, "", struct{}{}, &v); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(stdout, "MariaDB %s answers again.\n", v.Version)
+		return err
+	case "upgrade":
+		var v ops.DBServerUpgrade
+		if err := client.Await(ctx, "db.server.upgrade", nil, "", struct{}{}, &v); err != nil {
+			return err
+		}
+		if v.UpgradeNeeded {
+			return errors.New("mariadb-upgrade ran, but MariaDB still asks for an upgrade; run it by hand to see why")
+		}
+		_, err = fmt.Fprintln(stdout, "MariaDB's system tables are current.")
+		return err
+	}
 	var st ops.DBServerStatus
 	if err := client.Call(ctx, "db.server.status", nil, "", struct{}{}, &st); err != nil {
 		return err

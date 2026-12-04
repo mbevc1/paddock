@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -49,7 +50,9 @@ func TestDatabasePage(t *testing.T) {
 		`<td>0</td>`,
 		`mariadbd[1]: ready for connections`,
 	)
-	for _, unwanted := range []string{`class="banner"`, "expected 127.0.0.1", "expected OFF"} {
+	wantBody(t, body, `data-confirm="Restart MariaDB? Every vhost loses its database connections for a few seconds."`,
+		`placeholder="TOTP code" autocomplete="one-time-code" required>`, `value="restart" class="warn">Restart MariaDB</button>`)
+	for _, unwanted := range []string{`class="banner"`, "expected 127.0.0.1", "expected OFF", `value="upgrade"`} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("a healthy server's page has %q", unwanted)
 		}
@@ -60,7 +63,7 @@ func TestDatabasePageWhenStopped(t *testing.T) {
 	st := ops.DBServerStatus{Service: ops.UnitInactive, BufferPoolHit: -1, Vhosts: []ops.DBVhostLoad{}}
 	_, b := databaseHarness(t, st, nil)
 	body := b.do("GET", "/admin/database", nil).Body.String()
-	wantBody(t, body, "MariaDB is stopped", `<span class="muted">unknown</span> <span class="badge failed">stopped</span>`,
+	wantBody(t, body, `value="restart" class="warn">Start MariaDB</button>`, "MariaDB is stopped", `<span class="muted">unknown</span> <span class="badge failed">stopped</span>`,
 		"free space unknown", "could not read MariaDB's journal", "No vhosts yet.")
 	if strings.Contains(body, "<h2>Load</h2>") {
 		t.Error("a stopped server's page shows its load")
@@ -68,7 +71,7 @@ func TestDatabasePageWhenStopped(t *testing.T) {
 
 	st = ops.DBServerStatus{Service: ops.UnitActive, Reachable: true, UpgradeNeeded: true, BufferPoolHit: -1, BindAddress: "0.0.0.0", EventScheduler: "ON"}
 	_, b = databaseHarness(t, st, []string{})
-	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), "Run <code>mariadb-upgrade</code>",
+	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), `<button type="submit" name="action" value="upgrade">Run mariadb-upgrade</button>`,
 		`<span class="badge failed">expected 127.0.0.1</span>`, `<span class="badge failed">expected OFF</span>`,
 		"no reads yet", "The journal holds nothing")
 }
@@ -88,5 +91,31 @@ func TestDuration(t *testing.T) {
 		if got := duration(secs); got != want {
 			t.Errorf("duration(%d) = %q, want %q", secs, got, want)
 		}
+	}
+}
+
+func TestDatabaseActions(t *testing.T) {
+	h, b := databaseHarness(t, ops.DBServerStatus{Service: ops.UnitActive}, []string{})
+	codes := map[string]string{}
+	for _, op := range []string{"db.server.restart", "db.server.upgrade"} {
+		h.agent.on(op, func(_ *api.Actor, totp string, _ json.RawMessage) (any, error) {
+			codes[op] = totp
+			return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, nil
+		})
+	}
+	for _, form := range []url.Values{{"action": {"restart"}, "totp": {"123456"}}, {"action": {"upgrade"}}} {
+		rec := b.do("POST", "/admin/database", form)
+		if got := rec.Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next=%2Fadmin%2Fdatabase" {
+			t.Errorf("%s went to %q", form.Get("action"), got)
+		}
+	}
+	if codes["db.server.restart"] != "123456" {
+		t.Errorf("the restart did not carry the form's code: %v", codes)
+	}
+	if _, ok := codes["db.server.upgrade"]; !ok {
+		t.Error("upgrade did not call db.server.upgrade")
+	}
+	if rec := b.do("POST", "/admin/database", url.Values{"action": {"drop"}}); !strings.Contains(rec.Header().Get("Location"), "error=") {
+		t.Errorf("an unknown action = %q", rec.Header().Get("Location"))
 	}
 }

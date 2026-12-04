@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,5 +86,53 @@ func TestDBServerLog(t *testing.T) {
 	}
 	if len(log.Lines) != 1 || !strings.HasSuffix(log.Lines[0], "ready") {
 		t.Errorf("log = %+v", log)
+	}
+}
+
+func TestDBServerRestart(t *testing.T) {
+	ctx := context.Background()
+	e, web, _, mark := activeVhost(t)
+	e.run.OnCall(stdinHas("SELECT VERSION()")).Return(system.Result{Stdout: []byte("10.11.10-MariaDB\n")}, nil)
+	var v DBServerRestart
+	if err := e.client(0).Await(ctx, "db.server.restart", nil, "", struct{}{}, &v); err != nil || v.Version != "10.11.10" {
+		t.Fatalf("restart = %+v, %v", v, err)
+	}
+	if !slices.ContainsFunc(e.run.Calls()[mark:], func(c system.Call) bool {
+		return slices.Equal(c.Argv, []string{"/usr/bin/systemctl", "restart", mariadbUnit})
+	}) {
+		t.Error("MariaDB was not restarted")
+	}
+
+	admin := adminSession(t, e, web)
+	wantCode(t, web.Call(ctx, "db.server.restart", admin, "", struct{}{}, nil), api.CodeTOTPRequired)
+}
+
+func TestDBServerRestartFails(t *testing.T) {
+	e, _, _, _ := activeVhost(t)
+	e.run.On("/usr/bin/systemctl", "restart", mariadbUnit).Fail("Job for mariadb.service failed")
+	wantCode(t, e.client(0).Await(context.Background(), "db.server.restart", nil, "", struct{}{}, nil), api.CodeApplyFailed)
+}
+
+func TestDBServerUpgrade(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, mark := activeVhost(t)
+	notNeeded := &system.ExitError{Program: "mariadb-upgrade", ExitCode: 1}
+	e.run.On("/usr/bin/mariadb-upgrade", "--check-if-upgrade-is-needed").Return(system.Result{ExitCode: 1}, notNeeded).Times(1)
+	wantCode(t, e.client(0).Await(ctx, "db.server.upgrade", nil, "", struct{}{}, nil), api.CodeConflict)
+
+	e.run.On("/usr/bin/mariadb-upgrade", "--check-if-upgrade-is-needed").Return(system.Result{}, nil).Times(1)
+	e.run.On("/usr/bin/mariadb-upgrade", "--check-if-upgrade-is-needed").Return(system.Result{ExitCode: 1}, notNeeded)
+	var v DBServerUpgrade
+	if err := e.client(0).Await(ctx, "db.server.upgrade", nil, "", struct{}{}, &v); err != nil || v.UpgradeNeeded {
+		t.Fatalf("upgrade = %+v, %v", v, err)
+	}
+	upgrades := 0
+	for _, c := range e.run.Calls()[mark:] {
+		if slices.Equal(c.Argv, []string{"/usr/bin/mariadb-upgrade", "--silent"}) {
+			upgrades++
+		}
+	}
+	if upgrades != 1 {
+		t.Errorf("mariadb-upgrade ran %d times, want once after the refusal", upgrades)
 	}
 }

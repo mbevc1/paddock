@@ -147,7 +147,9 @@ Run these as root on the server:
 | `paddock admin reset-password NAME` | Set a new password for a panel user and end their sessions. |
 | `paddock reconcile -all` | Re-render and re-apply every vhost from Paddock's state. |
 | `paddock backup …` | Back up and restore; see [Backups](#backups). |
-| `paddock db status` | Show MariaDB's health, load, and each vhost's databases and connections; the panel's Database server page, linked from Status, shows the same with its journal. |
+| `paddock db status` | Show MariaDB's health, load, and each vhost's databases and connections; the panel's Server › Database page shows the same with its journal. |
+| `paddock db restart -yes` | Restart MariaDB, or start it when stopped, and wait for it to answer. Every vhost's database connections drop meanwhile. |
+| `paddock db upgrade` | Run `mariadb-upgrade` when MariaDB's system tables are older than the server, as after a `dnf` update of MariaDB. |
 | `paddock version` | Print the installed version. |
 
 ## Troubleshooting
