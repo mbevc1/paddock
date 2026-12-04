@@ -78,6 +78,7 @@ func registerDBServer(r *agent.Registry, store *state.Store, h *Host) {
 	}})
 	registerDBServerActions(r, h)
 	registerDBSettings(r, store, h)
+	registerDBSlowLog(r, h)
 }
 
 func dbServerStatus(ctx context.Context, store *state.Store, h *Host) (DBServerStatus, error) {

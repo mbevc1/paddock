@@ -195,3 +195,29 @@ func TestDatabaseSettings(t *testing.T) {
 		t.Errorf("a fractional MB = %q, asked %d", rec.Header().Get("Location"), len(asked))
 	}
 }
+
+func TestDatabaseSlowLog(t *testing.T) {
+	log := ops.DBSlowLog{Enabled: true, File: "/var/lib/mysql/web2-slow.log", Bytes: 2048, Entries: []ops.SlowQuery{
+		{Time: "241204  3:00:01", User: "v00002_ro", Schema: "v00002_blog", QuerySeconds: 11.5, LockSeconds: 0.25, RowsSent: 10, RowsExamined: 250000,
+			Query: "SELECT * FROM posts WHERE body LIKE '<b>%'"},
+	}}
+	h, b := databaseHarness(t, ops.DBServerStatus{Service: ops.UnitActive, Reachable: true}, []string{})
+	h.agent.on("db.server.slowlog", func(*api.Actor, string, json.RawMessage) (any, error) { return log, nil })
+	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(),
+		"The last 1 entries of <code>/var/lib/mysql/web2-slow.log</code> (2 KB), newest first.",
+		`<td>v00002_ro<br><span class="muted">v00002_blog</span></td>`,
+		`11.50 s<br><span class="muted">0.25 s locked</span>`,
+		`250000 read`,
+		`<td colspan="4" class="wrap"><code>SELECT * FROM posts WHERE body LIKE &#39;&lt;b&gt;%&#39;</code></td>`,
+	)
+
+	log = ops.DBSlowLog{Entries: []ops.SlowQuery{}}
+	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), "The slow query log is off.")
+	log.Enabled = true
+	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), "No slow queries logged yet.")
+
+	_, stopped := databaseHarness(t, ops.DBServerStatus{Service: ops.UnitInactive}, nil)
+	if body := stopped.do("GET", "/admin/database", nil).Body.String(); strings.Contains(body, "<h2>Slow queries</h2>") {
+		t.Error("a stopped server's page shows the slow log")
+	}
+}
