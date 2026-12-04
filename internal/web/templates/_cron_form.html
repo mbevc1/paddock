@@ -2,6 +2,10 @@
 {{define "cron-fields"}}
     <label>Script <input name="script" required placeholder="public/wp-cron.php" value="{{.Script}}"></label>
     <label>Arguments <input name="args" placeholder="schedule:run" value="{{.Args}}"></label>
+    {{template "schedule-fields" .}}
+{{end}}
+{{/* A schedule in the cron job formats, for cron jobs and backup plans. Called with a CronForm. */}}
+{{define "schedule-fields"}}
     <label>Runs <select name="every">{{$every := .Every}}{{range cronIntervals}}{{$v := printf "every:%d" .}}<option value="{{$v}}"{{if eq $v $every}} selected{{end}}>every {{if eq . 1}}minute{{else}}{{.}} minutes{{end}}</option>{{end}}
       {{range $k := cronKinds}}<option value="{{$k}}"{{if eq $k $every}} selected{{end}}>{{$k}}</option>{{end}}</select></label>
     <label>At <input name="at" type="time" value="{{.At}}"></label>

@@ -120,7 +120,7 @@ sudo paddock backup list                         # each vhost's and the server's
 sudo paddock backup list v00012                  # every backup of one vhost
 ```
 
-Admins see the same on the panel's Backups page: the location and its free space, the plans with their next run, and each vhost's and the server's newest backup, with Run now and Back up now. Adding and changing plans from the page comes in a later release.
+Admins do the same on the panel's Backups page: add, edit and remove plans, run one now, back up a vhost or the server now, and change the location and floor. It shows the location's free space, each plan's next run, and each vhost's and the server's newest backup.
 
 - **Runs:** a backup runs in the agent, so it carries on if the command that started it is interrupted. Each vhost and the server keep their last 7 backups made by hand.
 - **Plans:** a plan covers all vhosts, chosen owners' (`-owners acme,beta`) or chosen vhosts (`-vhosts v00012`), runs on `every Nm`, `hourly at :MM`, `daily at HH:MM` or `weekly on Day at HH:MM` in the server's time zone, and keeps its last `-keep` backups of each. `-files=false` or `-databases=false` narrows what it takes, and `-server` adds Paddock's own data. `plan edit NAME` changes only the flags you give; `plan remove NAME` keeps the plan's backups.

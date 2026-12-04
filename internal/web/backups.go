@@ -11,6 +11,10 @@ import (
 func (s *Server) backupRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/backups", Perm: PermBackups, Handler: s.backupsPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/backups", Perm: PermBackups, Handler: s.changeBackups})
+	rt.Handle(Route{Method: "GET", Pattern: "/admin/backups/plans/new", Perm: PermBackups, Handler: s.newPlanPage})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/backups/plans", Perm: PermBackups, Handler: s.savePlan})
+	rt.Handle(Route{Method: "GET", Pattern: "/admin/backups/plans/{name}", Perm: PermBackups, Handler: s.editPlanPage})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/backups/plans/{name}", Perm: PermBackups, Handler: s.savePlan})
 }
 
 // BackupsData is what the backups page shows. FreePct is -1 when the location's filesystem
@@ -91,6 +95,14 @@ func (s *Server) changeBackups(w http.ResponseWriter, r *http.Request) {
 		s.adminJob(w, r, "backup.run", ops.BackupRunArgs{VhostID: r.PostFormValue("item")}, back)
 	case "run-plan":
 		s.adminJob(w, r, "backup.plan.run", ops.BackupPlanNameArgs{Name: r.PostFormValue("plan")}, back)
+	case "remove":
+		if err := s.adminCall(r, "backup.plan.remove", ops.BackupPlanNameArgs{Name: r.PostFormValue("plan")}, nil); err != nil {
+			s.agentFailed(w, r, back, err)
+			return
+		}
+		http.Redirect(w, r, back, http.StatusSeeOther)
+	case "location":
+		s.setLocation(w, r)
 	default:
 		redirectError(w, r, back, "Unknown action.")
 	}

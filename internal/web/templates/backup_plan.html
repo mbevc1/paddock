@@ -1,0 +1,32 @@
+{{define "content"}}
+{{$d := .Data}}{{$p := $d.Plan}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/admin/backups">Backups</a> <span aria-current="page">{{if $d.Edit}}{{$p.Name}}{{else}}New plan{{end}}</span></nav>
+<h1>{{if $d.Edit}}Edit backup plan {{$p.Name}}{{else}}New backup plan{{end}}</h1>
+<section>
+  {{if .Can "backups.manage"}}
+  <form method="post" action="{{if $d.Edit}}/admin/backups/plans/{{$p.Name}}{{else}}/admin/backups/plans{{end}}" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if not $d.Edit}}<label>Name <input name="name" value="{{$p.Name}}" required maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="nightly" autocomplete="off" spellcheck="false"></label>{{end}}
+    <fieldset><legend>Backs up</legend>
+      <label class="check"><input type="checkbox" name="files"{{if $p.Files}} checked{{end}}> Files</label>
+      <label class="check"><input type="checkbox" name="databases"{{if $p.Databases}} checked{{end}}> Databases</label>
+      <label class="check"><input type="checkbox" name="server"{{if $p.Server}} checked{{end}}> The server's own data</label>
+    </fieldset>
+    <fieldset><legend>Vhosts</legend>
+      <label class="check line"><input type="radio" name="scope" value="all"{{if eq $d.Scope "all"}} checked{{end}}> All vhosts, including new ones</label>
+      <label class="check line"><input type="radio" name="scope" value="owners"{{if eq $d.Scope "owners"}} checked{{end}}> The vhosts of these owners, including new ones:</label>
+      <div class="choices">{{range $d.Owners}}<label class="check"><input type="checkbox" name="owners" value="{{.Name}}"{{if has $p.Owners .Name}} checked{{end}}> {{.Name}}</label>{{else}}<span class="muted">No owners yet.</span>{{end}}</div>
+      <label class="check line"><input type="radio" name="scope" value="vhosts"{{if eq $d.Scope "vhosts"}} checked{{end}}> These vhosts:</label>
+      <div class="choices">{{range $d.Vhosts}}<label class="check"><input type="checkbox" name="vhosts" value="{{.ID}}"{{if has $p.Vhosts .ID}} checked{{end}}> {{.Primary}} <code class="muted">{{.ID}}</code></label>{{else}}<span class="muted">No vhosts yet.</span>{{end}}</div>
+    </fieldset>
+    <div class="grid">
+      {{template "schedule-fields" $d.Schedule}}
+      <label>Keep <input name="keep" type="number" min="1" max="366" value="{{$p.Keep}}" required></label>
+    </div>
+    <label class="check"><input type="checkbox" name="enabled"{{if $p.Enabled}} checked{{end}}> Enabled</label>
+    <div class="buttons"><button type="submit">{{if $d.Edit}}Save{{else}}Add plan{{end}}</button> <a class="button secondary" href="/admin/backups">Back</a></div>
+  </form>
+  {{else}}<p><a class="button secondary" href="/admin/backups">Back</a></p>{{end}}
+  <p class="muted">Keep is how many backups of each vhost, and of the server, the plan keeps; older ones are removed after a new one completes. Plans run in the server's time zone, one after another. Hourly runs use the minutes of At; weekly runs use At and On. A new plan first runs at its next due time; Run now on the Backups page runs it at once.</p>
+</section>
+{{end}}
