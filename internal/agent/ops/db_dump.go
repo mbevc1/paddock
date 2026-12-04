@@ -310,23 +310,32 @@ func importDatabase(ctx context.Context, store *state.Store, h *Host, actor *api
 		return nil, api.Errorf(api.CodeInvalidArgument, "%s: %v", args.File, err)
 	}
 	defer closeIn()
-	if args.Replace {
-		sql, err := mariadb.RecreateDatabase(name)
+	if err := loadDump(ctx, h, sv, name, in, args.Replace, "importing "+args.File+" into "+name); err != nil {
+		return nil, err
+	}
+	return DumpResult{Database: name, File: args.File}, nil
+}
+
+// loadDump runs the SQL in into database as the vhost's user, emptying the database first
+// with replace. The caller has checked the database is the vhost's and marked the vhost busy.
+func loadDump(ctx context.Context, h *Host, sv state.Vhost, database string, in io.Reader, replace bool, what string) error {
+	if replace {
+		sql, err := mariadb.RecreateDatabase(database)
 		if err != nil {
-			return nil, invalidArg(err)
+			return invalidArg(err)
 		}
 		if _, err := h.db().Exec(ctx, sql); err != nil {
-			return nil, h.applyFailed("emptying "+name, err)
+			return h.applyFailed("emptying "+database, err)
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()
 	// --one-database skips statements for any other database, such as after a USE in the dump.
-	argv := asVhost(sv, mariadbBin, "--one-database", name)
+	argv := asVhost(sv, mariadbBin, "--one-database", database)
 	if _, err := h.Run.Run(ctx, argv, system.Opts{Stdin: in}); err != nil {
-		return nil, dumpFailed(h, "importing "+args.File+" into "+name, err)
+		return dumpFailed(h, what, err)
 	}
-	return DumpResult{Database: name, File: args.File}, nil
+	return nil
 }
 
 // dumpReader returns the SQL in a dump, by its name: plain .sql, .sql.gz, .sql.bz2, or a .zip

@@ -27,6 +27,7 @@ const backupTimeout = 12 * time.Hour
 var errBackupUsage = errors.New(`usage: paddock backup location [-floor PERCENT] [PATH]
        paddock backup run VHOST | server | -plan NAME
        paddock backup list [VHOST | server]
+       paddock backup restore VHOST BACKUP -files public|private|all | -db DATABASE
        paddock backup plan list
        paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-server] [-disabled]
        paddock backup plan edit NAME [the flags of add to change]
@@ -52,6 +53,8 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return b.run(args[1:])
 	case "list", "ls":
 		return b.list(args[1:])
+	case "restore":
+		return b.restore(args[1:])
 	// "plans" is how 0.13.0 spelled "plan list".
 	case "plans":
 		if len(args) != 1 {
@@ -350,6 +353,35 @@ func describeRecord(r ops.BackupRecordView) string {
 		s += ": " + r.Error
 	}
 	return s
+}
+
+// restore puts a vhost's folders or one database back from a backup (§17.6), replacing what
+// is there now.
+func (b backupCLI) restore(args []string) error {
+	fs := b.flags("restore", "paddock backup restore VHOST BACKUP -files public|private|all | -db DATABASE",
+		"Replace a vhost's public or private folder, or both, or one database, with a backup's copy. BACKUP is a folder name paddock backup list VHOST shows, such as 20261204-030000.")
+	files := fs.String("files", "", "the folders to restore: public, private or all")
+	db := fs.String("db", "", "the database to restore, such as v00012_app")
+	if err := parseArgs(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() != 2 || (*files == "") == (*db == "") {
+		return errBackupUsage
+	}
+	vhost, name := fs.Arg(0), path.Base(fs.Arg(1))
+	if _, err := validate.VhostID(vhost); err != nil {
+		return err
+	}
+	var res ops.BackupRestoreResult
+	if err := b.await("backup.restore", ops.BackupRestoreArgs{VhostID: vhost, Backup: name, Files: *files, Database: *db}, &res); err != nil {
+		return err
+	}
+	what := strings.Join(res.Folders, " and ")
+	if res.Database != "" {
+		what = "database " + res.Database
+	}
+	_, err := fmt.Fprintf(b.out, "Restored %s of %s from backup %s.\n", what, vhost, res.Backup)
+	return err
 }
 
 func (b backupCLI) printBackup(v ops.BackupView) error {

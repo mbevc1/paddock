@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"strconv"
 
@@ -201,13 +202,18 @@ func helperArgv(ctx context.Context, store *state.Store, sv state.Vhost, args ..
 
 // runHelper runs the helper and decodes the result it prints.
 func runHelper(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, what string, args ...string) (transfer.Result, error) {
+	return runHelperIn(ctx, store, h, sv, what, nil, args...)
+}
+
+// runHelperIn runs the helper with stdin, as runHelper does.
+func runHelperIn(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, what string, stdin io.Reader, args ...string) (transfer.Result, error) {
 	argv, err := helperArgv(ctx, store, sv, args...)
 	if err != nil {
 		return transfer.Result{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()
-	res, err := h.Run.Run(ctx, argv, system.Opts{})
+	res, err := h.Run.Run(ctx, argv, system.Opts{Stdin: stdin})
 	if err != nil {
 		return transfer.Result{}, dumpFailed(h, what, err)
 	}

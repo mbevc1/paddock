@@ -95,3 +95,90 @@ func TestTransferCommand(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// tarOf builds a tar holding files, by name, below one folder.
+func tarOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "public/", Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: "public/" + name, Mode: 0o644, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte(body))
+	}
+	_ = tw.Close()
+	return buf.Bytes()
+}
+
+func TestSpoolRestoresAFolder(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{"public", "transfer"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "public/stale.php"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	name, err := spool(root, bytes.NewReader(tarOf(t, map[string]string{"index.php": "<?php echo 1;"})), transfer.DefaultLimits)
+	if err != nil || !strings.HasPrefix(name, "transfer/.restore-") {
+		t.Fatalf("spool = %q, %v", name, err)
+	}
+	if _, err := transfer.Extract(root, name, "public", transfer.Options{Replace: true, Unwrap: true}, transfer.DefaultLimits); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "public/stale.php")); !os.IsNotExist(err) {
+		t.Error("a file the backup lacks survived the restore")
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "public/index.php")); err != nil || string(data) != "<?php echo 1;" {
+		t.Errorf("restored index.php = %q, %v", data, err)
+	}
+
+	small := transfer.Limits{MaxEntries: 1, MaxBytes: 10}
+	if _, err := spool(root, bytes.NewReader(make([]byte, 4096)), small); err == nil {
+		t.Error("spooled more than the limit")
+	}
+	if left, _ := os.ReadDir(filepath.Join(dir, "transfer")); len(left) != 1 {
+		t.Errorf("transfer holds %d files, want only the first spool", len(left))
+	}
+}
+
+func TestSave(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "transfer"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	stream := tarOf(t, map[string]string{"index.php": "x"})
+	res, err := save(root, bytes.NewReader(stream), "transfer/backup-20261204-030000.tar.gz", 1<<20)
+	if err != nil || res.Bytes != int64(len(stream)) {
+		t.Fatalf("save = %+v, %v", res, err)
+	}
+	if _, err := save(root, bytes.NewReader(stream), "transfer/backup-20261204-030000.tar.gz", 1<<20); err == nil {
+		t.Error("save overwrote an archive")
+	}
+	for _, out := range []string{"public/x.tar.gz", "transfer/x.zip", "transfer/.hidden.tar.gz", "transfer/../x.tar.gz"} {
+		if _, err := save(root, bytes.NewReader(stream), out, 1<<20); err == nil {
+			t.Errorf("saved to %s", out)
+		}
+	}
+	if _, err := save(root, bytes.NewReader(stream), "transfer/big.tar.gz", 100); err == nil {
+		t.Error("saved more than the limit")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "transfer/big.tar.gz")); !os.IsNotExist(err) {
+		t.Error("a refused archive stayed")
+	}
+}

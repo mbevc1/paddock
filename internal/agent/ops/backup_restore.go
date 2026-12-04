@@ -1,0 +1,272 @@
+package ops
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/transfer"
+	"github.com/mbevc1/paddock/internal/validate"
+)
+
+// What backup.restore puts back: a folder, both, or one database.
+const (
+	RestorePublic  = "public"
+	RestorePrivate = "private"
+	RestoreAll     = "all"
+)
+
+// BackupRestoreArgs restore one backup of a vhost, named by its folder (YYYYMMDD-HHMMSS):
+// Files picks the folders, or Database one of the vhost's databases; exactly one of the two.
+type BackupRestoreArgs struct {
+	VhostID  string `json:"vhost_id"`
+	Backup   string `json:"backup"`
+	Files    string `json:"files,omitempty"`
+	Database string `json:"database,omitempty"`
+}
+
+// BackupRestoreResult is what a restore put back.
+type BackupRestoreResult struct {
+	Backup   string   `json:"backup"`
+	Folders  []string `json:"folders,omitempty"`
+	Database string   `json:"database,omitempty"`
+	transfer.Result
+}
+
+// BackupDownloadArgs name the backup backup.download copies into the transfer directory.
+type BackupDownloadArgs struct {
+	VhostID string `json:"vhost_id"`
+	Backup  string `json:"backup"`
+}
+
+var backupFolderPattern = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
+
+// registerBackupRestore adds backup.restore and backup.download (§17.6). Owners use them on
+// their own vhosts, admins and root on any.
+func registerBackupRestore(r *agent.Registry, store *state.Store, h *Host) {
+	r.Register(agent.Op{Name: "backup.restore", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[BackupRestoreArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case args.Files != "" && args.Database != "", args.Files == "" && args.Database == "":
+			return nil, api.Errorf(api.CodeInvalidArgument, "restore files or one database")
+		case args.Database != "":
+			return restoreDatabase(ctx, store, h, c.Actor, args)
+		}
+		return restoreFiles(ctx, store, h, c.Actor, args)
+	}})
+	r.Register(agent.Op{Name: "backup.download", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[BackupDownloadArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return downloadBackup(ctx, store, h, c.Actor, args)
+	}})
+}
+
+// openBackup opens a finished backup of sv, named by its folder, after checking that state.db
+// records it, that no part of its path is a link, and that its manifest names this vhost. The
+// manifest's checks keep every path it lists inside the vhost's folders.
+func openBackup(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, name string) (*os.Root, transfer.Manifest, error) {
+	if !backupFolderPattern.MatchString(name) {
+		return nil, transfer.Manifest{}, api.Errorf(api.CodeInvalidArgument, "backup %q: give its folder name, such as 20261204-030000", name)
+	}
+	list, err := store.ListBackups(ctx, sv.N)
+	if err != nil {
+		return nil, transfer.Manifest{}, err
+	}
+	i := slices.IndexFunc(list, func(b state.Backup) bool { return b.Folder == sv.ID+"/"+name && b.Result == state.BackupOK })
+	if i < 0 {
+		return nil, transfer.Manifest{}, api.Errorf(api.CodeNotFound, "backup %s of %s not found", name, sv.ID)
+	}
+	dir := path.Join(list[i].Location, sv.ID, name)
+	if err := h.FS.noLinksIn(dir, false); err != nil {
+		return nil, transfer.Manifest{}, backupErr(h, name, err)
+	}
+	root, err := os.OpenRoot(h.FS.hostPath(dir))
+	if err != nil {
+		return nil, transfer.Manifest{}, backupErr(h, name, err)
+	}
+	m, err := transfer.ReadManifest(root, ".")
+	if err == nil && (m.VhostID != sv.ID || m.VhostN != sv.N || m.Kind != transfer.KindFull) {
+		err = fmt.Errorf("%w: its manifest is for %s, %s", transfer.ErrUnsafe, m.VhostID, m.Kind)
+	}
+	if err != nil {
+		_ = root.Close()
+		return nil, transfer.Manifest{}, backupErr(h, name, err)
+	}
+	return root, m, nil
+}
+
+func backupErr(h *Host, name string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return api.Errorf(api.CodeNotFound, "backup %s is gone from the backup location", name)
+	}
+	if errors.Is(err, transfer.ErrUnsafe) || errors.Is(err, validate.ErrInvalid) {
+		return api.Errorf(api.CodeInvalidArgument, "backup %s cannot be restored: %v", name, err)
+	}
+	return h.applyFailed("opening backup "+name, err)
+}
+
+// streamTo runs the helper with a tar stream that write produces as its stdin.
+func streamTo(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, what string, write func(io.Writer) error, args ...string) (transfer.Result, error) {
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := write(pw)
+		_ = pw.CloseWithError(err)
+		done <- err
+	}()
+	res, err := runHelperIn(ctx, store, h, sv, what, pr, args...)
+	// The helper may stop reading early; closing the reader lets the writer finish.
+	_ = pr.CloseWithError(io.ErrClosedPipe)
+	if werr := <-done; err == nil && werr != nil && !errors.Is(werr, io.ErrClosedPipe) {
+		err = h.applyFailed(what, werr)
+	}
+	return res, err
+}
+
+func restoreFiles(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args BackupRestoreArgs) (any, error) {
+	folders := map[string][]string{RestorePublic: {"public"}, RestorePrivate: {"private"}, RestoreAll: {"public", "private"}}[args.Files]
+	if folders == nil {
+		return nil, api.Errorf(api.CodeInvalidArgument, "files must be %s, %s or %s", RestorePublic, RestorePrivate, RestoreAll)
+	}
+	sv, release, err := beginTransfer(ctx, store, h, actor, args.VhostID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	root, _, err := openBackup(ctx, store, h, sv, args.Backup)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	files, err := root.OpenRoot(transfer.FilesDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, api.Errorf(api.CodeInvalidArgument, "backup %s holds no files", args.Backup)
+	}
+	if err != nil {
+		return nil, backupErr(h, args.Backup, err)
+	}
+	defer files.Close()
+	for _, f := range folders {
+		if fi, err := files.Lstat(f); err != nil || !fi.IsDir() {
+			return nil, api.Errorf(api.CodeInvalidArgument, "backup %s holds no %s folder", args.Backup, f)
+		}
+	}
+	if err := h.FS.EnsureTransferDir(BaseWWW, sv.ID, sv.UID); err != nil {
+		return nil, h.applyFailed("creating the "+TransferDir+" directory", err)
+	}
+	limits, err := store.GetLimits(ctx, sv.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	out := BackupRestoreResult{Backup: args.Backup}
+	for i, f := range folders {
+		res, err := streamTo(ctx, store, h, sv, "restoring "+f+" from backup "+args.Backup,
+			func(w io.Writer) error {
+				_, err := transfer.WriteTar(files, []string{f}, w)
+				return err
+			},
+			"extract", "-dir", BaseWWW+"/"+sv.ID, "-archive", "-", "-target", f, "-replace", "-unwrap",
+			"-max-bytes", strconv.FormatInt(int64(limits.DiskMB)<<20, 10))
+		if err != nil {
+			if i > 0 {
+				return nil, api.Errorf(api.CodeApplyFailed, "%s was restored, but %s was not: %v", folders[0], f, err)
+			}
+			return nil, err
+		}
+		if err := h.run(ctx, restorecon, "-RF", BaseWWW+"/"+sv.ID+"/"+f); err != nil {
+			return nil, h.applyFailed("labeling "+f, err)
+		}
+		out.Folders = append(out.Folders, f)
+		out.Files, out.Dirs, out.Links, out.Bytes = out.Files+res.Files, out.Dirs+res.Dirs, out.Links+res.Links, out.Bytes+res.Bytes
+	}
+	return out, nil
+}
+
+func restoreDatabase(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args BackupRestoreArgs) (any, error) {
+	suffix, ok := strings.CutPrefix(args.Database, args.VhostID+"_")
+	if _, err := validate.DatabaseName(args.VhostID, suffix); err != nil || !ok {
+		return nil, api.Errorf(api.CodeInvalidArgument, "database %q is not one of %s's", args.Database, args.VhostID)
+	}
+	sv, done, err := beginDump(ctx, store, h, actor, args.VhostID, args.Database)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	if q, err := store.GetQuotaState(ctx, sv.OwnerID); err != nil {
+		return nil, err
+	} else if q.Enforced {
+		return nil, api.Errorf(api.CodeLimitExceeded, "%v", state.ErrDiskLimit)
+	}
+	root, m, err := openBackup(ctx, store, h, sv, args.Backup)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	dump := path.Join(transfer.DBDir, args.Database+".sql.gz")
+	fi, err := root.Lstat(dump)
+	if !slices.Contains(m.Databases, args.Database) || err != nil || !fi.Mode().IsRegular() {
+		return nil, api.Errorf(api.CodeNotFound, "backup %s holds no dump of %s", args.Backup, args.Database)
+	}
+	f, err := root.Open(dump)
+	if err != nil {
+		return nil, backupErr(h, args.Backup, err)
+	}
+	defer f.Close()
+	in, closeIn, err := dumpReader(f, dump)
+	if err != nil {
+		return nil, api.Errorf(api.CodeInvalidArgument, "backup %s: %s: %v", args.Backup, dump, err)
+	}
+	defer closeIn()
+	if err := loadDump(ctx, h, sv, args.Database, in, true, "restoring "+args.Database+" from backup "+args.Backup); err != nil {
+		return nil, err
+	}
+	return BackupRestoreResult{Backup: args.Backup, Database: args.Database}, nil
+}
+
+func downloadBackup(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args BackupDownloadArgs) (any, error) {
+	sv, release, err := beginTransfer(ctx, store, h, actor, args.VhostID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	root, _, err := openBackup(ctx, store, h, sv, args.Backup)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	if err := h.FS.EnsureTransferDir(BaseWWW, sv.ID, sv.UID); err != nil {
+		return nil, h.applyFailed("creating the "+TransferDir+" directory", err)
+	}
+	limits, err := store.GetLimits(ctx, sv.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	file := "backup-" + args.Backup + ".tar.gz"
+	res, err := streamTo(ctx, store, h, sv, "copying backup "+args.Backup,
+		func(w io.Writer) error {
+			_, err := transfer.WriteBackupTar(root, w)
+			return err
+		},
+		"save", "-dir", BaseWWW+"/"+sv.ID, "-out", TransferDir+"/"+file,
+		"-max-bytes", strconv.FormatInt(int64(limits.DiskMB)<<20, 10))
+	if err != nil {
+		return nil, err
+	}
+	return TransferResult{File: file, Result: res}, nil
+}
