@@ -73,6 +73,9 @@ type Op struct {
 	Handler Handler
 	// Long operations run as background jobs; the caller receives a job ID.
 	Long bool
+	// Root lets root call an owner or admin operation too, with no actor and no TOTP code, so
+	// the root CLI and the panel share one operation.
+	Root bool
 	// Secrets lists argument names to redact from the audit log, on top of the defaults.
 	Secrets []string
 }
@@ -90,6 +93,9 @@ func NewRegistry() *Registry { return &Registry{ops: map[string]Op{}} }
 func (r *Registry) Register(op Op) {
 	if op.Name == "" || op.Handler == nil || op.Class < ClassOwner || op.Class > ClassRoot {
 		panic(fmt.Sprintf("agent: incomplete operation %q", op.Name))
+	}
+	if op.Root && op.Class != ClassOwner && op.Class != ClassAdmin {
+		panic(fmt.Sprintf("agent: operation %q of class %s cannot take root as well", op.Name, op.Class))
 	}
 	if _, dup := r.ops[op.Name]; dup {
 		panic(fmt.Sprintf("agent: operation %q registered twice", op.Name))

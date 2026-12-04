@@ -205,6 +205,36 @@ func TestClasses(t *testing.T) {
 	wantCode(t, root.request(api.Request{Op: "sys"}), api.CodeForbidden)
 }
 
+func TestRootMayCallOpsMarkedRoot(t *testing.T) {
+	adminRoot := echoOp("adm-root", ClassAdmin)
+	adminRoot.Root = true
+	ops := func(s *Server) {
+		s.Registry.Register(adminRoot)
+		s.Registry.Register(echoOp("adm", ClassAdmin))
+	}
+	root := start(t, 0, ops)
+	if resp := root.request(api.Request{Op: "adm-root"}); !resp.OK {
+		t.Errorf("admin op marked Root as root: %+v", resp)
+	}
+	wantCode(t, root.request(api.Request{Op: "adm"}), api.CodeInvalidArgument)
+	web := start(t, webUID, ops)
+	wantCode(t, web.request(api.Request{Op: "adm-root"}), api.CodeInvalidArgument)
+	wantCode(t, web.request(api.Request{Op: "adm-root", Actor: owner7}), api.CodeForbidden)
+}
+
+func TestRootReadsAnyJob(t *testing.T) {
+	h := start(t, 0, nil)
+	ctx := context.Background()
+	if err := h.store.CreateJob(ctx, "j1", "php.version.install", 7, 12); err != nil {
+		t.Fatal(err)
+	}
+	resp := h.request(api.Request{Op: "job.get", Args: json.RawMessage(`{"job_id":"j1"}`)})
+	var v JobView
+	if !resp.OK || json.Unmarshal(resp.Result, &v) != nil || v.ID != "j1" {
+		t.Errorf("job.get as root: %+v", resp)
+	}
+}
+
 type allowCode string
 
 func (a allowCode) Authorize(_ context.Context, _ *api.Actor, code string) error {
@@ -339,6 +369,7 @@ func TestRegistryPanics(t *testing.T) {
 		"duplicate":  echoOp("x", ClassOwner),
 		"no handler": {Name: "y", Class: ClassOwner},
 		"no class":   {Name: "z", Handler: echoOp("z", ClassOwner).Handler},
+		"root twice": {Name: "w", Class: ClassRoot, Root: true, Handler: echoOp("w", ClassRoot).Handler},
 	} {
 		func() {
 			defer func() {
@@ -389,5 +420,25 @@ func TestFileResultPassesTheDescriptor(t *testing.T) {
 		t.Errorf("CallFile after the others: %v", err)
 	} else {
 		_ = f.Close()
+	}
+}
+
+func TestAwait(t *testing.T) {
+	AwaitInterval = time.Millisecond
+	h := start(t, 0, func(s *Server) {
+		s.Registry.Register(Op{Name: "slow", Class: ClassAdmin, Root: true, Long: true,
+			Handler: func(context.Context, *Call) (any, error) { return map[string]int{"n": 3}, nil }})
+		s.Registry.Register(Op{Name: "broken", Class: ClassAdmin, Root: true, Long: true,
+			Handler: func(context.Context, *Call) (any, error) { return nil, api.Errorf(api.CodeNotFound, "gone") }})
+	})
+	c := NewClient(h.client)
+	ctx := context.Background()
+	var out struct{ N int }
+	if err := c.Await(ctx, "slow", nil, "", struct{}{}, &out); err != nil || out.N != 3 {
+		t.Errorf("Await = %+v, %v", out, err)
+	}
+	err := c.Await(ctx, "broken", nil, "", struct{}{}, nil)
+	if e := api.AsError(err); e == nil || e.Code != api.CodeNotFound || e.Message != "gone" {
+		t.Errorf("Await of a failing job = %v", err)
 	}
 }
