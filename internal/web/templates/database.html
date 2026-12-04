@@ -75,8 +75,8 @@
     </tbody>
   </table>
   {{if $.Can "dbserver.manage"}}<div class="inline">
-    <label class="check"><input type="checkbox" name="restart"> Restart MariaDB after saving</label>
     <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code for the restart" autocomplete="one-time-code">
+    <label class="check"><input type="checkbox" name="restart"> Restart MariaDB after saving</label>
     <button type="submit" name="action" value="settings">Save</button>
   </div>
   </form>{{end}}
