@@ -5,8 +5,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/mariadb"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/system"
@@ -74,6 +76,7 @@ func registerDBServer(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return DBServerLog{Lines: lines}, nil
 	}})
+	registerDBServerActions(r, h)
 }
 
 func dbServerStatus(ctx context.Context, store *state.Store, h *Host) (DBServerStatus, error) {
@@ -211,4 +214,66 @@ func (h *Host) journal(ctx context.Context, unit string, rows int) ([]string, er
 		lines = append(lines, l)
 	}
 	return lines, nil
+}
+
+// DBServerRestart is what db.server.restart did: the version that answered afterwards.
+type DBServerRestart struct {
+	Version string `json:"version"`
+}
+
+// DBServerUpgrade is what db.server.upgrade left: whether MariaDB still asks for one.
+type DBServerUpgrade struct {
+	UpgradeNeeded bool `json:"upgrade_needed"`
+}
+
+// restartWait bounds how long db.server.restart waits for MariaDB to answer again.
+const restartWait = time.Minute
+
+func registerDBServerActions(r *agent.Registry, h *Host) {
+	r.Register(agent.Op{Name: "db.server.restart", Class: agent.ClassAdmin, Root: true, Long: true, FreshCode: true,
+		Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+			if err := h.run(ctx, systemctl, "restart", mariadbUnit); err != nil {
+				return nil, h.applyFailed("restarting MariaDB", err)
+			}
+			v, err := h.waitForDB(ctx)
+			if err != nil {
+				return nil, h.applyFailed("waiting for MariaDB to answer after its restart", err)
+			}
+			return DBServerRestart{Version: v}, nil
+		}})
+	r.Register(agent.Op{Name: "db.server.upgrade", Class: agent.ClassAdmin, Root: true, Long: true,
+		Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+			db := h.db()
+			needed, err := db.UpgradeNeeded(ctx)
+			if err != nil {
+				return nil, h.applyFailed("checking MariaDB's system tables", err)
+			}
+			if !needed {
+				return nil, api.Errorf(api.CodeConflict, "MariaDB's system tables are already current")
+			}
+			if err := db.Upgrade(ctx); err != nil {
+				return nil, h.applyFailed("running mariadb-upgrade", err)
+			}
+			if needed, err = db.UpgradeNeeded(ctx); err != nil {
+				return nil, h.applyFailed("checking MariaDB's system tables", err)
+			}
+			return DBServerUpgrade{UpgradeNeeded: needed}, nil
+		}})
+}
+
+// waitForDB asks MariaDB for its version once a second until it answers or restartWait passes.
+func (h *Host) waitForDB(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, restartWait)
+	defer cancel()
+	for {
+		v, err := h.db().Version(ctx)
+		if err == nil {
+			return v, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(time.Second):
+		}
+	}
 }

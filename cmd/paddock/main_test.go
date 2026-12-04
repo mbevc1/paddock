@@ -38,6 +38,8 @@ func TestRun(t *testing.T) {
 		{name: "backup run bad vhost", args: []string{"backup", "run", "../x"}, wantCode: 1, wantStderr: "vhost"},
 		{name: "db without subcommand", args: []string{"db"}, wantCode: 1, wantStderr: "usage: paddock db"},
 		{name: "db unknown subcommand", args: []string{"db", "drop"}, wantCode: 1, wantStderr: "usage: paddock db"},
+		{name: "db restart without yes", args: []string{"db", "restart"}, wantCode: 1, wantStdout: "-yes to go ahead", wantStderr: "not restarted"},
+		{name: "db upgrade extra", args: []string{"db", "upgrade", "now"}, wantCode: 1, wantStderr: "usage: paddock db"},
 		{name: "backup list bad vhost", args: []string{"backup", "list", "../x"}, wantCode: 1, wantStderr: "vhost"},
 		{name: "backup list two", args: []string{"backup", "list", "v00001", "v00002"}, wantCode: 1, wantStderr: "usage: paddock backup"},
 		{name: "backup run bad plan", args: []string{"backup", "run", "-plan", "a b"}, wantCode: 1, wantStderr: "plan name"},

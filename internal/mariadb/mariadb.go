@@ -197,6 +197,12 @@ func (c Client) UpgradeNeeded(ctx context.Context) (bool, error) {
 	}
 }
 
+// Upgrade brings the system tables up to the server's version with mariadb-upgrade.
+func (c Client) Upgrade(ctx context.Context) error {
+	_, err := c.Run.Run(ctx, []string{upgradeBinary, "--silent"}, system.Opts{})
+	return err
+}
+
 // Query runs a statement and splits its batch output into rows of tab-separated fields.
 func (c Client) Query(ctx context.Context, sql string) ([][]string, error) {
 	out, err := c.Exec(ctx, sql)

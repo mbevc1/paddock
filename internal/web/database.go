@@ -9,6 +9,19 @@ import (
 
 func (s *Server) databaseRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/database", Perm: PermDatabase, Handler: s.databasePage})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/database", Perm: PermDatabase, Handler: s.changeDatabase})
+}
+
+func (s *Server) changeDatabase(w http.ResponseWriter, r *http.Request) {
+	const back = "/admin/database"
+	switch r.PostFormValue("action") {
+	case "restart":
+		s.adminJob(w, r, "db.server.restart", struct{}{}, back)
+	case "upgrade":
+		s.adminJob(w, r, "db.server.upgrade", struct{}{}, back)
+	default:
+		redirectError(w, r, back, "Unknown action.")
+	}
 }
 
 // DatabaseData is what the database server page shows. QueriesPerSec is the average since
@@ -32,7 +45,7 @@ func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
 	if err := s.adminCall(r, "db.server.log", struct{}{}, &log); err == nil {
 		d.Log, d.LogOK = log.Lines, true
 	}
-	s.render(w, r, http.StatusOK, "database.html", Page{Title: "Database server", Data: d})
+	s.render(w, r, http.StatusOK, "database.html", Page{Title: "Database server", Data: d, Error: r.URL.Query().Get("error")})
 }
 
 // duration formats seconds as the two largest of days, hours and minutes, such as "3 d 4 h".

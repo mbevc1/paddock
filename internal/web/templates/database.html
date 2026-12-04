@@ -7,7 +7,11 @@
 {{if eq $st.Service "inactive"}}<p class="banner">MariaDB is stopped, so no vhost can reach its databases. Start it as root with <code>systemctl start mariadb</code>; the log below says why it stopped.</p>
 {{else if eq $st.Service "unknown"}}<p class="banner">The agent could not tell whether MariaDB runs.</p>
 {{else if not $st.Reachable}}<p class="banner">MariaDB runs but did not answer the agent. The log below may say why.</p>{{end}}
-{{if $st.UpgradeNeeded}}<p class="banner">MariaDB's system tables are older than the server, so database exports fail. Run <code>mariadb-upgrade</code> as root; it leaves the databases as they are.</p>{{end}}
+{{if $st.UpgradeNeeded}}<div class="banner"><p>MariaDB's system tables are older than the server, so database exports fail. Upgrading them leaves the databases as they are.</p>
+  {{if .Can "dbserver.manage"}}<form method="post" action="/admin/database" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" name="action" value="upgrade">Run mariadb-upgrade</button>
+  </form>{{end}}</div>{{end}}
 <div class="tiles">
   <div class="tile"><span class="tile-label">MariaDB</span><span class="tile-text">{{with $st.Version}}{{.}}{{else}}<span class="muted">unknown</span>{{end}} {{if eq $st.Service "active"}}<span class="badge active">running</span>{{else if eq $st.Service "inactive"}}<span class="badge failed">stopped</span>{{else}}<span class="badge">unknown</span>{{end}}</span></div>
   {{if $st.Reachable}}
@@ -38,6 +42,17 @@
       <tr><th>Events</th><td><code>event_scheduler = {{$st.EventScheduler}}</code>{{if ne $st.EventScheduler "OFF"}} <span class="badge failed">expected OFF</span>{{end}}<br><span class="muted">Events would run inside the server, outside every vhost's sandbox and limits.</span></td></tr>
     </tbody>
   </table>
+</section>
+{{end}}
+{{if .Can "dbserver.manage"}}
+<section>
+  <h2>{{if eq $st.Service "inactive"}}Start{{else}}Restart{{end}}</h2>
+  <form method="post" action="/admin/database" class="inline" data-confirm="{{if eq $st.Service "inactive"}}Start MariaDB?{{else}}Restart MariaDB? Every vhost loses its database connections for a few seconds.{{end}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" required>
+    <button type="submit" name="action" value="restart" class="warn">{{if eq $st.Service "inactive"}}Start MariaDB{{else}}Restart MariaDB{{end}}</button>
+  </form>
+  <p class="muted">{{if eq $st.Service "inactive"}}Starting{{else}}A restart drops every open connection, so sites may show database errors until it answers again, usually within seconds; it{{end}} needs a code from your authenticator now, even while your admin window is open. The log below shows how it went.</p>
 </section>
 {{end}}
 <section class="flush">
