@@ -66,6 +66,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerCron(r, store, h)
 	registerTransfer(r, store, h)
 	registerBackups(r, store, h)
+	registerDBServer(r, store, h)
 	r.Register(agent.Op{Name: "vhost.create", Class: agent.ClassOwner, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostCreateArgs](c)

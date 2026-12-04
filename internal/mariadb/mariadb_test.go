@@ -210,3 +210,22 @@ func TestSetHash(t *testing.T) {
 		t.Errorf("SetHash of a bad name = %v", err)
 	}
 }
+
+func TestServerQueries(t *testing.T) {
+	sv := ServerValues()
+	for _, want := range []string{"SHOW GLOBAL STATUS WHERE Variable_name IN ('Uptime', ", "SHOW GLOBAL VARIABLES WHERE Variable_name IN (",
+		"'innodb_buffer_pool_size'", "'bind_address'"} {
+		if !strings.Contains(sv, want) {
+			t.Errorf("ServerValues lacks %q:\n%s", want, sv)
+		}
+	}
+	if strings.Count(sv, ";\n") != 2 {
+		t.Errorf("ServerValues is not two statements:\n%s", sv)
+	}
+	if got := VhostConnections(); strings.Contains(got, "info,") || strings.Contains(got, ", info") || !strings.Contains(got, "MAX(time)") {
+		t.Errorf("VhostConnections reads query text or no time:\n%s", got)
+	}
+	if got := VhostDatabaseUsage(); !strings.Contains(got, "LEFT JOIN information_schema.tables") {
+		t.Errorf("VhostDatabaseUsage skips empty databases:\n%s", got)
+	}
+}

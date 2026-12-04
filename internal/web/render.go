@@ -64,6 +64,7 @@ var funcs = template.FuncMap{
 	"cronKinds":     func() []string { return []string{"hourly", "daily", "weekly"} },
 	"newCron":       func() CronForm { return newCronForm },
 	"size":          humanSize,
+	"duration":      duration,
 	"size64":        func(b uint64) string { return humanSize(int64(min(b, math.MaxInt64))) },
 	"mb":            func(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) },
 	"join":          strings.Join,

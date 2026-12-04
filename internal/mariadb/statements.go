@@ -296,3 +296,35 @@ func SetHash(name, hash string) (string, error) {
 	}
 	return stmts(fmt.Sprintf("ALTER USER %s IDENTIFIED BY PASSWORD %s", acct, String(hash))), nil
 }
+
+// serverValues are the status counters and variables ServerValues reads.
+var serverValues = []string{"Uptime", "Threads_connected", "Max_used_connections", "Threads_running", "Questions",
+	"Slow_queries", "Aborted_connects", "Innodb_buffer_pool_reads", "Innodb_buffer_pool_read_requests",
+	"max_connections", "innodb_buffer_pool_size", "bind_address", "event_scheduler", "datadir"}
+
+// ServerValues returns the query for the server's health counters and the variables the
+// database page shows; rows are name and value, status counters capitalized as MariaDB names
+// them.
+func ServerValues() string {
+	quoted := make([]string, len(serverValues))
+	for i, v := range serverValues {
+		quoted[i] = String(v)
+	}
+	in := " WHERE Variable_name IN (" + strings.Join(quoted, ", ") + ")"
+	return stmts("SHOW GLOBAL STATUS"+in, "SHOW GLOBAL VARIABLES"+in)
+}
+
+// VhostDatabaseUsage returns the query for every vhost database, empty ones included; rows are
+// name and bytes in data and indexes.
+func VhostDatabaseUsage() string {
+	return stmts("SELECT s.schema_name, COALESCE(SUM(t.data_length + t.index_length), 0)" +
+		" FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name" +
+		" WHERE s.schema_name REGEXP '^v[0-9]{5}_' GROUP BY s.schema_name")
+}
+
+// VhostConnections returns the query for the open connections of every vhost DB user; rows are
+// user, connections and the longest one's seconds in its current state. It reads no query text.
+func VhostConnections() string {
+	return stmts("SELECT user, COUNT(*), MAX(time) FROM information_schema.processlist" +
+		" WHERE user REGEXP '^v[0-9]{5}(_|$)' GROUP BY user")
+}

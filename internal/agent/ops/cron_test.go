@@ -159,7 +159,7 @@ func TestCronRunListAndLog(t *testing.T) {
 	if err := web.Call(ctx, "cron.log", owner, "", ref, &log); err != nil {
 		t.Fatal(err)
 	}
-	if len(log.Lines) != 2 || !strings.HasSuffix(log.Lines[0], "done") || len(log.Lines[1]) != maxCronLogLine+3 {
+	if len(log.Lines) != 2 || !strings.HasSuffix(log.Lines[0], "done") || len(log.Lines[1]) != maxLogLine+3 {
 		t.Errorf("cron.log = %q", log.Lines)
 	}
 	wantCode(t, web.Call(ctx, "cron.log", owner, "", CronJobRef{VhostID: "v00001", JobID: 9}, nil), api.CodeNotFound)

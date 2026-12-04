@@ -742,7 +742,7 @@ Admins manage MariaDB from the panel instead of a root shell: its health, its lo
 | Area | Contents | Source |
 | --- | --- | --- |
 | Server | version, uptime, whether `mariadb.service` is active, whether `mariadb-upgrade` is needed | `db.server.version`, `SHOW GLOBAL STATUS`, `systemctl is-active`, `mariadb-upgrade --check-if-upgrade-is-needed` |
-| Storage | size of `/var/lib/mysql`, free space on its filesystem | `statfs`, the sizes MariaDB reports |
+| Storage | the vhost databases' size, free space on the filesystem of MariaDB's data directory | `information_schema`, `statfs` |
 | Load | connections against `max_connections` and the most since start, threads running, queries per second, slow queries, aborted connections, InnoDB buffer pool size and hit rate | `SHOW GLOBAL STATUS`, `SHOW GLOBAL VARIABLES` |
 | Vhosts | each vhost's database size and open connections, by owner | `information_schema`, `information_schema.PROCESSLIST` grouped by user |
 | Log | the last 100 lines of `mariadb.service`'s journal | `journalctl -u mariadb.service` |
@@ -972,6 +972,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Deferred: checks on the VM.
 - [ ] **T2.13 Database server page.** §18: the admin page, its actions and settings, and `paddock db`.
     - Slices: (1) the read-only page of §18.1 and the link from the status page's MariaDB tile; (2) restart and `mariadb-upgrade` (§18.2); (3) the settings of §18.3 with the `max_connections` warning; (4) the slow query log (§18.4); `paddock db` grows with each slice.
+    - Done: slice 1. `db.server.status` reads the service state, version, upgrade check, status counters and variables, each vhost's databases and its DB users' connections (counts and the longest one's time, no query text), and the free space by the data directory; a stopped service is not queried, and one that does not answer is reported as such. `db.server.log` returns the journal's last 100 lines. Both are admin operations that root may call. The admin page `/admin/database` shows them, linked from the status page's MariaDB tile, which stays for admins with "not answering" when the version cannot be read; `paddock db status` prints the same for root.
 
 ## Phase 3: extensions
 

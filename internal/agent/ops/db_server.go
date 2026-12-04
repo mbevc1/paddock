@@ -1,0 +1,214 @@
+package ops
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/mariadb"
+	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/system"
+)
+
+const (
+	mariadbUnit = "mariadb.service"
+	dbLogRows   = 100
+)
+
+// DBServerStatus is what the database page shows (§18.1). Reachable is false when the
+// service runs but did not answer, or is stopped; the figures from MariaDB are then zero.
+// BufferPoolHitPct is -1 before InnoDB has read anything.
+type DBServerStatus struct {
+	Version         string        `json:"version,omitempty"`
+	Service         UnitState     `json:"service"`
+	Reachable       bool          `json:"reachable"`
+	UpgradeNeeded   bool          `json:"upgrade_needed"`
+	UptimeSeconds   int64         `json:"uptime_seconds"`
+	DataDir         string        `json:"data_dir"`
+	DataBytes       int64         `json:"data_bytes"`
+	Avail           uint64        `json:"avail"`
+	Size            uint64        `json:"size"`
+	Connections     int64         `json:"connections"`
+	MaxConnections  int64         `json:"max_connections"`
+	MaxUsed         int64         `json:"max_used"`
+	ThreadsRunning  int64         `json:"threads_running"`
+	Queries         int64         `json:"queries"`
+	SlowQueries     int64         `json:"slow_queries"`
+	AbortedConnects int64         `json:"aborted_connects"`
+	BufferPoolBytes int64         `json:"buffer_pool_bytes"`
+	BufferPoolHit   float64       `json:"buffer_pool_hit_pct"`
+	BindAddress     string        `json:"bind_address,omitempty"`
+	EventScheduler  string        `json:"event_scheduler,omitempty"`
+	Vhosts          []DBVhostLoad `json:"vhosts"`
+}
+
+// DBVhostLoad is one vhost's share of the database server: its databases' count and size, and
+// its DB users' open connections with the longest one's seconds in its current state.
+type DBVhostLoad struct {
+	VhostID        string `json:"vhost_id"`
+	Primary        string `json:"primary"`
+	Owner          string `json:"owner"`
+	Databases      int    `json:"databases"`
+	Bytes          int64  `json:"bytes"`
+	Connections    int    `json:"connections"`
+	LongestSeconds int64  `json:"longest_seconds"`
+}
+
+// DBServerLog is the end of the database server's journal.
+type DBServerLog struct {
+	Lines []string `json:"lines"`
+}
+
+const defaultDataDir = "/var/lib/mysql"
+
+func registerDBServer(r *agent.Registry, store *state.Store, h *Host) {
+	r.Register(agent.Op{Name: "db.server.status", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		return dbServerStatus(ctx, store, h)
+	}})
+	r.Register(agent.Op{Name: "db.server.log", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		lines, err := h.journal(ctx, mariadbUnit, dbLogRows)
+		if err != nil {
+			return nil, h.applyFailed("reading MariaDB's journal", err)
+		}
+		return DBServerLog{Lines: lines}, nil
+	}})
+}
+
+func dbServerStatus(ctx context.Context, store *state.Store, h *Host) (DBServerStatus, error) {
+	st := DBServerStatus{Service: h.unitState(ctx, mariadbUnit), DataDir: defaultDataDir, BufferPoolHit: -1, Vhosts: []DBVhostLoad{}}
+	loads, err := vhostLoads(ctx, store)
+	if err != nil {
+		return DBServerStatus{}, err
+	}
+	if st.Service == UnitActive {
+		if err := h.readServer(ctx, &st, loads); err != nil {
+			h.logger().Warn("reading MariaDB's status failed", "err", err)
+		} else {
+			st.Reachable = true
+		}
+	}
+	st.Avail, st.Size = h.spaceNear(st.DataDir)
+	for _, l := range loads {
+		st.Vhosts = append(st.Vhosts, *l)
+	}
+	slices.SortFunc(st.Vhosts, func(a, b DBVhostLoad) int { return strings.Compare(a.VhostID, b.VhostID) })
+	return st, nil
+}
+
+// vhostLoads lists the active and suspended vhosts with their primary domain and owner.
+func vhostLoads(ctx context.Context, store *state.Store) (map[string]*DBVhostLoad, error) {
+	owners, err := store.ListOwners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	vhosts, err := store.ListVhosts(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*DBVhostLoad{}
+	for _, sv := range vhosts {
+		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
+			continue
+		}
+		vv, err := vhostView(ctx, store, sv)
+		if err != nil {
+			return nil, err
+		}
+		l := &DBVhostLoad{VhostID: sv.ID, Primary: vv.Primary}
+		if i := slices.IndexFunc(owners, func(o state.Owner) bool { return o.ID == sv.OwnerID }); i >= 0 {
+			l.Owner = owners[i].Name
+		}
+		out[sv.ID] = l
+	}
+	return out, nil
+}
+
+// readServer fills st from MariaDB and adds each vhost's databases and connections to loads.
+// Databases and users of vhosts Paddock does not list are left out.
+func (h *Host) readServer(ctx context.Context, st *DBServerStatus, loads map[string]*DBVhostLoad) error {
+	db := h.db()
+	v, err := db.Version(ctx)
+	if err != nil {
+		return err
+	}
+	st.Version = v
+	if st.UpgradeNeeded, err = db.UpgradeNeeded(ctx); err != nil {
+		return err
+	}
+	rows, err := db.Query(ctx, mariadb.ServerValues())
+	if err != nil {
+		return err
+	}
+	vals := map[string]string{}
+	for _, r := range rows {
+		if len(r) == 2 {
+			vals[r[0]] = r[1]
+		}
+	}
+	num := func(name string) int64 {
+		n, _ := strconv.ParseInt(vals[name], 10, 64)
+		return n
+	}
+	st.UptimeSeconds, st.Connections, st.MaxUsed = num("Uptime"), num("Threads_connected"), num("Max_used_connections")
+	st.ThreadsRunning, st.Queries, st.SlowQueries = num("Threads_running"), num("Questions"), num("Slow_queries")
+	st.AbortedConnects, st.MaxConnections, st.BufferPoolBytes = num("Aborted_connects"), num("max_connections"), num("innodb_buffer_pool_size")
+	if reqs := num("Innodb_buffer_pool_read_requests"); reqs > 0 {
+		st.BufferPoolHit = 100 * (1 - float64(num("Innodb_buffer_pool_reads"))/float64(reqs))
+	}
+	st.BindAddress, st.EventScheduler = vals["bind_address"], vals["event_scheduler"]
+	if d := strings.TrimSuffix(vals["datadir"], "/"); strings.HasPrefix(d, "/") {
+		st.DataDir = d
+	}
+
+	if rows, err = db.Query(ctx, mariadb.VhostDatabaseUsage()); err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if len(r) != 2 || len(r[0]) < 6 {
+			continue
+		}
+		n, _ := strconv.ParseInt(r[1], 10, 64)
+		st.DataBytes += n
+		if l := loads[r[0][:6]]; l != nil {
+			l.Databases++
+			l.Bytes += n
+		}
+	}
+	if rows, err = db.Query(ctx, mariadb.VhostConnections()); err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if len(r) != 3 || len(r[0]) < 6 {
+			continue
+		}
+		if l := loads[r[0][:6]]; l != nil {
+			n, _ := strconv.Atoi(r[1])
+			secs, _ := strconv.ParseInt(r[2], 10, 64)
+			l.Connections += n
+			l.LongestSeconds = max(l.LongestSeconds, secs)
+		}
+	}
+	return nil
+}
+
+// journal returns the last rows lines of unit's journal, each cut to maxLogLine bytes.
+func (h *Host) journal(ctx context.Context, unit string, rows int) ([]string, error) {
+	res, err := h.Run.Run(ctx, []string{journalctl, "--unit=" + unit, "--lines=" + strconv.Itoa(rows), "--no-pager",
+		"--output=short-iso", "--quiet"}, system.Opts{})
+	if err != nil {
+		return nil, err
+	}
+	lines := []string{}
+	for _, l := range strings.Split(strings.TrimRight(string(res.Stdout), "\n"), "\n") {
+		if l == "" {
+			continue
+		}
+		if len(l) > maxLogLine {
+			l = strings.ToValidUTF8(l[:maxLogLine], "") + "..."
+		}
+		lines = append(lines, l)
+	}
+	return lines, nil
+}

@@ -1,0 +1,89 @@
+package ops
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/system"
+)
+
+const serverValues = "Uptime\t7200\nThreads_connected\t12\nMax_used_connections\t40\nThreads_running\t2\nQuestions\t72000\n" +
+	"Slow_queries\t3\nAborted_connects\t1\nInnodb_buffer_pool_reads\t50\nInnodb_buffer_pool_read_requests\t10000\n" +
+	"max_connections\t151\ninnodb_buffer_pool_size\t134217728\nbind_address\t127.0.0.1\nevent_scheduler\tOFF\ndatadir\t/var/lib/mysql/\n"
+
+func stdinHas(s string) func(system.Call) bool {
+	return func(c system.Call) bool { return strings.Contains(string(c.Stdin), s) }
+}
+
+func TestDBServerStatus(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	e.host.DiskSpace = func(string) (uint64, uint64, error) { return 30 << 30, 100 << 30, nil }
+	e.run.OnCall(stdinHas("SELECT VERSION()")).Return(system.Result{Stdout: []byte("10.11.10-MariaDB\n")}, nil)
+	e.run.On("/usr/bin/mariadb-upgrade").Return(system.Result{ExitCode: 1}, &system.ExitError{Program: "mariadb-upgrade", ExitCode: 1})
+	e.run.OnCall(stdinHas("SHOW GLOBAL STATUS")).Return(system.Result{Stdout: []byte(serverValues)}, nil)
+	e.run.OnCall(stdinHas("information_schema.schemata")).Return(system.Result{Stdout: []byte("v00001_app\t1048576\nv00001_empty\t0\nv00099_gone\t5\n")}, nil)
+	e.run.OnCall(stdinHas("processlist")).Return(system.Result{Stdout: []byte("v00001\t2\t5\nv00001_ro\t1\t40\nv00099\t3\t1\n")}, nil)
+
+	var st DBServerStatus
+	if err := e.client(0).Call(ctx, "db.server.status", nil, "", struct{}{}, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Version != "10.11.10" || st.Service != UnitActive || !st.Reachable || st.UpgradeNeeded || st.UptimeSeconds != 7200 ||
+		st.Connections != 12 || st.MaxConnections != 151 || st.MaxUsed != 40 || st.Queries != 72000 || st.SlowQueries != 3 ||
+		st.BufferPoolBytes != 128<<20 || st.BufferPoolHit != 99.5 || st.BindAddress != "127.0.0.1" || st.EventScheduler != "OFF" ||
+		st.DataDir != "/var/lib/mysql" || st.DataBytes != 1048581 || st.Avail != 30<<30 {
+		t.Errorf("status = %+v", st)
+	}
+	want := DBVhostLoad{VhostID: "v00001", Primary: "shop.example.com", Owner: "acme", Databases: 2, Bytes: 1 << 20, Connections: 3, LongestSeconds: 40}
+	if len(st.Vhosts) != 1 || st.Vhosts[0] != want {
+		t.Errorf("vhosts = %+v", st.Vhosts)
+	}
+
+	wantCode(t, web.Call(ctx, "db.server.status", owner, "", struct{}{}, nil), api.CodeForbidden)
+	wantCode(t, web.Call(ctx, "db.server.log", owner, "", struct{}{}, nil), api.CodeForbidden)
+}
+
+func TestDBServerStopped(t *testing.T) {
+	e, _, _, mark := activeVhost(t)
+	e.run.OnFunc(func(argv []string) bool { return strings.HasSuffix(argv[len(argv)-1], mariadbUnit) }).
+		Return(system.Result{ExitCode: systemctlNotActive}, &system.ExitError{Program: "systemctl", ExitCode: systemctlNotActive})
+	var st DBServerStatus
+	if err := e.client(0).Call(context.Background(), "db.server.status", nil, "", struct{}{}, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Service != UnitInactive || st.Reachable || st.Version != "" || len(st.Vhosts) != 1 || st.BufferPoolHit != -1 {
+		t.Errorf("a stopped server = %+v", st)
+	}
+	for _, c := range e.run.Calls()[mark:] {
+		if c.Argv[0] == "/usr/bin/mariadb" {
+			t.Errorf("queried a stopped server: %v", c.Argv)
+		}
+	}
+}
+
+func TestDBServerUnreachable(t *testing.T) {
+	e, _, _, _ := activeVhost(t)
+	e.run.On("/usr/bin/mariadb").Fail("ERROR 2002 (HY000): Can't connect")
+	var st DBServerStatus
+	if err := e.client(0).Call(context.Background(), "db.server.status", nil, "", struct{}{}, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Service != UnitActive || st.Reachable {
+		t.Errorf("an unreachable server = %+v", st)
+	}
+}
+
+func TestDBServerLog(t *testing.T) {
+	e, _, _, _ := activeVhost(t)
+	e.run.On(journalctl, "--unit="+mariadbUnit).Return(system.Result{Stdout: []byte("2026-12-04T03:00:00+0000 web2 mariadbd[1]: ready\n")}, nil)
+	var log DBServerLog
+	if err := e.client(0).Call(context.Background(), "db.server.log", nil, "", struct{}{}, &log); err != nil {
+		t.Fatal(err)
+	}
+	if len(log.Lines) != 1 || !strings.HasSuffix(log.Lines[0], "ready") {
+		t.Errorf("log = %+v", log)
+	}
+}

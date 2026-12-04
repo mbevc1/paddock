@@ -132,6 +132,7 @@ func (s *Server) routes(rt *Router) {
 	s.adminRoutes(rt)
 	s.pmaRoutes(rt)
 	s.backupRoutes(rt)
+	s.databaseRoutes(rt)
 	s.notificationRoutes(rt)
 }
 
