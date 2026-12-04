@@ -78,6 +78,7 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 	}})
 	registerBackupPlans(r, store, h)
 	registerBackupStatus(r, store, h)
+	registerBackupRestore(r, store, h)
 	registerRestoreAccounts(r, store, h)
 }
 

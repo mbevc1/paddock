@@ -20,7 +20,7 @@ func TestBackupOpsAreForAdminsAndRoot(t *testing.T) {
 		wantCode(t, web.Call(ctx, op, owner, "", struct{}{}, nil), api.CodeForbidden)
 	}
 	wantCode(t, web.Call(ctx, "backup.run", owner, "", BackupRunArgs{VhostID: "v00001"}, nil), api.CodeForbidden)
-	wantCode(t, web.Call(ctx, "backup.list", owner, "", BackupListArgs{VhostID: "v00001"}, nil), api.CodeForbidden)
+	wantCode(t, web.Call(ctx, "backup.list", owner, "", BackupListArgs{VhostID: ServerBackupDir}, nil), api.CodeForbidden)
 	wantCode(t, web.Call(ctx, "backup.plan.add", owner, "", nightlyArgs(), nil), api.CodeForbidden)
 	wantCode(t, web.Call(ctx, "backup.restore-accounts", nil, "", struct{}{}, nil), api.CodeForbidden)
 

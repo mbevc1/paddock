@@ -537,6 +537,12 @@ func WriteTar(root *os.Root, include []string, w io.Writer) (Result, error) {
 	return tarFolders(root, include, w)
 }
 
+// WriteBackupTar writes a backup folder's files and database dumps, below FilesDir and DBDir
+// of root, to w as a plain tar stream, for an owner to download.
+func WriteBackupTar(root *os.Root, w io.Writer) (Result, error) {
+	return tarFolders(root, []string{FilesDir, DBDir}, w)
+}
+
 func tarFolders(root *os.Root, include []string, w io.Writer) (Result, error) {
 	var res Result
 	tw := tar.NewWriter(w)

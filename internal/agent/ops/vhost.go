@@ -108,7 +108,7 @@ func loadVhost(ctx context.Context, store *state.Store, actor *api.Actor, vhostI
 		return state.Vhost{}, api.Errorf(api.CodeInvalidArgument, "%v", err)
 	}
 	v, err := store.GetVhost(ctx, n)
-	if errors.Is(err, state.ErrNotFound) || err == nil && actor.Role == api.RoleOwner && v.OwnerID != actor.OwnerID {
+	if errors.Is(err, state.ErrNotFound) || err == nil && actor != nil && actor.Role == api.RoleOwner && v.OwnerID != actor.OwnerID {
 		return state.Vhost{}, api.Errorf(api.CodeNotFound, "vhost %s not found", vhostID)
 	}
 	return v, err

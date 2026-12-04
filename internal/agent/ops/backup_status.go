@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
 )
@@ -58,13 +59,26 @@ func registerBackupStatus(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "backup.status", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		return backupStatus(ctx, store, h)
 	}})
-	r.Register(agent.Op{Name: "backup.list", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	// Owners list their own vhosts' backups; admins and root list any vhost's, a deleted one's
+	// by number, and the server's.
+	r.Register(agent.Op{Name: "backup.list", Class: agent.ClassOwner, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupListArgs](c)
 		if err != nil {
 			return nil, err
 		}
+		owner := c.Actor != nil && c.Actor.Role == api.RoleOwner
 		n := 0
-		if args.VhostID != ServerBackupDir {
+		switch {
+		case args.VhostID == ServerBackupDir && owner:
+			return nil, api.Errorf(api.CodeForbidden, "the server's backups are for admins")
+		case args.VhostID == ServerBackupDir:
+		case owner:
+			sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+			if err != nil {
+				return nil, err
+			}
+			n = sv.N
+		default:
 			if n, err = validate.VhostID(args.VhostID); err != nil {
 				return nil, invalidArg(err)
 			}
