@@ -1806,12 +1806,30 @@ func TestPHPPageShowsVersionsAndTheirVhosts(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<select name="version">` + options.String() + `</select>`,
-		`<td>8.2 <span class="badge suspended">retired</span></td><td class="nowrap">2026-12-31</td><td>1</td>`,
-		`<td>8.3</td><td class="nowrap">2027-12-31</td><td>1</td>`,
+		`<td>8.2</td><td class="nowrap"><span class="badge failed">2026-12-31</span></td><td>1</td>`,
+		`<td>8.3</td><td class="nowrap"><span class="badge active">2027-12-31</span></td><td>1</td>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("PHP page lacks %q", want)
 		}
+	}
+
+	retireBy(t, "2027-10-15")
+	if body := admin.do("GET", "/admin/php", nil).Body.String(); !strings.Contains(body, `<span class="badge warn">2027-12-31</span>`) {
+		t.Error("a version within 90 days of its end is not amber")
+	}
+}
+
+func TestPHPSupport(t *testing.T) {
+	retireBy(t, "2027-10-01")
+	for v, want := range map[string]string{"8.2": "failed", "8.3": "active", "8.4": "active", "7.0": ""} {
+		if got := phpSupport(v); got != want {
+			t.Errorf("phpSupport(%s) = %q, want %q", v, got, want)
+		}
+	}
+	retireBy(t, "2027-10-02")
+	if got := phpSupport("8.3"); got != "warn" {
+		t.Errorf("90 days before its end, phpSupport(8.3) = %q", got)
 	}
 }
 

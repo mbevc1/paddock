@@ -3,10 +3,10 @@
 <section class="flush">
   <table>
     <thead><tr><th>Installed</th><th>Security fixes until</th><th>Vhosts</th></tr></thead>
-    <tbody>{{range .Data.Installed}}<tr><td>{{.}}{{if retired .}} <span class="badge suspended">retired</span>{{end}}</td><td class="nowrap">{{phpEnd .}}</td><td>{{index $.Data.Vhosts .}}</td></tr>
+    <tbody>{{range .Data.Installed}}<tr><td>{{.}}</td><td class="nowrap"><span class="badge {{phpSupport .}}">{{phpEnd .}}</span></td><td>{{index $.Data.Vhosts .}}</td></tr>
     {{else}}<tr><td colspan="3" class="muted">None yet.</td></tr>{{end}}</tbody>
   </table>
-  <p class="muted">A version retires the day after its security fixes end. Its vhosts keep running, but it cannot be installed again or chosen for a vhost; switch its vhosts to a newer version, then remove it.</p>
+  <p class="muted">Green: security fixes for more than 90 days; amber: they end within 90 days; red: they have ended and the version is retired. A version retires the day after its security fixes end. Its vhosts keep running, but it cannot be installed again or chosen for a vhost; switch its vhosts to a newer version, then remove it.</p>
 </section>
 {{if .Can "php.manage"}}
 <form method="post" action="/admin/php" class="inline">

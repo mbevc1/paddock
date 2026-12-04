@@ -58,6 +58,7 @@ var funcs = template.FuncMap{
 	"phpVersions":   func() []string { return validate.PHPVersions },
 	"retired":       validate.PHPRetired,
 	"phpEnd":        validate.PHPSecurityEnd,
+	"phpSupport":    phpSupport,
 	"cronIntervals": func() []int { return validate.CronIntervals },
 	"cronWeekdays":  func() []string { return validate.CronWeekdays },
 	"cronKinds":     func() []string { return []string{"hourly", "daily", "weekly"} },
@@ -85,6 +86,22 @@ var funcs = template.FuncMap{
 	},
 	// suffix returns the part of a database or DB user name after "<vhost id>_".
 	"suffix": func(name, vhostID string) string { return strings.TrimPrefix(name, vhostID+"_") },
+}
+
+// phpSupport returns the badge class for a PHP version's security support: active while it
+// has more than ops.PHPWarnWindow left, warn within it, failed once retired, and none for a
+// version without a known end.
+func phpSupport(v string) string {
+	end, err := time.Parse(time.DateOnly, validate.PHPSecurityEnd(v))
+	switch {
+	case err != nil:
+		return ""
+	case validate.PHPRetired(v):
+		return "failed"
+	case validate.PHPClock().Add(ops.PHPWarnWindow).Before(end):
+		return "active"
+	}
+	return "warn"
 }
 
 // humanSize formats a byte count for people: 512 B, 48 KB, 3.4 MB, 1.2 GB.
