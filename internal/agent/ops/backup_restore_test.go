@@ -194,3 +194,30 @@ func TestOwnersListTheirBackups(t *testing.T) {
 	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: 999}
 	wantCode(t, web.Call(ctx, "backup.list", other, "", BackupListArgs{VhostID: "v00001"}, nil), api.CodeNotFound)
 }
+
+func TestVhostBackups(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, name := backupRestoreEnv(t)
+	root := e.client(0)
+	a := nightlyArgs()
+	paused := nightlyArgs()
+	paused.Name, paused.Enabled = "paused", false
+	for _, p := range []BackupPlanArgs{a, paused} {
+		if err := root.Call(ctx, "backup.plan.add", nil, "", p, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var v VhostBackupsView
+	if err := web.Call(ctx, "backup.vhost", owner, "", VhostIDArgs{VhostID: "v00001"}, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Plans) != 1 || v.Plans[0].Name != "nightly" || v.Plans[0].Schedule != "daily at 03:00" {
+		t.Errorf("plans = %+v", v.Plans)
+	}
+	if len(v.Backups) != 1 || v.Backups[0].Name != name || !v.Backups[0].Files || v.Backups[0].Plan != "" ||
+		!slices.Equal(v.Backups[0].Databases, []string{"v00001_app"}) {
+		t.Errorf("backups = %+v", v.Backups)
+	}
+	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: 999}
+	wantCode(t, web.Call(ctx, "backup.vhost", other, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeNotFound)
+}

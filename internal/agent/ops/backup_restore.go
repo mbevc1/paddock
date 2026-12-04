@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
@@ -55,6 +56,7 @@ var backupFolderPattern = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
 // registerBackupRestore adds backup.restore and backup.download (§17.6). Owners use them on
 // their own vhosts, admins and root on any.
 func registerBackupRestore(r *agent.Registry, store *state.Store, h *Host) {
+	registerVhostBackups(r, store, h)
 	r.Register(agent.Op{Name: "backup.restore", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupRestoreArgs](c)
 		if err != nil {
@@ -269,4 +271,108 @@ func downloadBackup(ctx context.Context, store *state.Store, h *Host, actor *api
 		return nil, err
 	}
 	return TransferResult{File: file, Result: res}, nil
+}
+
+// BackupCoverView is an enabled plan that backs a vhost up.
+type BackupCoverView struct {
+	Name      string `json:"name"`
+	Schedule  string `json:"schedule"`
+	Keep      int    `json:"keep"`
+	Files     bool   `json:"files"`
+	Databases bool   `json:"databases"`
+}
+
+// VhostBackupView is a finished backup of a vhost: its folder name, the plan that made it
+// (empty by hand), whether it holds files, and the databases it holds dumps of.
+type VhostBackupView struct {
+	Name       string    `json:"name"`
+	Plan       string    `json:"plan,omitempty"`
+	FinishedAt time.Time `json:"finished_at"`
+	Files      bool      `json:"files"`
+	Bytes      int64     `json:"bytes"`
+	Databases  []string  `json:"databases"`
+}
+
+// VhostBackupsView is what backup.vhost returns for the vhost page.
+type VhostBackupsView struct {
+	Plans   []BackupCoverView `json:"plans"`
+	Backups []VhostBackupView `json:"backups"`
+}
+
+func registerVhostBackups(r *agent.Registry, store *state.Store, h *Host) {
+	r.Register(agent.Op{Name: "backup.vhost", Class: agent.ClassOwner, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[VhostIDArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+		if err != nil {
+			return nil, err
+		}
+		return vhostBackups(ctx, store, h, sv)
+	}})
+}
+
+func vhostBackups(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) (VhostBackupsView, error) {
+	v := VhostBackupsView{Plans: []BackupCoverView{}, Backups: []VhostBackupView{}}
+	plans, err := store.ListBackupPlans(ctx)
+	if err != nil {
+		return v, err
+	}
+	names := map[int64]string{}
+	for _, p := range plans {
+		names[p.ID] = p.Name
+		if !p.Enabled {
+			continue
+		}
+		vhosts, err := store.PlanVhosts(ctx, p)
+		if err != nil {
+			return v, err
+		}
+		if slices.ContainsFunc(vhosts, func(x state.Vhost) bool { return x.N == sv.N }) {
+			v.Plans = append(v.Plans, BackupCoverView{Name: p.Name, Schedule: p.Schedule, Keep: p.Keep, Files: p.Files, Databases: p.Databases})
+		}
+	}
+	list, err := store.ListBackups(ctx, sv.N)
+	if err != nil {
+		return v, err
+	}
+	for _, b := range list {
+		if b.Result != state.BackupOK {
+			continue
+		}
+		name := path.Base(b.Folder)
+		vb := VhostBackupView{Name: name, Plan: names[b.PlanID], FinishedAt: b.FinishedAt, Files: b.Files > 0, Bytes: b.Bytes,
+			Databases: h.backupDumps(b.Location, sv.ID, name)}
+		if b.PlanID != 0 && vb.Plan == "" {
+			vb.Plan = "a removed plan"
+		}
+		v.Backups = append(v.Backups, vb)
+	}
+	return v, nil
+}
+
+// backupDumps lists the databases a backup holds dumps of, or none when its folder cannot be
+// read.
+func (h *Host) backupDumps(location, vhostID, name string) []string {
+	out := []string{}
+	dir := path.Join(location, vhostID, name)
+	if err := h.FS.noLinksIn(dir, false); err != nil {
+		return out
+	}
+	root, err := os.OpenRoot(h.FS.hostPath(dir))
+	if err != nil {
+		return out
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), transfer.DBDir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if db, ok := strings.CutSuffix(e.Name(), ".sql.gz"); ok && e.Type().IsRegular() {
+			out = append(out, db)
+		}
+	}
+	return out
 }
