@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +89,19 @@ func TestCLISettingValue(t *testing.T) {
 		if got, err := cliSettingValue(tc[0], tc[1]); err != nil || got != tc[2] {
 			t.Errorf("%s %s = %q, %v; want %q", tc[0], tc[1], got, err, tc[2])
 		}
+	}
+}
+
+func TestDescribeSlowLog(t *testing.T) {
+	v := ops.DBSlowLog{Enabled: true, File: "/var/lib/mysql/web2-slow.log", Bytes: 2 << 20, Entries: []ops.SlowQuery{
+		{Time: "241204  3:00:01", User: "v00002_ro", Schema: "v00002_blog", QuerySeconds: 11.5, RowsSent: 10, RowsExamined: 250000, Query: "SELECT 1;"}}}
+	want := "The last 1 entries of /var/lib/mysql/web2-slow.log (2.0 MB), newest first:\n\n" +
+		"241204  3:00:01  v00002_ro on v00002_blog, 11.50 s, 10 rows sent, 250000 read\nSELECT 1;\n"
+	if got := describeSlowLog(v); got != want {
+		t.Errorf("describeSlowLog =\n%s\nwant\n%s", got, want)
+	}
+	if got := describeSlowLog(ops.DBSlowLog{}); !strings.HasPrefix(got, "The slow query log is off") {
+		t.Errorf("off = %q", got)
 	}
 }
 

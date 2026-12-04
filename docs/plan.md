@@ -772,7 +772,7 @@ The chosen values live in `state.db` (`db_settings`), and reconcile rewrites the
 
 ### 18.4 Slow query log
 
-When `slow_query_log` is on, MariaDB writes to `/var/lib/mysql/<host>-slow.log`. The page shows its last 50 entries to admins only: queries hold tenants' data, so owners never see them, and the log is turned off by default. The agent truncates the log when it reaches 100 MB.
+When `slow_query_log` is on, MariaDB writes to `slow_query_log_file`, by default `/var/lib/mysql/<host>-slow.log`; the agent reads it only inside the data directory. The page shows its last 50 entries to admins only: queries hold tenants' data, so owners never see them, and the log is turned off by default. The agent truncates the log when it reaches 100 MB.
 
 ### 18.5 Command line
 
@@ -782,6 +782,7 @@ paddock db restart [-yes]
 paddock db upgrade
 paddock db settings
 paddock db set [-restart] NAME VALUE|default
+paddock db slowlog
 ```
 
 These call the same agent operations as the page.
@@ -976,6 +977,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: slice 1. `db.server.status` reads the service state, version, upgrade check, status counters and variables, each vhost's databases and its DB users' connections (counts and the longest one's time, no query text), and the free space by the data directory; a stopped service is not queried, and one that does not answer is reported as such. `db.server.log` returns the journal's last 100 lines. Both are admin operations that root may call. The admin page `/admin/database` shows them, linked from the status page's MariaDB tile, which stays for admins with "not answering" when the version cannot be read; `paddock db status` prints the same for root.
     - Done: slice 2. `db.server.restart` restarts `mariadb.service` (or starts it when stopped) as a job and waits up to a minute for it to answer; it needs a TOTP code with the request, an open admin window not being enough (an operation's `FreshCode` flag), and the page asks for confirmation. `db.server.upgrade` runs `mariadb-upgrade --silent` only while the check asks for it, refusing otherwise, and checks again afterwards; the page offers it in the upgrade banner. `paddock db restart [-yes]` and `paddock db upgrade` call the same operations.
     - Done: slice 3. `db.server.settings` reads the six settings' current values, the saved ones and their ranges, the server's memory with a suggested buffer pool of a quarter of it, and the most connections one owner's DB users could hold together; `db.server.set` checks a value against its range, writes `/etc/my.cnf.d/paddock-tuning.cnf`, applies it with `SET GLOBAL` (restoring the file if MariaDB refuses) and records it, and an empty value resets it to MariaDB's default. The page lists them in one form whose Save applies the changed ones, with an optional restart afterwards that takes the form's TOTP code (the settings go through the open admin window, so the code is left for the restart), and warns when one owner could take every connection; `paddock db settings` and `paddock db set [-restart]` do the same as root.
+    - Done: slice 4. `db.server.slowlog` asks MariaDB where the slow query log is, reads it only inside the data directory and without following a link, and returns the last 50 entries of its final megabyte, newest first: time, DB user, database, query and lock time, rows sent and read, and the statement cut at 2000 bytes. The page lists them for admins, says when the log is off, and `paddock db slowlog` prints them. Every 10 minutes the agent empties the log once it passes 100 MB; MariaDB appends, so it carries on at the start.
 
 ## Phase 3: extensions
 

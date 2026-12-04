@@ -23,7 +23,8 @@ var errDBUsage = errors.New(`usage: paddock db status
        paddock db restart [-yes]
        paddock db upgrade
        paddock db settings
-       paddock db set [-restart] NAME VALUE|default`)
+       paddock db set [-restart] NAME VALUE|default
+       paddock db slowlog`)
 
 // runDB runs the database server commands of §18.5 as root against the agent.
 func runDB(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -49,6 +50,8 @@ func runDB(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		fs = newFlags("db upgrade", "paddock db upgrade", "Run mariadb-upgrade when MariaDB's system tables are older than the server.", stderr)
 	case "settings":
 		fs = newFlags("db settings", "paddock db settings", "List the settings Paddock manages with their current and chosen values (§18.3).", stderr)
+	case "slowlog":
+		fs = newFlags("db slowlog", "paddock db slowlog", "Print the slow query log's last entries, newest first (§18.4).", stderr)
 	case "set":
 		fs = newFlags("db set", "paddock db set [-restart] NAME VALUE|default",
 			"Set one of the settings db settings lists, at once and for MariaDB's next start. Sizes take M or G; default returns MariaDB's own value.", stderr)
@@ -96,6 +99,13 @@ func runDB(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		_, err = fmt.Fprintf(stdout, "MariaDB %s answers again.\n", v.Version)
+		return err
+	case "slowlog":
+		var v ops.DBSlowLog
+		if err := client.Call(ctx, "db.server.slowlog", nil, "", struct{}{}, &v); err != nil {
+			return err
+		}
+		_, err = io.WriteString(stdout, describeSlowLog(v))
 		return err
 	case "settings":
 		var v ops.DBSettingsView
@@ -210,6 +220,28 @@ func describeDBSettings(v ops.DBSettingsView) string {
 	fmt.Fprintf(&b, "Suggested buffer pool: %s, a quarter of %s of memory.\n", mebibytes(v.SuggestedBufferPool), mebibytes(v.RAMBytes))
 	if v.Owner != "" {
 		fmt.Fprintf(&b, "The DB users of %s could hold %d connections together.\n", v.Owner, v.OwnerConnections)
+	}
+	return b.String()
+}
+
+func describeSlowLog(v ops.DBSlowLog) string {
+	var b strings.Builder
+	if !v.Enabled {
+		b.WriteString("The slow query log is off; turn it on with paddock db set slow_query_log ON.\n")
+	}
+	if len(v.Entries) == 0 {
+		if v.Enabled {
+			b.WriteString("No slow queries logged yet.\n")
+		}
+		return b.String()
+	}
+	fmt.Fprintf(&b, "The last %d entries of %s (%s), newest first:\n", len(v.Entries), v.File, mebibytes(v.Bytes))
+	for _, q := range v.Entries {
+		fmt.Fprintf(&b, "\n%s  %s", q.Time, q.User)
+		if q.Schema != "" {
+			fmt.Fprintf(&b, " on %s", q.Schema)
+		}
+		fmt.Fprintf(&b, ", %.2f s, %d rows sent, %d read\n%s\n", q.QuerySeconds, q.RowsSent, q.RowsExamined, q.Query)
 	}
 	return b.String()
 }

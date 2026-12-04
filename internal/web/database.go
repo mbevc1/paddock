@@ -41,7 +41,9 @@ type DatabaseData struct {
 	SettingsOK    bool
 	View          ops.DBSettingsView
 	// Crowded says one owner's DB users could take every connection MariaDB allows.
-	Crowded bool
+	Crowded   bool
+	SlowLog   ops.DBSlowLog
+	SlowLogOK bool
 }
 
 // SettingRow is one setting on the page, its values in the units the form takes: MB for
@@ -192,6 +194,9 @@ func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
 	var log ops.DBServerLog
 	if err := s.adminCall(r, "db.server.log", struct{}{}, &log); err == nil {
 		d.Log, d.LogOK = log.Lines, true
+	}
+	if d.Status.Reachable {
+		d.SlowLogOK = s.adminCall(r, "db.server.slowlog", struct{}{}, &d.SlowLog) == nil
 	}
 	if err := s.adminCall(r, "db.server.settings", struct{}{}, &d.View); err == nil {
 		d.Settings, d.SettingsOK = settingRows(d.View), true

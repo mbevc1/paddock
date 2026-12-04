@@ -97,6 +97,23 @@
   </table>
   {{else}}<p class="muted">No vhosts yet.</p>{{end}}
 </section>
+{{if $d.SlowLogOK}}{{$sl := $d.SlowLog}}
+<section class="flush">
+  <h2>Slow queries</h2>
+  {{if not $sl.Enabled}}<p class="muted">The slow query log is off. Turn it on in Settings to list queries slower than the threshold here.</p>{{end}}
+  {{with $sl.Entries}}<p class="muted">The last {{len .}} entries of <code>{{$sl.File}}</code> ({{size $sl.Bytes}}), newest first. Queries hold the vhosts' data, so only admins see them; the agent empties the log at 100 MB.</p>
+  <table>
+    <thead><tr><th>When</th><th>DB user</th><th>Took</th><th class="wide-only">Rows</th></tr></thead>
+    {{range .}}<tbody class="slow-query">
+    <tr><td class="nowrap">{{.Time}}</td><td>{{.User}}{{with .Schema}}<br><span class="muted">{{.}}</span>{{end}}</td>
+      <td class="nowrap">{{printf "%.2f" .QuerySeconds}} s{{if ge .LockSeconds 0.01}}<br><span class="muted">{{printf "%.2f" .LockSeconds}} s locked</span>{{end}}</td>
+      <td class="wide-only nowrap">{{.RowsSent}} sent<br><span class="muted">{{.RowsExamined}} read</span></td></tr>
+    <tr><td colspan="4" class="wrap"><code>{{.Query}}</code></td></tr>
+    </tbody>{{end}}
+  </table>
+  {{else}}{{if $sl.Enabled}}<p class="muted">No slow queries logged yet.</p>{{end}}{{end}}
+</section>
+{{end}}
 <section>
   <h2>Log</h2>
   {{if not $d.LogOK}}<p class="muted">The agent could not read MariaDB's journal.</p>
