@@ -707,6 +707,36 @@ func TestAdminManagesAVhostAsItsOwner(t *testing.T) {
 	wantRedirect(t, other.do("POST", "/admin/owners/3/impersonate", url.Values{"next": {"//evil.example/x"}}), "/?")
 }
 
+func TestAdminPicksAnOwnerForANewVhost(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.OwnerView{{ID: 3, Name: "Acme Ltd", Limits: ops.LimitsView{MaxVhosts: 5}}, {ID: 4, Name: "Blue Fox", Limits: ops.LimitsView{MaxVhosts: 1}}}, nil
+	})
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
+	})
+	body := b.do("GET", "/vhosts/new", nil).Body.String()
+	for _, want := range []string{
+		`<a href="/admin/owners/3">Acme Ltd</a>`, `1 / 5</td>`, `1 / 1 <span class="badge warn">at limit</span>`,
+		`action="/admin/owners/3/impersonate"`, `action="/admin/owners/4/impersonate"`, `name="next" value="/vhosts/new"`, ">Act as owner<",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("new vhost page for an admin lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `name="primary"`) {
+		t.Error("an admin not acting as an owner is offered the create form")
+	}
+	wantRedirect(t, b.do("POST", "/admin/owners/3/impersonate", url.Values{"next": {"/vhosts/new"}}), "/vhosts/new?")
+
+	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.OwnerView{}, nil })
+	other := h.browser()
+	wantRedirect(t, other.login("root-admin", ownerPassword), "/dashboard")
+	if body := other.do("GET", "/vhosts/new", nil).Body.String(); !strings.Contains(body, `No owners yet. <a href="/admin/owners">Add one</a> first.`) {
+		t.Errorf("with no owners, the page should point to the Owners page:\n%s", body)
+	}
+}
+
 func TestManageNeedsAnOpenAdminWindow(t *testing.T) {
 	h, b := adminOverviewHarness(t)
 	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {

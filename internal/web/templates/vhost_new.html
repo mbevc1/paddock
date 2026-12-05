@@ -2,7 +2,18 @@
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <span aria-current="page">New vhost</span></nav>
 <div class="page-head"><h1>New vhost</h1></div>
 {{if .Data.NeedsOwner}}
-<p>Admins create vhosts while acting as an owner. Open the owner and choose “Act as owner”.</p>
+<p>Admins create vhosts while acting as an owner. Choose the owner the vhost is for; you come back to this form as them.</p>
+<section class="flush">
+<table>
+  <thead><tr><th>Owner</th><th>Vhosts</th><th></th></tr></thead>
+  <tbody>{{range .Data.Owners}}{{$n := index $.Data.VhostCounts .ID}}<tr><td><a href="/admin/owners/{{.ID}}">{{.Name}}</a></td>
+    <td class="nowrap">{{$n}} / {{.Limits.MaxVhosts}}{{if ge $n .Limits.MaxVhosts}} <span class="badge warn">at limit</span>{{end}}</td>
+    <td class="row-actions">{{if $.Can "impersonate"}}<form method="post" action="/admin/owners/{{.ID}}/impersonate" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="/vhosts/new">
+      <button type="submit" class="secondary small">Act as owner</button></form>{{end}}</td></tr>
+  {{else}}<tr><td colspan="3" class="muted">No owners yet.{{if $.Can "owner.manage"}} <a href="/admin/owners">Add one</a> first.{{end}}</td></tr>{{end}}</tbody>
+</table>
+</section>
 {{else if .Can "vhost.manage"}}
 <form method="post" action="/vhosts" class="stack">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
