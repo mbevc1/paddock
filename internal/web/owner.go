@@ -212,17 +212,33 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // NewVhostData is what the create form offers: the PHP versions a new vhost may use, oldest
-// first, with the newest preselected.
+// first, with the newest preselected. An admin not acting as an owner gets the owners to act
+// as instead, with their vhost counts.
 type NewVhostData struct {
 	PHPVersions []string
 	DefaultPHP  string
 	NeedsOwner  bool
+	Owners      []ops.OwnerView
+	VhostCounts map[int64]int
 }
 
 func (s *Server) newVhostPage(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	d := NewVhostData{NeedsOwner: id.OwnerID() == 0}
-	if !d.NeedsOwner {
+	if d.NeedsOwner {
+		if !s.adminRead(w, r, "owner.list", struct{}{}, &d.Owners) {
+			return
+		}
+		var vhosts []ops.VhostView
+		if err := s.agentCall(r, "vhost.list", ops.VhostListArgs{}, &vhosts); err != nil {
+			s.agentFailed(w, r, "/vhosts", err)
+			return
+		}
+		d.VhostCounts = map[int64]int{}
+		for _, v := range vhosts {
+			d.VhostCounts[v.OwnerID]++
+		}
+	} else {
 		var installed []string
 		if err := s.agentCall(r, "php.version.list", struct{}{}, &installed); err != nil {
 			s.agentFailed(w, r, "/vhosts", err)
@@ -261,7 +277,7 @@ func domainList(v string) []string {
 func (s *Server) createVhost(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	if id.OwnerID() == 0 {
-		redirectError(w, r, "/vhosts/new", "Admins create vhosts while acting as an owner: open the owner and choose Act as owner.")
+		redirectError(w, r, "/vhosts/new", "Admins create vhosts while acting as an owner: choose one below.")
 		return
 	}
 	args := ops.VhostCreateArgs{
