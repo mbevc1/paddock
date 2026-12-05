@@ -179,6 +179,7 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
 @media (max-width: 60rem) {
   .wider-only { display: none; }
   td code, td a { white-space: normal; overflow-wrap: anywhere; }
+  td code.id { white-space: nowrap; }
 }
 
 @media (max-width: 40rem) {

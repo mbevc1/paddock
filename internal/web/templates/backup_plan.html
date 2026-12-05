@@ -17,7 +17,7 @@
       <label class="check line"><input type="radio" name="scope" value="owners"{{if eq $d.Scope "owners"}} checked{{end}}> The vhosts of these owners, including new ones:</label>
       <div class="choices">{{range $d.Owners}}<label class="check"><input type="checkbox" name="owners" value="{{.Name}}"{{if has $p.Owners .Name}} checked{{end}}> {{.Name}}</label>{{else}}<span class="muted">No owners yet.</span>{{end}}</div>
       <label class="check line"><input type="radio" name="scope" value="vhosts"{{if eq $d.Scope "vhosts"}} checked{{end}}> These vhosts:</label>
-      <div class="choices">{{range $d.Vhosts}}<label class="check"><input type="checkbox" name="vhosts" value="{{.ID}}"{{if has $p.Vhosts .ID}} checked{{end}}> {{.Primary}} <code class="muted">{{.ID}}</code></label>{{else}}<span class="muted">No vhosts yet.</span>{{end}}</div>
+      <div class="choices">{{range $d.Vhosts}}<label class="check"><input type="checkbox" name="vhosts" value="{{.ID}}"{{if has $p.Vhosts .ID}} checked{{end}}> {{.Primary}} <code class="muted id">{{.ID}}</code></label>{{else}}<span class="muted">No vhosts yet.</span>{{end}}</div>
     </fieldset>
     <div class="grid">
       {{template "schedule-fields" $d.Schedule}}
