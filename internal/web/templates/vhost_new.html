@@ -9,8 +9,9 @@
   <label>Primary domain <input name="primary" required placeholder="shop.example.com"></label>
   <label>Aliases <textarea name="aliases" rows="2" placeholder="www.shop.example.com"></textarea></label>
   <label>PHP version
-    <select name="php">{{range .Data.PHPVersions}}{{if not (retired .)}}<option>{{.}}</option>{{end}}{{end}}</select>
+    <select name="php">{{range .Data.PHPVersions}}<option{{if eq . $.Data.DefaultPHP}} selected{{end}}>{{.}}</option>{{end}}</select>
   </label>
+  {{if not .Data.PHPVersions}}<p class="muted">No PHP version is available to your account; ask an admin.</p>{{end}}
   <label>Database (optional): an empty database named after the vhost and this suffix
     <input name="database" pattern="[a-z0-9]{1,20}" placeholder="app">
   </label>
