@@ -947,6 +947,35 @@ func TestNewVhostPageHasBreadcrumbs(t *testing.T) {
 	}
 }
 
+func TestNewVhostDefaultsToNewestPHP(t *testing.T) {
+	retireBy(t, "2026-11-30")
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.2", "8.4", "8.3"}, nil })
+	limits := ops.LimitsView{}
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Limits: limits}, nil
+	})
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	want := `<select name="php"><option>8.2</option><option>8.3</option><option selected>8.4</option></select>`
+	if body := b.do("GET", "/vhosts/new", nil).Body.String(); !strings.Contains(body, want) {
+		t.Errorf("new vhost form lacks %q", want)
+	}
+
+	limits.PHPVersions = []string{"8.2", "8.3"}
+	want = `<select name="php"><option>8.2</option><option selected>8.3</option></select>`
+	if body := b.do("GET", "/vhosts/new", nil).Body.String(); !strings.Contains(body, want) {
+		t.Errorf("with the owner limited to 8.2 and 8.3, the form lacks %q", want)
+	}
+
+	limits.PHPVersions = []string{"8.5"}
+	body := b.do("GET", "/vhosts/new", nil).Body.String()
+	if !strings.Contains(body, `<select name="php"></select>`) || !strings.Contains(body, "No PHP version is available to your account") {
+		t.Errorf("with no allowed version installed, the form should say so:\n%s", body)
+	}
+}
+
 func TestScriptAsksBeforeConfirmedSubmits(t *testing.T) {
 	h := newHarness(t)
 	if body := h.browser().do("GET", "/static/app.js", nil).Body.String(); !strings.Contains(body, `"data-confirm"`) || !strings.Contains(body, "window.confirm") {
@@ -1843,6 +1872,7 @@ func TestRetiredPHPIsOfferedOnlyToVhostsOnIt(t *testing.T) {
 	retireBy(t, "2029-01-01")
 	h, b := vhostBrowser(t)
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4", "8.5"}, nil })
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerView{ID: 3}, nil })
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
 	for _, want := range []string{
 		`<p class="banner">PHP 8.4 got its last security fixes on 2028-12-31 and is retired.`,
@@ -1852,7 +1882,7 @@ func TestRetiredPHPIsOfferedOnlyToVhostsOnIt(t *testing.T) {
 			t.Errorf("vhost page lacks %q", want)
 		}
 	}
-	if body := b.do("GET", "/vhosts/new", nil).Body.String(); !strings.Contains(body, `<select name="php"><option>8.5</option></select>`) {
+	if body := b.do("GET", "/vhosts/new", nil).Body.String(); !strings.Contains(body, `<select name="php"><option selected>8.5</option></select>`) {
 		t.Error("the new vhost form offers a retired version")
 	}
 
