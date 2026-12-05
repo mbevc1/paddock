@@ -478,12 +478,13 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 		"/vhosts/v00001/dbusers/ro/password", "/vhosts/v00001/dbpassword", "/vhosts/v00001/databases/import",
 		"/vhosts/v00001/dumps/delete", "/vhosts/v00001/dumps/download",
 		"/vhosts/v00001/files/extract", "/vhosts/v00001/files/download", "/vhosts/v00001/files/delete",
-		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
+		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/access/password", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})
 		body := rec.Body.String()
 		repeats := strings.Contains(body, `<input type="hidden" name="action" value="`+path+`">`)
-		secret := path == "/security/password" || path == "/security/totp/confirm" || path == "/vhosts/v00001/access"
+		secret := path == "/security/password" || path == "/security/totp/confirm" || path == "/vhosts/v00001/access" ||
+			path == "/vhosts/v00001/access/password"
 		if rec.Code != http.StatusOK || !strings.Contains(body, `<form method="post" action="/reauth"`) || repeats == secret {
 			t.Errorf("POST %s = %d, repeats %v, want the confirm page repeating it %v", path, rec.Code, repeats, !secret)
 		}
@@ -2098,5 +2099,22 @@ func TestSuspendedVhostOffersNoCertificateChanges(t *testing.T) {
 		if want := "While the vhost is " + word + ", its certificate is not renewed and cannot be changed."; !strings.Contains(body, want) {
 			t.Errorf("a vhost suspended by %s lacks %q", by, want)
 		}
+	}
+}
+
+func TestVhostPageChangesTheSFTPPassword(t *testing.T) {
+	h, b := vhostBrowser(t)
+	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	if !strings.Contains(body, `<form method="post" action="/vhosts/v00006/access/password" class="inline">`) ||
+		!strings.Contains(body, `<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>`) {
+		t.Fatal("the vhost page lacks the SFTP password form")
+	}
+	var got ops.AccessPasswordArgs
+	h.agent.on("access.password", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+		return nil, json.Unmarshal(args, &got)
+	})
+	wantRedirect(t, b.do("POST", "/vhosts/v00006/access/password", url.Values{"password": {"a new long password"}}), "/vhosts/v00006?")
+	if got.VhostID != "v00006" || got.Password != "a new long password" {
+		t.Errorf("access.password args = %+v", got)
 	}
 }

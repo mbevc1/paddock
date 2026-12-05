@@ -62,6 +62,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access", Perm: PermAccess, StepUp: true, Secret: true, Handler: s.createAccess})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access/delete", Perm: PermAccess, StepUp: true, Handler: s.deleteAccess})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access/password", Perm: PermAccess, StepUp: true, Secret: true, Handler: s.setAccessPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/keys", Perm: PermAccess, StepUp: true, Handler: s.addKey})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/keys/remove", Perm: PermAccess, StepUp: true, Handler: s.removeKey})
 
@@ -621,6 +622,11 @@ func (s *Server) createAccess(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteAccess(w http.ResponseWriter, r *http.Request) {
 	s.startJob(w, r, "access.delete", ops.VhostIDArgs{VhostID: r.PathValue("id")}, vhostPath(r), vhostPath(r))
+}
+
+func (s *Server) setAccessPassword(w http.ResponseWriter, r *http.Request) {
+	args := ops.AccessPasswordArgs{VhostID: r.PathValue("id"), Password: r.PostFormValue("password")}
+	s.simpleAction(w, r, "access.password", args, "SFTP password changed.")
 }
 
 func (s *Server) addKey(w http.ResponseWriter, r *http.Request) {

@@ -172,3 +172,35 @@ func TestHostSSHKeys(t *testing.T) {
 		t.Errorf("host.ssh.keys = %+v, want %+v", got, want)
 	}
 }
+
+func TestAccessPassword(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	set := func(actor *api.Actor, pw string) error {
+		return web.Call(ctx, "access.password", actor, "", AccessPasswordArgs{VhostID: "v00001", Password: pw}, nil)
+	}
+	wantCode(t, set(owner, "a long enough password"), api.CodeNotFound)
+	if v := runJob(t, web, "access.create", owner, AccessCreateArgs{VhostID: "v00001", Keys: []string{newSSHKey(t, "laptop")}}); v.Status != state.JobSucceeded {
+		t.Fatalf("create: %+v", v)
+	}
+	mark := len(e.run.Calls())
+	if err := set(owner, "a new long password"); err != nil {
+		t.Fatal(err)
+	}
+	calls := e.run.Calls()[mark:]
+	if len(calls) != 1 || !slices.Equal(calls[0].Argv, []string{chpasswd}) || string(calls[0].Stdin) != "v00001:a new long password\n" {
+		t.Errorf("calls = %+v, want one chpasswd with the password on stdin", calls)
+	}
+	wantCode(t, set(owner, "short"), api.CodeInvalidArgument)
+	wantCode(t, set(owner, "has:a colon in it"), api.CodeInvalidArgument)
+	wantCode(t, set(&api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: 999}, "a new long password"), api.CodeNotFound)
+	entries, err := e.store.ListAudit(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, en := range entries {
+		if strings.Contains(en.Args, "a new long password") {
+			t.Errorf("audit entry %s holds the password", en.Op)
+		}
+	}
+}

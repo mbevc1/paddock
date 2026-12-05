@@ -88,6 +88,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `cron.list`, `cron.delete`, `cron.run`, `cron.log` | owner | vhost_id, job_id (not list) |
 | `access.create`, `access.delete` | owner | vhost_id, password or keys |
 | `access.key.add`, `access.key.remove` | owner | account, public key |
+| `access.password` | owner | vhost_id, password |
 | `cert.status`, `cert.upload` | owner | vhost_id, PEM chain and key |
 | `cert.acme` | owner | vhost_id; moves a vhost from an uploaded certificate back to `mod_md` and deletes the uploaded files |
 | `cert.log` | owner | vhost_id; the last mod_md lines of the front error log that name the vhost's domains |
@@ -884,6 +885,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
 - [ ] **T1.14 Access accounts.** `access.*` and key ops (passwords passed to `chpasswd` on stdin, never in argv): the `paddock-sftp` group, jails, mount units, `authorized_keys` files, `user@<uid>.service` masking, user slice drop-in.
     - Acceptance: integration tests repeat T0.7 and T0.8 through the agent.
     - Status: `access.create`, `access.delete`, `access.key.add`, and `access.key.remove` with fake-runner tests, including rollback; passwords reach `chpasswd` on stdin only. Accounts are SFTP only: `access.create` takes no kind, and `state.db` migration 3 drops the kind and `shell_allowed` columns, refusing to run while shell accounts exist. `test/integration/access_test.go` repeats T0.7 on the VM; it has not run yet, so the task stays open.
+    - Done later: `access.password` sets an existing account's password through `chpasswd` on stdin, which also opens password logins for an account that had only keys; the vhost page's SFTP section offers it as Change password, with step-up, and the confirm page never repeats the password.
     - Choices to confirm: each vhost has at most one access account, named after the vhost and logging in as the vhost user, which is what `ChrootDirectory /srv/jail/%u` allows (PoC question 7); `max_access_accounts` counts these across the owner's vhosts. Deleting an account ends only its `sshd` processes, since FPM and Apache share the vhost UID. Passwords are 12 to 128 printable ASCII characters without `:`.
     - Done: the jail mounts a vhost's files at a directory named after its primary domain, which never changes, instead of `site/`, and sessions start at the jail root (`internal-sftp -d /`), where that directory is the one entry, so an SFTP user sees which site they are in. Reconcile moves an existing vhost: it disables the old `site` mount while its unit file exists, removes the unit and the empty directory (refusing while anything is mounted there), and enables the new mount. Existing servers get the new sshd drop-in when `bootstrap.sh` is rerun.
 - [ ] **T1.15 Usage and events.** XFS project usage, database sizes, quota notifications at 90 % and enforcement at 100 %; `events.list` feed.
