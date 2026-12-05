@@ -169,16 +169,26 @@ func restoreFiles(ctx context.Context, store *state.Store, h *Host, actor *api.A
 			return nil, api.Errorf(api.CodeInvalidArgument, "backup %s holds no %s folder", args.Backup, f)
 		}
 	}
-	if err := h.FS.EnsureTransferDir(BaseWWW, sv.ID, sv.UID); err != nil {
-		return nil, h.applyFailed("creating the "+TransferDir+" directory", err)
-	}
-	limits, err := store.GetLimits(ctx, sv.OwnerID)
+	out, err := restoreTree(ctx, store, h, sv, files, folders, "backup "+args.Backup)
 	if err != nil {
 		return nil, err
 	}
-	out := BackupRestoreResult{Backup: args.Backup}
+	out.Backup = args.Backup
+	return out, nil
+}
+
+// restoreTree replaces each of folders in the vhost with its copy below files, from what.
+func restoreTree(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, files *os.Root, folders []string, what string) (BackupRestoreResult, error) {
+	if err := h.FS.EnsureTransferDir(BaseWWW, sv.ID, sv.UID); err != nil {
+		return BackupRestoreResult{}, h.applyFailed("creating the "+TransferDir+" directory", err)
+	}
+	limits, err := store.GetLimits(ctx, sv.OwnerID)
+	if err != nil {
+		return BackupRestoreResult{}, err
+	}
+	var out BackupRestoreResult
 	for i, f := range folders {
-		res, err := streamTo(ctx, store, h, sv, "restoring "+f+" from backup "+args.Backup,
+		res, err := streamTo(ctx, store, h, sv, "restoring "+f+" from "+what,
 			func(w io.Writer) error {
 				_, err := transfer.WriteTar(files, []string{f}, w)
 				return err
@@ -187,12 +197,12 @@ func restoreFiles(ctx context.Context, store *state.Store, h *Host, actor *api.A
 			"-max-bytes", strconv.FormatInt(int64(limits.DiskMB)<<20, 10))
 		if err != nil {
 			if i > 0 {
-				return nil, api.Errorf(api.CodeApplyFailed, "%s was restored, but %s was not: %v", folders[0], f, err)
+				return BackupRestoreResult{}, api.Errorf(api.CodeApplyFailed, "%s was restored, but %s was not: %v", folders[0], f, err)
 			}
-			return nil, err
+			return BackupRestoreResult{}, err
 		}
 		if err := h.run(ctx, restorecon, "-RF", BaseWWW+"/"+sv.ID+"/"+f); err != nil {
-			return nil, h.applyFailed("labeling "+f, err)
+			return BackupRestoreResult{}, h.applyFailed("labeling "+f, err)
 		}
 		out.Folders = append(out.Folders, f)
 		out.Files, out.Dirs, out.Links, out.Bytes = out.Files+res.Files, out.Dirs+res.Dirs, out.Links+res.Links, out.Bytes+res.Bytes
@@ -220,25 +230,30 @@ func restoreDatabase(ctx context.Context, store *state.Store, h *Host, actor *ap
 		return nil, err
 	}
 	defer root.Close()
-	dump := path.Join(transfer.DBDir, args.Database+".sql.gz")
+	if err := loadDumpFrom(ctx, h, sv, root, m, args.Database, "backup "+args.Backup); err != nil {
+		return nil, err
+	}
+	return BackupRestoreResult{Backup: args.Backup, Database: args.Database}, nil
+}
+
+// loadDumpFrom replaces database with its dump in the backup layout below root, from what.
+func loadDumpFrom(ctx context.Context, h *Host, sv state.Vhost, root *os.Root, m transfer.Manifest, database, what string) error {
+	dump := path.Join(transfer.DBDir, database+".sql.gz")
 	fi, err := root.Lstat(dump)
-	if !slices.Contains(m.Databases, args.Database) || err != nil || !fi.Mode().IsRegular() {
-		return nil, api.Errorf(api.CodeNotFound, "backup %s holds no dump of %s", args.Backup, args.Database)
+	if !slices.Contains(m.Databases, database) || err != nil || !fi.Mode().IsRegular() {
+		return api.Errorf(api.CodeNotFound, "%s holds no dump of %s", what, database)
 	}
 	f, err := root.Open(dump)
 	if err != nil {
-		return nil, backupErr(h, args.Backup, err)
+		return h.applyFailed("opening "+dump+" of "+what, err)
 	}
 	defer f.Close()
 	in, closeIn, err := dumpReader(f, dump)
 	if err != nil {
-		return nil, api.Errorf(api.CodeInvalidArgument, "backup %s: %s: %v", args.Backup, dump, err)
+		return api.Errorf(api.CodeInvalidArgument, "%s: %s: %v", what, dump, err)
 	}
 	defer closeIn()
-	if err := loadDump(ctx, h, sv, args.Database, in, true, "restoring "+args.Database+" from backup "+args.Backup); err != nil {
-		return nil, err
-	}
-	return BackupRestoreResult{Backup: args.Backup, Database: args.Database}, nil
+	return loadDump(ctx, h, sv, database, in, true, "restoring "+database+" from "+what)
 }
 
 func downloadBackup(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args BackupDownloadArgs) (any, error) {

@@ -242,6 +242,11 @@ var vhostSubdirs = []struct {
 // createVhost runs the §8 create sequence. Each completed step registers its undo, and a
 // failure runs them in reverse, so a failed create leaves nothing behind but a used number.
 func createVhost(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostCreateArgs) (string, error) {
+	return createVhostAs(ctx, store, h, actor, args, 0)
+}
+
+// createVhostAs runs createVhost under the vhost number n, or the next unused one when n is 0.
+func createVhostAs(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostCreateArgs, n int) (string, error) {
 	if err := checkOwnerID(args.OwnerID); err != nil {
 		return "", err
 	}
@@ -269,7 +274,15 @@ func createVhost(ctx context.Context, store *state.Store, h *Host, actor *api.Ac
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	sv, err := store.CreateVhost(ctx, args.OwnerID, args.PHPVersion, primary, aliases)
+	var sv state.Vhost
+	if n == 0 {
+		sv, err = store.CreateVhost(ctx, args.OwnerID, args.PHPVersion, primary, aliases)
+	} else {
+		sv, err = store.ImportVhost(ctx, n, args.OwnerID, args.PHPVersion, primary, aliases)
+	}
+	if errors.Is(err, state.ErrVhostNumberTaken) {
+		return "", api.Errorf(api.CodeConflict, "this server already has a vhost numbered %d", n)
+	}
 	if errors.Is(err, state.ErrConflict) {
 		return "", api.Errorf(api.CodeConflict, "a domain is already in use")
 	}

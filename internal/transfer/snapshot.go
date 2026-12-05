@@ -209,97 +209,120 @@ type SnapshotResult struct {
 // and an entry below a link it holds is refused. A failed snapshot leaves an incomplete
 // folder, without a manifest, for the caller to remove.
 func Snapshot(r io.Reader, root *os.Root, dir string, prev *Previous, lim Limits) (SnapshotResult, error) {
-	if err := root.MkdirAll(dir, 0o700); err != nil {
-		return SnapshotResult{}, err
-	}
-	files := path.Join(dir, FilesDir)
-	if err := root.Mkdir(files, 0o700); err != nil {
-		return SnapshotResult{}, err
-	}
-	dest, err := root.OpenRoot(files)
+	s, err := newSnapshotter(root, dir, prev, lim)
 	if err != nil {
 		return SnapshotResult{}, err
 	}
-	defer dest.Close()
+	defer s.close()
+	err = walkTar(r, s.add)
+	return s.res, err
+}
 
-	earlier := map[string]FileEntry{}
-	prevFiles := ""
+// snapshotter writes tar entries below dir/FilesDir with Snapshot's checks.
+type snapshotter struct {
+	root      *os.Root
+	dest      *os.Root
+	files     string
+	prevFiles string
+	earlier   map[string]FileEntry
+	lim       Limits
+	res       SnapshotResult
+	seen      map[string]bool
+	links     map[string]bool
+	entries   int
+	total     int64
+}
+
+func newSnapshotter(root *os.Root, dir string, prev *Previous, lim Limits) (*snapshotter, error) {
+	if err := root.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	files := path.Join(dir, FilesDir)
+	if err := root.Mkdir(files, 0o700); err != nil {
+		return nil, err
+	}
+	dest, err := root.OpenRoot(files)
+	if err != nil {
+		return nil, err
+	}
+	s := &snapshotter{root: root, dest: dest, files: files, earlier: map[string]FileEntry{}, lim: lim,
+		seen: map[string]bool{}, links: map[string]bool{}}
 	if prev != nil {
-		prevFiles = path.Join(prev.Dir, FilesDir)
+		s.prevFiles = path.Join(prev.Dir, FilesDir)
 		for _, f := range prev.Files {
-			earlier[f.Path] = f
+			s.earlier[f.Path] = f
 		}
 	}
-	var res SnapshotResult
-	seen, links := map[string]bool{}, map[string]bool{}
-	entries, total := 0, int64(0)
-	err = walkTar(r, func(e entry) error {
-		if e.kind == kindSkip {
-			return nil
+	return s, nil
+}
+
+func (s *snapshotter) close() { _ = s.dest.Close() }
+
+func (s *snapshotter) add(e entry) error {
+	if e.kind == kindSkip {
+		return nil
+	}
+	n, err := entryName(e.name)
+	if err != nil || n == "" {
+		return err
+	}
+	if !inRoots(n) {
+		return unsafef("entry %q is outside %s", e.name, strings.Join(Roots, " and "))
+	}
+	if s.seen[n] {
+		return unsafef("entry %q appears twice", n)
+	}
+	s.seen[n] = true
+	for p := path.Dir(n); p != "."; p = path.Dir(p) {
+		if s.links[p] {
+			return unsafef("entry %q lies below the link %q", n, p)
 		}
-		n, err := entryName(e.name)
-		if err != nil || n == "" {
+	}
+	s.entries++
+	s.total += e.size
+	if s.entries > s.lim.MaxEntries {
+		return unsafef("more than %d entries", s.lim.MaxEntries)
+	}
+	if s.total > s.lim.MaxBytes {
+		return unsafef("more than %d MB", s.lim.MaxBytes>>20)
+	}
+	if d := path.Dir(n); d != "." {
+		if err := s.dest.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
-		if !inRoots(n) {
-			return unsafef("entry %q is outside %s", e.name, strings.Join(Roots, " and "))
+	}
+	fe := FileEntry{Path: n, MTime: e.modTime.UTC()}
+	switch e.kind {
+	case kindDir:
+		fe.Type = EntryDir
+		s.res.Dirs++
+		err = s.dest.MkdirAll(n, 0o755)
+	case kindLink:
+		if err := checkLink(n, e.link); err != nil {
+			return err
 		}
-		if seen[n] {
-			return unsafef("entry %q appears twice", n)
-		}
-		seen[n] = true
-		for p := path.Dir(n); p != "."; p = path.Dir(p) {
-			if links[p] {
-				return unsafef("entry %q lies below the link %q", n, p)
+		fe.Type, fe.Link = EntryLink, e.link
+		s.links[n] = true
+		s.res.Links++
+		err = s.dest.Symlink(e.link, n)
+	default:
+		fe.Type, fe.Size, fe.Exec = EntryFile, e.size, e.exec
+		s.res.Files++
+		var linked bool
+		linked, err = linkEarlier(s.root, s.prevFiles, s.files, s.earlier[n], fe)
+		if linked {
+			s.res.Linked++
+		} else if err == nil {
+			if s.lim.MaxWrite > 0 && s.res.Bytes+e.size > s.lim.MaxWrite {
+				return fmt.Errorf("%w: %s would pass %d MB", ErrSpace, n, s.lim.MaxWrite>>20)
 			}
+			var written int64
+			written, err = writeFile(s.dest, n, e, e.size)
+			s.res.Bytes += written
 		}
-		entries++
-		total += e.size
-		if entries > lim.MaxEntries {
-			return unsafef("more than %d entries", lim.MaxEntries)
-		}
-		if total > lim.MaxBytes {
-			return unsafef("more than %d MB", lim.MaxBytes>>20)
-		}
-		if d := path.Dir(n); d != "." {
-			if err := dest.MkdirAll(d, 0o755); err != nil {
-				return err
-			}
-		}
-		fe := FileEntry{Path: n, MTime: e.modTime.UTC()}
-		switch e.kind {
-		case kindDir:
-			fe.Type = EntryDir
-			res.Dirs++
-			err = dest.MkdirAll(n, 0o755)
-		case kindLink:
-			if err := checkLink(n, e.link); err != nil {
-				return err
-			}
-			fe.Type, fe.Link = EntryLink, e.link
-			links[n] = true
-			res.Links++
-			err = dest.Symlink(e.link, n)
-		default:
-			fe.Type, fe.Size, fe.Exec = EntryFile, e.size, e.exec
-			res.Files++
-			var linked bool
-			linked, err = linkEarlier(root, prevFiles, files, earlier[n], fe)
-			if linked {
-				res.Linked++
-			} else if err == nil {
-				if lim.MaxWrite > 0 && res.Bytes+e.size > lim.MaxWrite {
-					return fmt.Errorf("%w: %s would pass %d MB", ErrSpace, n, lim.MaxWrite>>20)
-				}
-				var written int64
-				written, err = writeFile(dest, n, e, e.size)
-				res.Bytes += written
-			}
-		}
-		res.Entries = append(res.Entries, fe)
-		return err
-	})
-	return res, err
+	}
+	s.res.Entries = append(s.res.Entries, fe)
+	return err
 }
 
 // linkEarlier hard-links now to the previous backup's copy when the previous manifest lists

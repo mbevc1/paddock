@@ -22,9 +22,6 @@ import (
 // ExportDir holds exports below the backup location.
 const ExportDir = "exports"
 
-// maxSettingsBytes bounds a backup's settings.json read for an export.
-const maxSettingsBytes = 16 << 20
-
 // ExportArgs name a vhost and, with Backup, one of its full backups to pack instead of a new
 // backup made by hand.
 type ExportArgs struct {
@@ -122,7 +119,7 @@ func readBackupSettings(broot *os.Root) (state.VhostSettings, error) {
 	}
 	defer f.Close()
 	var vs state.VhostSettings
-	if err := json.NewDecoder(io.LimitReader(f, maxSettingsBytes)).Decode(&vs); err != nil {
+	if err := json.NewDecoder(io.LimitReader(f, transfer.MaxSettingsBytes)).Decode(&vs); err != nil {
 		return state.VhostSettings{}, fmt.Errorf("%w: reading %s: %w", transfer.ErrUnsafe, transfer.SettingsName, err)
 	}
 	return vs, nil

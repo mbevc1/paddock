@@ -426,3 +426,31 @@ func TestVhostSuspendedBy(t *testing.T) {
 		t.Error("an unknown suspender was stored")
 	}
 }
+
+func TestImportVhostKeepsItsNumber(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.ImportVhost(ctx, 7, o.ID, "8.3", "seven.example.com", nil)
+	if err != nil || v.N != 7 || v.ID != "v00007" || v.UID != UIDBase+7 || v.Status != VhostCreating {
+		t.Fatalf("imported vhost = %+v, %v", v, err)
+	}
+	if _, err := s.ImportVhost(ctx, 7, o.ID, "8.3", "other.example.com", nil); !errors.Is(err, ErrVhostNumberTaken) {
+		t.Errorf("importing a taken number: %v", err)
+	}
+	if v, err := s.ImportVhost(ctx, 3, o.ID, "8.3", "three.example.com", nil); err != nil || v.ID != "v00003" {
+		t.Errorf("a lower free number = %+v, %v", v, err)
+	}
+	if next, err := s.CreateVhost(ctx, o.ID, "8.3", "next.example.com", nil); err != nil || next.N != 8 {
+		t.Errorf("the next new vhost = %+v, %v; want number 8", next, err)
+	}
+	if _, err := s.ImportVhost(ctx, 0, o.ID, "8.3", "zero.example.com", nil); err == nil {
+		t.Error("number 0 was accepted")
+	}
+}
