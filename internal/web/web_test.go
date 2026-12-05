@@ -1070,7 +1070,7 @@ func TestHealthRowLabelsAnUploadedCertificate(t *testing.T) {
 // owner is the row's Manage button.
 func TestAdminDashboardDomainsOpenTheVhost(t *testing.T) {
 	h, b := adminOverviewHarness(t)
-	const want = `<td><a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code></td>`
+	const want = `<td><a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code></td>`
 	if body := b.do("GET", "/dashboard", nil).Body.String(); !strings.Contains(body, want) {
 		t.Errorf("admin dashboard lacks %q", want)
 	}
@@ -1128,11 +1128,11 @@ func TestVhostListsShowTheDomainBeforeTheID(t *testing.T) {
 		path string
 		want string
 	}{
-		{admin, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code>`},
-		{admin, "/admin/owners/3", `shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code>`},
-		{admin, "/admin/status", `shop.example.com <code class="muted">v00001</code>`},
-		{owner, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code>`},
-		{owner, "/vhosts", `shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code>`},
+		{admin, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
+		{admin, "/admin/owners/3", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
+		{admin, "/admin/status", `shop.example.com <code class="muted id">v00001</code>`},
+		{owner, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
+		{owner, "/vhosts", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 	} {
 		if body := tc.b.do("GET", tc.path, nil).Body.String(); !strings.Contains(body, tc.want) {
 			t.Errorf("%s lacks %q", tc.path, tc.want)
