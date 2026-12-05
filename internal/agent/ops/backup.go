@@ -80,6 +80,7 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 	registerBackupStatus(r, store, h)
 	registerBackupRestore(r, store, h)
 	registerRestoreAccounts(r, store, h)
+	registerExport(r, store, h)
 }
 
 func backupLocation(ctx context.Context, store *state.Store, h *Host, args BackupLocationArgs) (any, error) {
@@ -367,17 +368,22 @@ func snapshotFiles(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 // errBudget reports a dump that would pass the space the location's floor leaves.
 var errBudget = fmt.Errorf("%w: a database dump would pass the free-space floor", transfer.ErrSpace)
 
-// budgetWriter fails once more than left bytes are written.
+// budgetWriter fails with err, or errBudget when err is nil, once more than left bytes are
+// written.
 type budgetWriter struct {
 	w    io.Writer
 	left int64
 	n    int64
 	over bool
+	err  error
 }
 
 func (b *budgetWriter) Write(p []byte) (int, error) {
 	if int64(len(p)) > b.left {
 		b.over = true
+		if b.err != nil {
+			return 0, b.err
+		}
 		return 0, errBudget
 	}
 	n, err := b.w.Write(p)
