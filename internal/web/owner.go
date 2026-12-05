@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -210,20 +211,46 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "vhosts.html", Page{Title: "Vhosts", Data: d, Error: r.URL.Query().Get("error")})
 }
 
-// NewVhostData is what the create form offers.
+// NewVhostData is what the create form offers: the PHP versions a new vhost may use, oldest
+// first, with the newest preselected.
 type NewVhostData struct {
 	PHPVersions []string
+	DefaultPHP  string
 	NeedsOwner  bool
 }
 
 func (s *Server) newVhostPage(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	d := NewVhostData{NeedsOwner: id.OwnerID() == 0}
-	if err := s.agentCall(r, "php.version.list", struct{}{}, &d.PHPVersions); err != nil {
-		s.agentFailed(w, r, "/vhosts", err)
-		return
+	if !d.NeedsOwner {
+		var installed []string
+		if err := s.agentCall(r, "php.version.list", struct{}{}, &installed); err != nil {
+			s.agentFailed(w, r, "/vhosts", err)
+			return
+		}
+		var owner ops.OwnerView
+		if err := s.agentCall(r, "owner.get", ops.OwnerIDArgs{OwnerID: id.OwnerID()}, &owner); err != nil {
+			s.agentFailed(w, r, "/vhosts", err)
+			return
+		}
+		d.PHPVersions = offeredPHP(installed, owner.Limits.PHPVersions)
+		if n := len(d.PHPVersions); n > 0 {
+			d.DefaultPHP = d.PHPVersions[n-1]
+		}
 	}
 	s.render(w, r, http.StatusOK, "vhost_new.html", Page{Title: "New vhost", Data: d, Error: r.URL.Query().Get("error")})
+}
+
+// offeredPHP returns the installed versions a new vhost may use, in release order: those not
+// retired and, when the owner's limits name any, among them.
+func offeredPHP(installed, allowed []string) []string {
+	var out []string
+	for _, v := range validate.PHPVersions {
+		if slices.Contains(installed, v) && !validate.PHPRetired(v) && (len(allowed) == 0 || slices.Contains(allowed, v)) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // domainList splits a form field of domains separated by spaces, commas, or new lines.
