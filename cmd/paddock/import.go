@@ -12,16 +12,18 @@ import (
 	"github.com/mbevc1/paddock/internal/agent/ops"
 )
 
-var errImportUsage = errors.New("usage: paddock import FILE -owner NAME")
+var errImportUsage = errors.New("usage: paddock import FILE --owner NAME [--renumber]")
 
 // runImport creates a vhost from an export (§17.7), as root.
 func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	set := newFlags("import", "paddock import FILE -owner NAME",
+	set := newFlags("import", "paddock import FILE --owner NAME [--renumber]",
 		"Create a vhost from an export made with paddock export on another server, under an existing owner.\n"+
 			"The vhost keeps its number, domains, PHP version and settings, files, databases with their DB users\n"+
 			"and passwords, SFTP account, cron jobs and an uploaded certificate. It refuses an export whose\n"+
-			"number or domains this server uses, and undoes everything if a step fails.", stderr)
+			"domains this server uses, or whose number it uses unless --renumber gives the vhost the next free\n"+
+			"one, and undoes everything if a step fails.", stderr)
 	owner := set.String("owner", "", "the owner the vhost joins (required)")
+	renumber := set.Bool("renumber", false, "when this server uses the vhost's number, import it under the next free one and rename its databases and DB users")
 	socket := set.String("socket", agent.SocketPath, "agent socket path")
 	if err := parseArgs(set, args); err != nil {
 		return err
@@ -41,7 +43,7 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	defer client.Close()
 	var v ops.ImportView
-	if err := client.Await(ctx, "vhost.import", nil, "", ops.ImportArgs{File: file, Owner: *owner}, &v); err != nil {
+	if err := client.Await(ctx, "vhost.import", nil, "", ops.ImportArgs{File: file, Owner: *owner, Renumber: *renumber}, &v); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(stdout, describeImport(v))
@@ -62,8 +64,12 @@ func describeImport(v ops.ImportView) string {
 	if v.Access {
 		access = "its SFTP account"
 	}
-	fmt.Fprintf(&b, "Imported %s (%s) for %s: %s, %s, %s, %s, %s, %s.",
-		v.VhostID, v.Primary, v.Owner, count(v.Files, "file"), dbs, count(v.DBUsers, "DB user"), access, count(v.Cron, "cron job"), cert)
+	from := ""
+	if v.RenumberedFrom != "" {
+		from = ", renumbered from " + v.RenumberedFrom
+	}
+	fmt.Fprintf(&b, "Imported %s%s (%s) for %s: %s, %s, %s, %s, %s, %s.",
+		v.VhostID, from, v.Primary, v.Owner, count(v.Files, "file"), dbs, count(v.DBUsers, "DB user"), access, count(v.Cron, "cron job"), cert)
 	for _, n := range v.Notes {
 		fmt.Fprintf(&b, "\n- %s", n)
 	}

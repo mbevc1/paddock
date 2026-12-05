@@ -63,3 +63,10 @@ func TestDescribeImport(t *testing.T) {
 		t.Errorf("describeImport =\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestDescribeRenumberedImport(t *testing.T) {
+	got := describeImport(ops.ImportView{VhostID: "v00034", RenumberedFrom: "v00012", Primary: "shop.example.com", Owner: "acme", Cert: "acme"})
+	if !strings.HasPrefix(got, "Imported v00034, renumbered from v00012 (shop.example.com) for acme:") {
+		t.Errorf("describeImport = %s", got)
+	}
+}

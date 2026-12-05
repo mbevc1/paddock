@@ -16,6 +16,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/mariadb"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/transfer"
 	"github.com/mbevc1/paddock/internal/validate"
@@ -230,18 +231,19 @@ func restoreDatabase(ctx context.Context, store *state.Store, h *Host, actor *ap
 		return nil, err
 	}
 	defer root.Close()
-	if err := loadDumpFrom(ctx, h, sv, root, m, args.Database, "backup "+args.Backup); err != nil {
+	if err := loadDumpFrom(ctx, h, sv, root, m, args.Database, args.Database, "", "backup "+args.Backup); err != nil {
 		return nil, err
 	}
 	return BackupRestoreResult{Backup: args.Backup, Database: args.Database}, nil
 }
 
-// loadDumpFrom replaces database with its dump in the backup layout below root, from what.
-func loadDumpFrom(ctx context.Context, h *Host, sv state.Vhost, root *os.Root, m transfer.Manifest, database, what string) error {
-	dump := path.Join(transfer.DBDir, database+".sql.gz")
+// loadDumpFrom replaces database with the dump of source in the backup layout below root, from
+// what. With fromID, the dump's identifiers naming that vhost are renamed to sv's.
+func loadDumpFrom(ctx context.Context, h *Host, sv state.Vhost, root *os.Root, m transfer.Manifest, source, database, fromID, what string) error {
+	dump := path.Join(transfer.DBDir, source+".sql.gz")
 	fi, err := root.Lstat(dump)
-	if !slices.Contains(m.Databases, database) || err != nil || !fi.Mode().IsRegular() {
-		return api.Errorf(api.CodeNotFound, "%s holds no dump of %s", what, database)
+	if !slices.Contains(m.Databases, source) || err != nil || !fi.Mode().IsRegular() {
+		return api.Errorf(api.CodeNotFound, "%s holds no dump of %s", what, source)
 	}
 	f, err := root.Open(dump)
 	if err != nil {
@@ -253,6 +255,11 @@ func loadDumpFrom(ctx context.Context, h *Host, sv state.Vhost, root *os.Root, m
 		return api.Errorf(api.CodeInvalidArgument, "%s: %s: %v", what, dump, err)
 	}
 	defer closeIn()
+	if fromID != "" {
+		if in, err = mariadb.Renumber(in, fromID, sv.ID); err != nil {
+			return err
+		}
+	}
 	return loadDump(ctx, h, sv, database, in, true, "restoring "+database+" from "+what)
 }
 

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path"
@@ -23,10 +24,12 @@ import (
 	"github.com/mbevc1/paddock/internal/validate"
 )
 
-// ImportArgs name an export on this server and the owner the vhost joins.
+// ImportArgs name an export on this server and the owner the vhost joins. With Renumber, an
+// export whose number this server uses gets the next free one instead of being refused.
 type ImportArgs struct {
-	File  string `json:"file"`
-	Owner string `json:"owner"`
+	File     string `json:"file"`
+	Owner    string `json:"owner"`
+	Renumber bool   `json:"renumber,omitempty"`
 }
 
 // ImportView is an imported vhost and what it brought with it. Notes are what the admin must
@@ -41,7 +44,9 @@ type ImportView struct {
 	Cron      int              `json:"cron"`
 	Access    bool             `json:"access"`
 	Cert      state.CertSource `json:"cert"`
-	Notes     []string         `json:"notes,omitempty"`
+	// RenumberedFrom is the vhost's ID on its old server when it got a new number here.
+	RenumberedFrom string   `json:"renumbered_from,omitempty"`
+	Notes          []string `json:"notes,omitempty"`
 }
 
 // importActor is the admin import acts as: the operation is root's alone, and each step it
@@ -110,12 +115,24 @@ func importVhost(ctx context.Context, store *state.Store, h *Host, args ImportAr
 	}
 	defer sroot.Close()
 
+	n := m.VhostN
+	switch _, err := store.GetVhost(ctx, n); {
+	case err == nil && !args.Renumber:
+		return ImportView{}, api.Errorf(api.CodeConflict, "this server already has a vhost %s; import it under a new number with --renumber", vs.ID)
+	case err == nil:
+		n = 0
+	case !errors.Is(err, state.ErrNotFound):
+		return ImportView{}, err
+	}
 	id, err := createVhostAs(ctx, store, h, importActor, VhostCreateArgs{OwnerID: owner.ID, PrimaryDomain: vs.Primary,
-		Aliases: vs.Aliases, PHPVersion: vs.PHPVersion}, m.VhostN)
+		Aliases: vs.Aliases, PHPVersion: vs.PHPVersion}, n)
 	if err != nil {
 		return ImportView{}, err
 	}
 	out := ImportView{VhostID: id, Primary: vs.Primary, Owner: owner.Name, Databases: []string{}, Cert: vs.Cert.Source}
+	if id != vs.ID {
+		out.RenumberedFrom = vs.ID
+	}
 	if err := fillImported(ctx, store, h, sroot, m, vs, &out); err != nil {
 		if rerr := removeImported(ctx, store, h, id); rerr != nil {
 			h.logger().Error("removing a failed import failed", "vhost", id, "err", rerr)
@@ -244,6 +261,8 @@ func checkImport(ctx context.Context, store *state.Store, h *Host, limits state.
 // and, last, the cron jobs, which may run at once.
 func fillImported(ctx context.Context, store *state.Store, h *Host, sroot *os.Root, m transfer.Manifest, vs state.VhostSettings, out *ImportView) error {
 	id := out.VhostID
+	// rename gives a database or DB user named after the old vhost its name here.
+	rename := func(name string) string { return id + strings.TrimPrefix(name, vs.ID) }
 	if vs.PHP != (state.SettingsPHP{MemoryLimitMB: state.DefaultPHPSettings().MemoryLimitMB, UploadMaxMB: state.DefaultPHPSettings().UploadMaxMB,
 		MaxExecutionS: state.DefaultPHPSettings().MaxExecutionS}) {
 		if err := setPHPSettings(ctx, store, h, importActor, VhostPHPSettingsArgs{VhostID: id, MemoryLimitMB: vs.PHP.MemoryLimitMB,
@@ -252,12 +271,12 @@ func fillImported(ctx context.Context, store *state.Store, h *Host, sroot *os.Ro
 		}
 	}
 	for _, d := range vs.Databases {
-		if _, err := createDatabase(ctx, store, h, importActor, DBArgs{VhostID: id, Suffix: strings.TrimPrefix(d, id+"_")}); err != nil {
+		if _, err := createDatabase(ctx, store, h, importActor, DBArgs{VhostID: id, Suffix: strings.TrimPrefix(d, vs.ID+"_")}); err != nil {
 			return err
 		}
 	}
 	for _, u := range vs.DBUsers {
-		if _, err := createDBUser(ctx, store, h, importActor, DBUserCreateArgs{VhostID: id, Suffix: strings.TrimPrefix(u.Name, id+"_"),
+		if _, err := createDBUser(ctx, store, h, importActor, DBUserCreateArgs{VhostID: id, Suffix: strings.TrimPrefix(u.Name, vs.ID+"_"),
 			Grants: mariadb.Privileges(u.Grants)}); err != nil {
 			return err
 		}
@@ -302,23 +321,27 @@ func fillImported(ctx context.Context, store *state.Store, h *Host, sroot *os.Ro
 		}
 		out.Files = res.Files
 	}
+	from := ""
+	if out.RenumberedFrom != "" {
+		from = vs.ID
+	}
 	for _, d := range vs.Databases {
-		sv, done, err := beginDump(ctx, store, h, importActor, id, d)
+		sv, done, err := beginDump(ctx, store, h, importActor, id, rename(d))
 		if err != nil {
 			return err
 		}
-		err = loadDumpFrom(ctx, h, sv, sroot, m, d, "the export")
+		err = loadDumpFrom(ctx, h, sv, sroot, m, d, rename(d), from, "the export")
 		done()
 		if err != nil {
 			return err
 		}
-		out.Databases = append(out.Databases, d)
+		out.Databases = append(out.Databases, rename(d))
 	}
 
 	hashes := Accounts{SFTP: map[string]string{}, MariaDB: map[string]string{}}
 	if a := vs.Access; a != nil {
 		if a.PasswordHash != "" {
-			hashes.SFTP[a.Name] = a.PasswordHash
+			hashes.SFTP[id] = a.PasswordHash
 		} else if len(a.Keys) == 0 {
 			out.Notes = append(out.Notes, "the export holds no SFTP password: set one with Change password in the vhost's SFTP access section")
 		}
@@ -330,9 +353,9 @@ func fillImported(ctx context.Context, store *state.Store, h *Host, sroot *os.Ro
 	}
 	for _, u := range vs.DBUsers {
 		if u.PasswordHash != "" {
-			hashes.MariaDB[u.Name] = u.PasswordHash
+			hashes.MariaDB[rename(u.Name)] = u.PasswordHash
 		} else {
-			out.Notes = append(out.Notes, "the export holds no password for DB user "+u.Name+": reset it")
+			out.Notes = append(out.Notes, "the export holds no password for DB user "+rename(u.Name)+": reset it")
 		}
 	}
 	restored, err := restoreAccounts(ctx, store, h, hashes)
@@ -357,7 +380,74 @@ func fillImported(ctx context.Context, store *state.Store, h *Host, sroot *os.Ro
 		}
 	}
 	out.Cron = len(vs.Cron)
+	if out.RenumberedFrom != "" {
+		out.Notes = append(out.Notes, renumberNotes(vs, id, files)...)
+	}
 	return nil
+}
+
+// renumberNotes tells the admin what the site's configuration must change now that its vhost
+// has another number, and which of its files name the old one.
+func renumberNotes(vs state.VhostSettings, id string, files *os.Root) []string {
+	var renamed []string
+	for _, d := range vs.Databases {
+		renamed = append(renamed, "database "+d+" is now "+id+strings.TrimPrefix(d, vs.ID))
+	}
+	renamed = append(renamed, "DB user "+vs.ID+" is now "+id)
+	for _, u := range vs.DBUsers {
+		renamed = append(renamed, "DB user "+u.Name+" is now "+id+strings.TrimPrefix(u.Name, vs.ID))
+	}
+	if vs.Access != nil {
+		renamed = append(renamed, "SFTP account "+vs.Access.Name+" is now "+id)
+	}
+	renamed = append(renamed, "paths below "+BaseWWW+"/"+vs.ID+" are now below "+BaseWWW+"/"+id)
+	notes := []string{"the vhost was " + vs.ID + " on its old server and is " + id + " here, and the database dumps were renamed to match; " +
+		"update the site's configuration: " + strings.Join(renamed, "; ")}
+	if paths, more := filesNaming(files, vs.ID); len(paths) > 0 {
+		list := strings.Join(paths, ", ")
+		if more {
+			list += " and more"
+		}
+		notes = append(notes, "these files name "+vs.ID+": "+list)
+	}
+	for _, j := range vs.Cron {
+		if strings.Contains(strings.Join(j.Args, " "), vs.ID) {
+			notes = append(notes, "the cron job running "+j.Script+" names "+vs.ID+" in its arguments")
+		}
+	}
+	return notes
+}
+
+// Bounds of the scan for files that name the old vhost ID.
+const (
+	maxNamingFiles    = 20
+	maxNamingFileSize = 1 << 20
+	maxNamingScan     = 256 << 20
+)
+
+// filesNaming lists the small files below files that hold id, at most maxNamingFiles of them,
+// and reports whether it stopped early. It reads the export's unpacked copy, not the vhost.
+func filesNaming(files *os.Root, id string) ([]string, bool) {
+	var out []string
+	more := false
+	var scanned int64
+	_ = fs.WalkDir(files.FS(), ".", func(p string, d fs.DirEntry, walkErr error) error {
+		info, ok := smallFile(d, walkErr)
+		if !ok {
+			return nil
+		}
+		if len(out) == maxNamingFiles || scanned+info.Size() > maxNamingScan {
+			more = true
+			return fs.SkipAll
+		}
+		scanned += info.Size()
+		b, err := fs.ReadFile(files.FS(), p)
+		if err == nil && bytes.Contains(b, []byte(id)) {
+			out = append(out, p)
+		}
+		return nil
+	})
+	return out, more
 }
 
 // removeImported tears down a vhost whose import failed, as a delete does, without telling
@@ -380,4 +470,17 @@ func removeImported(ctx context.Context, store *state.Store, h *Host, id string)
 		return err
 	}
 	return store.DeleteVhost(ctx, sv.N)
+}
+
+// smallFile returns a walked entry's info when it is a readable regular file of at most
+// maxNamingFileSize; anything else is left out of the scan.
+func smallFile(d fs.DirEntry, walkErr error) (fs.FileInfo, bool) {
+	if walkErr != nil || !d.Type().IsRegular() {
+		return nil, false
+	}
+	info, err := d.Info()
+	if err != nil || info.Size() > maxNamingFileSize {
+		return nil, false
+	}
+	return info, true
 }
