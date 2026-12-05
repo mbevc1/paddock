@@ -34,6 +34,13 @@ type AccessCreateArgs struct {
 	Keys     []string `json:"keys,omitempty"`
 }
 
+// AccessPasswordArgs are the arguments of access.password: a vhost's SFTP account and its new
+// password.
+type AccessPasswordArgs struct {
+	VhostID  string `json:"vhost_id"`
+	Password string `json:"password"`
+}
+
 // AccessKeyArgs are the arguments of access.key.add and access.key.remove.
 type AccessKeyArgs struct {
 	Account   string `json:"account"`
@@ -96,6 +103,14 @@ func registerAccess(r *agent.Registry, store *state.Store, h *Host) {
 				return nil, err
 			}
 			return nil, deleteAccess(ctx, store, h, c.Actor, args.VhostID)
+		}})
+	r.Register(agent.Op{Name: "access.password", Class: agent.ClassOwner,
+		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+			args, err := agent.DecodeArgs[AccessPasswordArgs](c)
+			if err != nil {
+				return nil, err
+			}
+			return nil, setAccessPassword(ctx, store, h, c.Actor, args)
 		}})
 	r.Register(agent.Op{Name: "access.key.add", Class: agent.ClassOwner,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
@@ -217,6 +232,30 @@ func createAccess(ctx context.Context, store *state.Store, h *Host, actor *api.A
 		if err != nil {
 			return fail(h.applyFailed("setting the password of "+sv.ID, err))
 		}
+	}
+	return nil
+}
+
+// setAccessPassword sets the SFTP account's password, which also enables password logins for an
+// account that had only keys. The password reaches chpasswd on stdin only.
+func setAccessPassword(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args AccessPasswordArgs) error {
+	if err := validate.AccessPassword(args.Password); err != nil {
+		return invalidArg(err)
+	}
+	sv, err := usableVhost(ctx, store, h, actor, args.VhostID)
+	if err != nil {
+		return err
+	}
+	defer h.mu.Unlock()
+	acct, err := store.AccessAccountOf(ctx, sv.N)
+	if errors.Is(err, state.ErrNotFound) {
+		return api.Errorf(api.CodeNotFound, "vhost %s has no SFTP account", sv.ID)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := h.Run.Run(ctx, []string{chpasswd}, system.Opts{Stdin: strings.NewReader(acct.Name + ":" + args.Password + "\n")}); err != nil {
+		return h.applyFailed("setting the password of "+acct.Name, err)
 	}
 	return nil
 }

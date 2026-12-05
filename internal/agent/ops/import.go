@@ -320,7 +320,7 @@ func fillImported(ctx context.Context, store *state.Store, h *Host, sroot *os.Ro
 		if a.PasswordHash != "" {
 			hashes.SFTP[a.Name] = a.PasswordHash
 		} else if len(a.Keys) == 0 {
-			out.Notes = append(out.Notes, "the export holds no SFTP password: set one with the panel's Reset password")
+			out.Notes = append(out.Notes, "the export holds no SFTP password: set one with Change password in the vhost's SFTP access section")
 		}
 	}
 	if vs.PrimaryDB != nil && vs.PrimaryDB.PasswordHash != "" {
