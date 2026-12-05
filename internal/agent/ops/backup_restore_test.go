@@ -221,3 +221,20 @@ func TestVhostBackups(t *testing.T) {
 	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: 999}
 	wantCode(t, web.Call(ctx, "backup.vhost", other, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeNotFound)
 }
+
+func TestBackupSummary(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, name := backupRestoreEnv(t)
+	var items []BackupItemView
+	if err := web.Call(ctx, "backup.summary", owner, "", VhostListArgs{OwnerID: 999}, &items); err != nil ||
+		len(items) != 1 || items[0].VhostID != "v00001" || items[0].Last == nil || !strings.HasSuffix(items[0].Last.Folder, name) {
+		t.Fatalf("owner summary = %+v, %v", items, err)
+	}
+	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: 999}
+	if err := web.Call(ctx, "backup.summary", other, "", VhostListArgs{OwnerID: owner.OwnerID}, &items); err != nil || len(items) != 0 {
+		t.Errorf("another owner's summary = %+v, %v", items, err)
+	}
+	if err := e.client(0).Call(ctx, "backup.summary", nil, "", VhostListArgs{}, &items); err != nil || len(items) != 1 || items[0].VhostID == ServerBackupDir {
+		t.Errorf("root summary = %+v, %v", items, err)
+	}
+}

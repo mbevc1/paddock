@@ -3,6 +3,25 @@ not acting as an owner), .Locked (admin actions need a TOTP code) and .Next (the
 {{/* A domain that may wrap after each dot on narrow screens. */}}
 {{define "domain"}}{{range $i, $l := labels .}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}{{end}}
 
+{{/* A vhost's backups from backup.summary: its newest backup and the plans that cover it, or a
+dash when the status could not be read. */}}
+{{define "backup-cell"}}{{if not .VhostID}}<span class="muted">–</span>{{else}}
+  {{- with .Last}}{{if eq .Result "running"}}<span class="badge active">running</span>
+  {{- else if eq .Result "failed"}}<span class="badge failed" title="{{.Error}}">failed</span> <span class="wide-only">{{time .FinishedAt}}</span>
+  {{- else}}<span class="badge active">ok</span> <span class="wide-only">{{time .FinishedAt}}</span>{{end}}
+  {{- else}}<span class="muted">never</span>{{end}}
+  {{- with .Plans}}<span class="wide-only"><br><span class="muted">by {{join . ", "}}</span></span>{{else}}<br><span class="badge warn">no plan</span>{{end}}
+{{- end}}{{end}}
+
+{{/* The backup state alone, for the narrow layout's status cell. */}}
+{{define "backup-badge"}}{{if .VhostID}}
+  {{- with .Last}}{{if eq .Result "running"}}<span class="badge active">backing up</span>
+  {{- else if eq .Result "failed"}}<span class="badge failed" title="{{.Error}}">backup failed</span>
+  {{- else}}<span class="badge active">backup ok</span>{{end}}
+  {{- else}}<span class="badge">no backup</span>{{end}}
+  {{- if not .Plans}} <span class="badge warn">no plan</span>{{end}}
+{{- end}}{{end}}
+
 {{define "vhost-status"}}{{if eq .SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{.Status}}">{{.Status}}</span>{{end}}{{end}}
 
 {{define "vhost-actions"}}{{$p := .Page}}{{$v := .V}}{{$deletable := or (eq $v.Status "active") (eq $v.Status "suspended")}}

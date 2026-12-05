@@ -8,12 +8,13 @@
 {{$next := "/vhosts"}}{{with .Data.Status}}{{$next = printf "/vhosts?status=%s" .}}{{end}}
 <section class="flush">
 <table>
-  <thead><tr><th>Domain</th><th class="wide-only">PHP</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Domain</th><th class="wide-only">PHP</th><th>Status</th><th class="wide-only">Backups</th><th></th></tr></thead>
   <tbody>
-  {{range $v := .Data.Vhosts}}<tr><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code></td><td class="wide-only">{{$v.PHPVersion}}</td>
-    <td>{{template "vhost-status" $v}}</td>
+  {{range $v := .Data.Vhosts}}<tr{{with (index $.Data.Backups $v.ID).Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code></td><td class="wide-only">{{$v.PHPVersion}}</td>
+    <td>{{template "vhost-status" $v}}{{with $.Data.Backups}}<span class="narrow-only"><br>{{template "backup-badge" (index . $v.ID)}}</span>{{end}}</td>
+    <td class="wide-only">{{template "backup-cell" (index $.Data.Backups $v.ID)}}</td>
     <td class="row-actions">{{template "vhost-actions" (vhostRow $ $v $.Data.AdminView $.Data.Locked $next)}}</td></tr>
-  {{else}}<tr><td colspan="4" class="muted">{{if .Data.Status}}No {{.Data.Status}} vhosts.{{else}}No vhosts yet.{{end}}</td></tr>{{end}}
+  {{else}}<tr><td colspan="5" class="muted">{{if .Data.Status}}No {{.Data.Status}} vhosts.{{else}}No vhosts yet.{{end}}</td></tr>{{end}}
   </tbody>
 </table>
 </section>

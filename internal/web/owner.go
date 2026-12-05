@@ -182,6 +182,23 @@ type VhostsData struct {
 	Status    state.VhostStatus
 	AdminView bool
 	Locked    bool
+	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
+	Backups map[string]ops.BackupItemView
+}
+
+// backupSummary returns the backup status of the vhosts the caller sees, of one owner when an
+// admin names one, by vhost ID; nil when it cannot be read, which the lists show as a dash.
+func (s *Server) backupSummary(r *http.Request, owner int64) map[string]ops.BackupItemView {
+	var items []ops.BackupItemView
+	if err := s.agentCall(r, "backup.summary", ops.VhostListArgs{OwnerID: owner}, &items); err != nil {
+		s.log.Warn("reading backup status failed", "owner", owner, "err", err)
+		return nil
+	}
+	out := make(map[string]ops.BackupItemView, len(items))
+	for _, it := range items {
+		out[it.VhostID] = it
+	}
+	return out
 }
 
 func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +208,7 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := identityFrom(r)
-	d := VhostsData{Vhosts: list, AdminView: id.Admin() && id.Impersonating() == 0}
+	d := VhostsData{Vhosts: list, AdminView: id.Admin() && id.Impersonating() == 0, Backups: s.backupSummary(r, 0)}
 	if d.AdminView {
 		locked, err := s.adminLocked(r)
 		if err != nil {

@@ -29,16 +29,12 @@
 <section class="flush">
   <h2>Vhosts</h2>
   {{with .Data.Vhosts}}<table>
-    <thead><tr><th>Vhost</th><th>Last backup</th></tr></thead>
+    <thead><tr><th>Vhost</th><th>Status</th><th>Backups</th></tr></thead>
     <tbody>
     {{range .}}{{$b := index $.Data.Backups .ID}}<tr{{with $b.Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}>
-      <td><a href="/vhosts/{{.ID}}">{{template "domain" .Primary}}</a> <code class="muted id">{{.ID}}</code> {{template "vhost-status" .}}
-        {{- if $b.VhostID}}<br>{{with $b.Plans}}<span class="muted">backed up by {{join . ", "}}</span>{{else}}<span class="badge warn">no backup plan</span>{{end}}{{end}}</td>
-      <td>{{if not $b.VhostID}}<span class="muted">–</span>
-        {{- else}}{{with $b.Last}}{{if eq .Result "running"}}<span class="badge active">running</span> since {{time .StartedAt}}
-        {{- else if eq .Result "failed"}}<span class="badge failed" title="{{.Error}}">failed</span> {{time .FinishedAt}}<br><span class="muted">last good {{if $b.LastOK.IsZero}}never{{else}}{{time $b.LastOK}}{{end}}</span>
-        {{- else}}{{time .FinishedAt}}{{end}}
-        {{- else}}<span class="muted">never</span>{{end}}{{end}}</td></tr>
+      <td><a href="/vhosts/{{.ID}}">{{template "domain" .Primary}}</a> <code class="muted id">{{.ID}}</code></td>
+      <td>{{template "vhost-status" .}}</td>
+      <td>{{template "backup-cell" $b}}</td></tr>
     {{end}}
     </tbody>
   </table>
