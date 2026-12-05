@@ -290,6 +290,12 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 			s.log.Warn("reading phpMyAdmin availability failed", "err", err)
 		}
 	}
+	var backups ops.VhostBackupsView
+	if err := s.agentCall(r, "backup.vhost", ops.VhostIDArgs{VhostID: d.ID}, &backups); err != nil {
+		s.log.Warn("listing backups failed", "vhost", d.ID, "err", err)
+	} else {
+		data.Backups = &backups
+	}
 	if err := s.agentCall(r, "cron.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Cron); err != nil {
 		s.log.Warn("listing cron jobs failed", "vhost", d.ID, "err", err)
 	}
@@ -327,7 +333,10 @@ type VhostPageData struct {
 	// CertLabel and CertClass are the certificate's status badge.
 	CertLabel, CertClass string
 	// Archives are the files in the vhost's transfer directory; nil when they could not be listed.
-	Archives    []ops.DumpFile
+	Archives []ops.DumpFile
+	// Backups are the vhost's backups and the plans that make them; nil when they could not be
+	// read.
+	Backups     *ops.VhostBackupsView
 	TransferDir string
 	// DBInfo describes each database; nil when it could not be read.
 	DBInfo map[string]ops.DatabaseInfo

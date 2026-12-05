@@ -180,13 +180,31 @@
 </section>
 
 <section>
+  <h2>Backups</h2>
+  {{with .Data.Backups}}
+  <p class="muted">{{with .Plans}}Backed up by {{range $i, $c := .}}{{if $i}}, {{end}}<strong>{{$c.Name}}</strong> ({{$c.Schedule}}, keeps {{$c.Keep}}){{end}}.{{else}}No backup plan covers this vhost; ask an admin to add one.{{end}} Restoring replaces what is there now; a copy of a backup can be downloaded from Files.</p>
+  {{with .Backups}}<table>
+    <thead><tr><th>Backup</th><th>Holds</th><th class="wide-only">Made by</th><th></th></tr></thead>
+    <tbody>
+    {{range .}}<tr><td>{{time .FinishedAt}}</td>
+      <td>{{if .Files}}files{{if .Databases}}, {{end}}{{end}}{{with .Databases}}{{len .}} database{{if gt (len .) 1}}s{{end}}{{end}}{{if not (or .Files .Databases)}}<span class="muted">–</span>{{end}}</td>
+      <td class="wide-only">{{with .Plan}}{{.}}{{else}}by hand{{end}}</td>
+      <td class="row-actions">{{if $p.Can "vhost.manage"}}<a class="button secondary small" href="/vhosts/{{$v.ID}}/backups/{{.Name}}">Restore</a>{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No backups yet.</p>{{end}}
+  {{else}}<p class="muted">The backups could not be listed.</p>{{end}}
+</section>
+
+<section>
   <h2>SFTP access</h2>
   <p>Upload files over SFTP; SCP clients work too, since they speak SFTP. There is no shell access.</p>
   {{with $v.Access}}{{$host := $p.Data.SSHHost}}
   <div class="connect">
     <p>Account <code>{{.Account}}</code>, server <code>{{$host}}</code>, port 22. The site is the <code>{{$v.Primary}}/</code> folder; files go into <code>{{$v.Primary}}/public/</code>, the web root.</p>
-    <pre><code>sftp {{.Account}}@{{$host}}</code></pre>
-    <pre><code>scp -r ./* {{.Account}}@{{$host}}:{{$v.Primary}}/public/</code></pre>
+    <pre class="wrap"><code>sftp {{.Account}}@{{$host}}</code></pre>
+    <pre class="wrap"><code>scp -r ./* {{.Account}}@{{$host}}:{{$v.Primary}}/public/</code></pre>
     {{with $p.Data.HostKeys}}
     <p class="muted">On the first connection, check that the client shows one of these server fingerprints:</p>
     <ul class="items">{{range .}}<li><span class="badge">{{.Type}}</span> <code>{{.Fingerprint}}</code></li>{{end}}</ul>

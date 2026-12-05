@@ -1,0 +1,40 @@
+{{define "content"}}
+{{$d := .Data}}{{$v := $d.Vhost}}{{$b := $d.Backup}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <span aria-current="page">Backup {{time $b.FinishedAt}}</span></nav>
+<h1>Restore from a backup</h1>
+<p class="meta">{{time $b.FinishedAt}} · {{with $b.Plan}}{{.}}{{else}}by hand{{end}} · <code>{{$b.Name}}</code></p>
+{{if .Can "vhost.manage"}}
+<section>
+  <h2>Files</h2>
+  {{if $b.Files}}
+  <p>Restoring a folder replaces everything in it with the backup's copy: files added since the backup are deleted, and changed ones go back to how they were. The vhost may not be over its disk limit, since the backup is unpacked inside it first.</p>
+  <form method="post" action="/vhosts/{{$v.ID}}/backups/{{$b.Name}}/restore" class="inline" data-confirm="Replace these folders of {{$v.Primary}} with the backup's copy? What changed since {{time $b.FinishedAt}} is lost.">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="what" value="files">
+    <label>Restore <select name="files"><option value="public">public/</option><option value="private">private/</option><option value="all">public/ and private/</option></select></label>
+    <button type="submit" class="warn">Restore files</button>
+  </form>
+  {{else}}<p class="muted">This backup holds no files.</p>{{end}}
+</section>
+<section>
+  <h2>Databases</h2>
+  {{with $d.Databases}}
+  <p>Restoring a database empties it, then loads the backup's dump: changes since the backup are lost.</p>
+  <form method="post" action="/vhosts/{{$v.ID}}/backups/{{$b.Name}}/restore" class="inline" data-confirm="Replace this database with the backup's copy? What changed since {{time $b.FinishedAt}} is lost.">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="what" value="database">
+    <label>Restore <select name="database">{{range .}}<option>{{.}}</option>{{end}}</select></label>
+    <button type="submit" class="warn">Restore database</button>
+  </form>
+  {{else}}<p class="muted">This backup holds no dump of a database the vhost has now.</p>{{end}}
+  {{with $d.Missing}}<p class="muted">It also holds {{join . ", "}}, which the vhost no longer has; create a database with the same name first to restore it.</p>{{end}}
+</section>
+<section>
+  <h2>Download</h2>
+  <p>Copies the backup's files and database dumps into <code>{{$v.Primary}}/transfer/backup-{{$b.Name}}.tar.gz</code>, where Files offers it for download. The copy counts against your disk space until you delete it.</p>
+  <form method="post" action="/vhosts/{{$v.ID}}/backups/{{$b.Name}}/download" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="secondary">Copy for download</button>
+  </form>
+</section>
+{{end}}
+<p><a class="button secondary" href="/vhosts/{{$v.ID}}">Back</a></p>
+{{end}}
