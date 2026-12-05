@@ -21,7 +21,8 @@
       {{with $c.Error}}<tr><th>Last error</th><td class="break"><span class="badge failed">error</span> {{.}}</td></tr>{{end}}
     </tbody>
   </table>
-  {{if eq $c.Source "upload"}}<p class="muted">The panel does not renew an uploaded certificate; upload a new one before it expires, or switch to Let's Encrypt on the vhost page.</p>
+  {{if eq $v.Status "suspended"}}<p class="muted">{{template "cert-paused" $v}}</p>
+  {{else if eq $c.Source "upload"}}<p class="muted">The panel does not renew an uploaded certificate; upload a new one before it expires, or switch to Let's Encrypt on the vhost page.</p>
   {{else}}<p class="muted">Let's Encrypt certificates renew on their own about 30 days before they expire. A failure here is often a domain that does not point at this server yet.</p>{{end}}
 </section>
 {{with $c.Log}}

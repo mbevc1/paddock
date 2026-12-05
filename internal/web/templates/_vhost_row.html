@@ -22,6 +22,10 @@ dash when the status could not be read. */}}
   {{- if not .Plans}} <span class="badge warn">no plan</span>{{end}}
 {{- end}}{{end}}
 
+{{/* Why a suspended or disabled vhost's certificate stays as it is. */}}
+{{define "cert-paused"}}{{$word := "suspended"}}{{$act := "an admin resumes it"}}{{if eq .SuspendedBy "owner"}}{{$word = "disabled"}}{{$act = "it is enabled again"}}{{end -}}
+While the vhost is {{$word}}, its certificate is not renewed and cannot be changed. Renewal starts again once {{$act}}; a certificate that expired meanwhile is renewed then.{{end}}
+
 {{define "vhost-status"}}{{if eq .SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{.Status}}">{{.Status}}</span>{{end}}{{end}}
 
 {{define "vhost-actions"}}{{$p := .Page}}{{$v := .V}}{{$deletable := or (eq $v.Status "active") (eq $v.Status "suspended")}}
