@@ -953,26 +953,26 @@ func TestOwnerPageShowsVhostBackups(t *testing.T) {
 	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
 	})
-	done := time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC)
-	h.agent.on("backup.status", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return ops.BackupStatusView{Items: []ops.BackupItemView{
-			{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "ok", FinishedAt: done}, LastOK: done},
-			{VhostID: "v00002", Plans: []string{}, Last: &ops.BackupRecordView{Result: "failed", FinishedAt: done, Error: "disk full"}},
-		}}, nil
+	var asked ops.VhostListArgs
+	h.agent.on("backup.summary", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+		_ = json.Unmarshal(args, &asked)
+		return backupItems(), nil
 	})
 	body := b.do("GET", "/admin/owners/3", nil).Body.String()
+	if asked.OwnerID != 3 {
+		t.Errorf("owner page asked for owner %d's backups", asked.OwnerID)
+	}
 	for _, want := range []string{
-		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`, `<span class="muted">backed up by nightly</span>`,
+		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`, `<span class="muted">by nightly</span>`,
 		`<a href="/vhosts/v00002">blog.<wbr>example.<wbr>org</a>`, `<span class="badge suspended">suspended</span>`,
-		`<span class="badge warn">no backup plan</span>`, `<span class="badge failed" title="disk full">failed</span>`,
-		`last good never`, `<tr class="problem">`,
+		`<span class="badge warn">no plan</span>`, `<span class="badge failed" title="disk full">failed</span>`, `<tr class="problem">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("owner page lacks %q", want)
 		}
 	}
 
-	h.agent.on("backup.status", func(*api.Actor, string, json.RawMessage) (any, error) {
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeApplyFailed, "backups unreadable")
 	})
 	resp := b.do("GET", "/admin/owners/3", nil)
@@ -980,6 +980,31 @@ func TestOwnerPageShowsVhostBackups(t *testing.T) {
 	if resp.Code != http.StatusOK || !strings.Contains(body, `<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`) ||
 		!strings.Contains(body, `<td><span class="muted">–</span></td>`) {
 		t.Errorf("with backups unreadable, owner page = %d:\n%s", resp.Code, body)
+	}
+}
+
+// backupItems is backup.summary for v00001, backed up by nightly, and v00002, whose newest
+// backup failed and which no plan covers.
+func backupItems() []ops.BackupItemView {
+	done := time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC)
+	return []ops.BackupItemView{
+		{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "ok", FinishedAt: done}, LastOK: done},
+		{VhostID: "v00002", Plans: []string{}, Last: &ops.BackupRecordView{Result: "failed", FinishedAt: done, Error: "disk full"}},
+	}
+}
+
+func TestVhostsListShowsBackups(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) { return backupItems(), nil })
+	body := b.do("GET", "/vhosts", nil).Body.String()
+	for _, want := range []string{
+		`<th class="wide-only">Backups</th>`, `<span class="badge active">ok</span> <span class="wide-only">2026-12-05 03:00 UTC</span>`,
+		`<span class="narrow-only"><br><span class="badge failed" title="disk full">backup failed</span> <span class="badge warn">no plan</span></span>`,
+		`<tr class="problem">`, `<span class="badge failed" title="disk full">failed</span>`, `<span class="badge warn">no plan</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("vhosts list lacks %q", want)
+		}
 	}
 }
 

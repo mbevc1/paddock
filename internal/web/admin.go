@@ -216,15 +216,7 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 	if !s.adminRead(w, r, "php.version.list", struct{}{}, &d.PHPVersions) {
 		return d, false
 	}
-	var backups ops.BackupStatusView
-	if err := s.adminCall(r, "backup.status", struct{}{}, &backups); err != nil {
-		s.log.Warn("reading backup status failed", "owner", oid, "err", err)
-	} else {
-		d.Backups = make(map[string]ops.BackupItemView, len(backups.Items))
-		for _, it := range backups.Items {
-			d.Backups[it.VhostID] = it
-		}
-	}
+	d.Backups = s.backupSummary(r, oid)
 	users, err := s.store.ListUsers(r.Context(), oid)
 	if err != nil {
 		s.serverError(w, r, err)

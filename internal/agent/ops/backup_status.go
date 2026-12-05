@@ -59,6 +59,18 @@ func registerBackupStatus(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "backup.status", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		return backupStatus(ctx, store, h)
 	}})
+	// Owners see their own vhosts; admins and root any owner's, or every owner's with none named.
+	r.Register(agent.Op{Name: "backup.summary", Class: agent.ClassOwner, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[VhostListArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		owner := args.OwnerID
+		if c.Actor != nil && c.Actor.Role == api.RoleOwner {
+			owner = c.Actor.OwnerID
+		}
+		return backupItems(ctx, store, owner, false)
+	}})
 	// Owners list their own vhosts' backups; admins and root list any vhost's, a deleted one's
 	// by number, and the server's.
 	r.Register(agent.Op{Name: "backup.list", Class: agent.ClassOwner, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
@@ -133,24 +145,34 @@ func backupStatus(ctx context.Context, store *state.Store, h *Host) (BackupStatu
 	if v.Plans, err = listPlans(ctx, store, h); err != nil {
 		return BackupStatusView{}, err
 	}
+	if v.Items, err = backupItems(ctx, store, 0, true); err != nil {
+		return BackupStatusView{}, err
+	}
+	return v, nil
+}
+
+// backupItems lists the active and suspended vhosts, of one owner or of all when owner is 0,
+// and with server also the server, each with the enabled plans that cover it and its newest
+// backups.
+func backupItems(ctx context.Context, store *state.Store, owner int64, server bool) ([]BackupItemView, error) {
 	plans, err := store.ListBackupPlans(ctx)
 	if err != nil {
-		return BackupStatusView{}, err
+		return nil, err
 	}
 	names := make(map[int64]string, len(plans))
 	covers := map[int][]string{}
-	var server []string
+	var serverPlans []string
 	for _, p := range plans {
 		names[p.ID] = p.Name
 		if !p.Enabled {
 			continue
 		}
 		if p.Server {
-			server = append(server, p.Name)
+			serverPlans = append(serverPlans, p.Name)
 		}
 		vhosts, err := store.PlanVhosts(ctx, p)
 		if err != nil {
-			return BackupStatusView{}, err
+			return nil, err
 		}
 		for _, sv := range vhosts {
 			covers[sv.N] = append(covers[sv.N], p.Name)
@@ -158,40 +180,43 @@ func backupStatus(ctx context.Context, store *state.Store, h *Host) (BackupStatu
 	}
 	owners, err := store.ListOwners(ctx)
 	if err != nil {
-		return BackupStatusView{}, err
+		return nil, err
 	}
-	vhosts, err := store.ListVhosts(ctx, 0)
+	vhosts, err := store.ListVhosts(ctx, owner)
 	if err != nil {
-		return BackupStatusView{}, err
+		return nil, err
 	}
+	items := []BackupItemView{}
 	for _, sv := range vhosts {
 		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
 			continue
 		}
 		vv, err := vhostView(ctx, store, sv)
 		if err != nil {
-			return BackupStatusView{}, err
+			return nil, err
 		}
 		item := BackupItemView{VhostID: sv.ID, Primary: vv.Primary, Status: sv.Status, Plans: covers[sv.N]}
 		if i := slices.IndexFunc(owners, func(o state.Owner) bool { return o.ID == sv.OwnerID }); i >= 0 {
 			item.Owner = owners[i].Name
 		}
 		if err := lastBackups(ctx, store, sv.N, names, &item); err != nil {
-			return BackupStatusView{}, err
+			return nil, err
 		}
-		v.Items = append(v.Items, item)
+		items = append(items, item)
 	}
-	item := BackupItemView{VhostID: ServerBackupDir, Plans: server}
-	if err := lastBackups(ctx, store, 0, names, &item); err != nil {
-		return BackupStatusView{}, err
+	if server {
+		item := BackupItemView{VhostID: ServerBackupDir, Plans: serverPlans}
+		if err := lastBackups(ctx, store, 0, names, &item); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
-	v.Items = append(v.Items, item)
-	for i := range v.Items {
-		if v.Items[i].Plans == nil {
-			v.Items[i].Plans = []string{}
+	for i := range items {
+		if items[i].Plans == nil {
+			items[i].Plans = []string{}
 		}
 	}
-	return v, nil
+	return items, nil
 }
 
 // lastBackups sets item's newest backup and the time of its newest successful one.
