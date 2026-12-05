@@ -81,6 +81,7 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 	registerBackupRestore(r, store, h)
 	registerRestoreAccounts(r, store, h)
 	registerExport(r, store, h)
+	registerImport(r, store, h)
 }
 
 func backupLocation(ctx context.Context, store *state.Store, h *Host, args BackupLocationArgs) (any, error) {

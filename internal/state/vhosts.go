@@ -28,6 +28,9 @@ const (
 // ErrVhostNumbersExhausted reports that all 65535 vhost numbers have been used.
 var ErrVhostNumbersExhausted = errors.New("vhost numbers exhausted")
 
+// ErrVhostNumberTaken reports an import of a vhost whose number this server already uses.
+var ErrVhostNumberTaken = errors.New("vhost number taken")
+
 // Vhost is one isolated site.
 type Vhost struct {
 	N          int
@@ -70,6 +73,20 @@ type Domain struct {
 // status "creating" with its primary domain and aliases. It fails with *LimitError when the
 // owner is at max_vhosts.
 func (s *Store) CreateVhost(ctx context.Context, ownerID int64, php, primary string, aliases []string) (Vhost, error) {
+	return s.insertVhost(ctx, 0, ownerID, php, primary, aliases)
+}
+
+// ImportVhost records an imported vhost as CreateVhost does, but under the number n it had on
+// its old server. It fails with ErrVhostNumberTaken when a vhost here has that number.
+func (s *Store) ImportVhost(ctx context.Context, n int, ownerID int64, php, primary string, aliases []string) (Vhost, error) {
+	if _, err := validate.VhostNumber(n); err != nil {
+		return Vhost{}, err
+	}
+	return s.insertVhost(ctx, n, ownerID, php, primary, aliases)
+}
+
+// insertVhost records a vhost under number n, or the next unused one when n is 0.
+func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php, primary string, aliases []string) (Vhost, error) {
 	var v Vhost
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := checkQuota(ctx, tx, ownerID, ResourceVhosts); err != nil {
@@ -78,12 +95,22 @@ func (s *Store) CreateVhost(ctx context.Context, ownerID int64, php, primary str
 		if err := checkDiskLimit(ctx, tx, ownerID); err != nil {
 			return err
 		}
-		var seq sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name = 'vhosts'`).Scan(&seq)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+		if n == 0 {
+			var seq sql.NullInt64
+			err := tx.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name = 'vhosts'`).Scan(&seq)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			n = int(seq.Int64) + 1
+		} else {
+			var taken int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM vhosts WHERE n = ?`, n).Scan(&taken); err != nil {
+				return err
+			}
+			if taken > 0 {
+				return ErrVhostNumberTaken
+			}
 		}
-		n := int(seq.Int64) + 1
 		id, err := validate.VhostNumber(n)
 		if err != nil {
 			return ErrVhostNumbersExhausted

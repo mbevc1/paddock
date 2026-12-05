@@ -52,3 +52,14 @@ func TestDescribeExport(t *testing.T) {
 		t.Errorf("describeExport =\n%s\nwant it to start\n%s", got, want)
 	}
 }
+
+func TestDescribeImport(t *testing.T) {
+	got := describeImport(ops.ImportView{VhostID: "v00012", Primary: "shop.example.com", Owner: "acme", Files: 120,
+		Databases: []string{"v00012_app"}, DBUsers: 1, Access: true, Cron: 2, Cert: "acme",
+		Notes: []string{"Let's Encrypt issues a certificate once the domains point at this server"}})
+	want := "Imported v00012 (shop.example.com) for acme: 120 files, databases v00012_app, 1 DB user, its SFTP account, 2 cron jobs, Let's Encrypt.\n" +
+		"- Let's Encrypt issues a certificate once the domains point at this server"
+	if got != want {
+		t.Errorf("describeImport =\n%s\nwant\n%s", got, want)
+	}
+}
