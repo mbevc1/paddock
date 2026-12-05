@@ -1186,7 +1186,7 @@ func TestVhostListsShowTheDomainBeforeTheID(t *testing.T) {
 	}{
 		{admin, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 		{admin, "/admin/owners/3", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
-		{admin, "/admin/status", `shop.example.com <code class="muted id">v00001</code>`},
+		{admin, "/admin/status", `<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 		{owner, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 		{owner, "/vhosts", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 	} {

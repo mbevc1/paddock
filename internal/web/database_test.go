@@ -49,6 +49,7 @@ func TestDatabasePage(t *testing.T) {
 		`<td>3 <span class="muted">longest 1 min</span></td>`,
 		`<td>0</td>`,
 		`mariadbd[1]: ready for connections`,
+		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`,
 	)
 	wantBody(t, body, `data-confirm="Restart MariaDB? Every vhost loses its database connections for a few seconds."`,
 		`value="restart" class="warn">Restart MariaDB</button>`)

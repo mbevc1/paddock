@@ -89,7 +89,7 @@
   <table>
     <thead><tr><th>Vhost</th><th class="wide-only">Owner</th><th>Databases</th><th>Connections</th></tr></thead>
     <tbody>
-    {{range .}}<tr><td>{{.Primary}} <code class="muted id">{{.VhostID}}</code></td><td class="wide-only">{{.Owner}}</td>
+    {{range .}}<tr><td><a href="/vhosts/{{.VhostID}}">{{template "domain" .Primary}}</a> <code class="muted id">{{.VhostID}}</code></td><td class="wide-only">{{.Owner}}</td>
       <td>{{.Databases}}{{if .Databases}} <span class="muted">{{size .Bytes}}</span>{{end}}</td>
       <td>{{.Connections}}{{if .Connections}} <span class="muted">longest {{duration .LongestSeconds}}</span>{{end}}</td></tr>
     {{end}}

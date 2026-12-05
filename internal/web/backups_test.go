@@ -58,6 +58,7 @@ func TestBackupsPage(t *testing.T) {
 		`<span class="badge warn">no plan</span>`,
 		`Server<br><span class="muted">state, settings, certificates and password hashes</span>`,
 		`<input type="hidden" name="item" value="server">`,
+		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`,
 	)
 	if strings.Contains(body, `badge failed">below the floor`) || strings.Contains(body, "No backup plan is enabled") {
 		t.Error("the page warns without cause")
