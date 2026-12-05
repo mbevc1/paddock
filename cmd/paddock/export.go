@@ -15,15 +15,15 @@ import (
 	"github.com/mbevc1/paddock/internal/validate"
 )
 
-var errExportUsage = errors.New("usage: paddock export VHOST [-from BACKUP] [-out FILE]")
+var errExportUsage = errors.New("usage: paddock export VHOST [--from BACKUP] [--out FILE]")
 
 // runExport writes a vhost's export (§17.7), as root.
 func runExport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	set := newFlags("export", "paddock export VHOST [-from BACKUP] [-out FILE]",
+	set := newFlags("export", "paddock export VHOST [--from BACKUP] [--out FILE]",
 		"Pack a vhost into one archive to import on another server: its files, database dumps and settings,\n"+
-			"with the SFTP and DB password hashes and any uploaded certificate key. Without -from it backs the\n"+
+			"with the SFTP and DB password hashes and any uploaded certificate key. Without --from it backs the\n"+
 			"vhost up first, by hand. The archive is root's alone (0600) and goes to the backup location's\n"+
-			"exports folder, or to -out.", stderr)
+			"exports folder, or to --out.", stderr)
 	from := set.String("from", "", "pack this backup of the vhost, such as 20261204-030000, instead of a new one")
 	out := set.String("out", "", "move the archive here; the file must not exist")
 	socket := set.String("socket", agent.SocketPath, "agent socket path")

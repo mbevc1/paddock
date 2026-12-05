@@ -148,3 +148,101 @@ func TestImportRefuses(t *testing.T) {
 	}
 	wantCode(t, e.client(webUID).Call(ctx, "vhost.import", admin, "", ImportArgs{File: file, Owner: "acme"}, nil), api.CodeForbidden)
 }
+
+// definerDump is a dump that names its vhost's database and primary DB user, as a view and a
+// trigger do.
+const definerDump = "CREATE TABLE `t` (`id` int);\n/*!50013 DEFINER=`v00001`@`localhost` */ VIEW `v` AS select `v00001_app`.`t`.`id` AS `id` from `v00001_app`.`t`;\n"
+
+// renumberEnv exports v00001, whose dump holds definerDump, deletes it, and gives its number to
+// another vhost, so its export can come back only under a new number.
+func renumberEnv(t *testing.T) (*env, string) {
+	t.Helper()
+	ctx := context.Background()
+	e, _, owner, _ := activeVhost(t)
+	e.run.OnFunc(func(argv []string) bool { return argv[0] == setpriv && slices.Contains(argv, mariadbDumpBin) }).
+		Return(system.Result{Stdout: []byte(definerDump)}, nil)
+	for _, sub := range []string{"extract", "save"} {
+		e.run.OnFunc(func(argv []string) bool { return argv[0] == systemdRun && slices.Contains(argv, sub) }).
+			Return(system.Result{Stdout: []byte(restoreResult)}, nil)
+	}
+	e.run.On(systemdRun).Return(system.Result{Stdout: siteStream(t)}, nil)
+	e = backupEnvFrom(t, e)
+	e.run.On("/usr/bin/mariadb").Return(system.Result{Stdout: []byte("v00001\t" + dbHash + "\n")}, nil)
+	var v ExportView
+	if err := e.client(0).Await(ctx, "vhost.export", nil, "", ExportArgs{VhostID: "v00001"}, &v); err != nil {
+		t.Fatal(err)
+	}
+	deleteForImport(t, e)
+	if _, err := e.store.ImportVhost(ctx, 1, owner.OwnerID, "8.4", "other.example.com", nil); err != nil {
+		t.Fatal(err)
+	}
+	return e, v.File
+}
+
+func TestImportRenumbers(t *testing.T) {
+	ctx := context.Background()
+	e, file := renumberEnv(t)
+	err := e.client(0).Await(ctx, "vhost.import", nil, "", ImportArgs{File: file, Owner: "acme"}, nil)
+	if ae := api.AsError(err); ae == nil || ae.Code != api.CodeConflict || !strings.Contains(ae.Message, "--renumber") {
+		t.Fatalf("a taken number without --renumber: %v", err)
+	}
+
+	mark := len(e.run.Calls())
+	var v ImportView
+	if err := e.client(0).Await(ctx, "vhost.import", nil, "", ImportArgs{File: file, Owner: "acme", Renumber: true}, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.VhostID != "v00002" || v.RenumberedFrom != "v00001" || !slices.Equal(v.Databases, []string{"v00002_app"}) {
+		t.Errorf("import = %+v", v)
+	}
+	if dbs, _ := e.store.ListDatabases(ctx, 2); !slices.Equal(dbs, []string{"v00002_app"}) {
+		t.Errorf("databases = %q", dbs)
+	}
+	notes := strings.Join(v.Notes, "\n")
+	for _, want := range []string{"database v00001_app is now v00002_app", "DB user v00001 is now v00002", "below /srv/www/v00001 are now below /srv/www/v00002"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("notes lack %q:\n%s", want, notes)
+		}
+	}
+	var loaded, hashed bool
+	for _, c := range e.run.Calls()[mark:] {
+		stdin := string(c.Stdin)
+		switch {
+		case strings.Contains(stdin, "CREATE TABLE `t`"):
+			loaded = strings.Contains(strings.Join(c.Argv, " "), "v00002_app") &&
+				strings.Contains(stdin, "DEFINER=`v00002`@`localhost`") && strings.Contains(stdin, "from `v00002_app`.`t`") &&
+				!strings.Contains(stdin, "v00001")
+		case strings.Contains(stdin, dbHash):
+			hashed = strings.Contains(stdin, "v00002") && !strings.Contains(stdin, "v00001")
+		}
+	}
+	if !loaded || !hashed {
+		t.Errorf("dump loaded renamed into v00002_app %v, DB hash set for v00002 %v", loaded, hashed)
+	}
+}
+
+func TestFilesNaming(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"public/wp-config.php": "define('DB_NAME', 'v00012_app');",
+		"public/index.php":     "<?php echo 1;",
+		"private/env":          "PATH=/srv/www/v00012/private",
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	got, more := filesNaming(root, "v00012")
+	if !slices.Equal(got, []string{"private/env", "public/wp-config.php"}) || more {
+		t.Errorf("filesNaming = %q, more %v", got, more)
+	}
+}
