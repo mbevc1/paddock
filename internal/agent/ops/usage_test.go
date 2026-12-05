@@ -385,3 +385,21 @@ func TestEventsListAndSources(t *testing.T) {
 	}
 	wantCode(t, web.Call(ctx, "events.list", owner, "", EventsListArgs{}, nil), api.CodeForbidden)
 }
+
+func TestNoCertEventsForSuspendedVhosts(t *testing.T) {
+	ctx := context.Background()
+	e, web, _, _ := activeVhost(t)
+	if err := e.store.SetCert(ctx, 1, state.Cert{Source: state.CertUpload, NotAfter: e.now.Add(5 * 24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if v := runJob(t, web, "vhost.suspend", adminSession(t, e, web), VhostIDArgs{VhostID: "v00001"}); v.Status != state.JobSucceeded {
+		t.Fatal(v)
+	}
+	scriptUsage(e, 1, 0)
+	if err := ScanUsage(ctx, e.store, e.host); err != nil {
+		t.Fatal(err)
+	}
+	if kinds := eventKinds(t, e); slices.Contains(kinds, state.EventCertExpiring) {
+		t.Errorf("events = %v, want no expiry warning for a suspended vhost", kinds)
+	}
+}

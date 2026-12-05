@@ -241,7 +241,8 @@
 <section>
   <h2>Certificate</h2>
   <p>{{if eq $v.Cert.Source "upload"}}Uploaded certificate{{else}}Let's Encrypt{{end}} <a class="badge{{with .Data.CertClass}} {{.}}{{end}}" href="/vhosts/{{$v.ID}}/cert" title="Certificate status and log">{{.Data.CertLabel}}</a>{{with $v.Cert.Error}} <span class="muted">{{.}}</span>{{end}} · <a href="/vhosts/{{$v.ID}}/cert">Status and log</a></p>
-  {{if .Can "cert.manage"}}
+  {{if eq $v.Status "suspended"}}<p class="muted">{{template "cert-paused" $v}}</p>
+  {{else if and (eq $v.Status "active") (.Can "cert.manage")}}
   <form method="post" action="/vhosts/{{$v.ID}}/cert" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label>Certificate chain (PEM, leaf first) <textarea name="chain" rows="4" required></textarea></label>

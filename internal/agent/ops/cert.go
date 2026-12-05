@@ -214,8 +214,8 @@ func uploadCert(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 		return nil, err
 	}
 	defer h.mu.Unlock()
-	if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
-		return nil, api.Errorf(api.CodeConflict, "vhost %s is %s", sv.ID, sv.Status)
+	if sv.Status != state.VhostActive {
+		return nil, api.Errorf(api.CodeConflict, "vhost %s is %s; certificates change only while it is active", sv.ID, sv.Status)
 	}
 	undo := &rollback{h: h}
 	chainPath, keyPath := render.CertPaths(v)
@@ -230,7 +230,7 @@ func uploadCert(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 		}
 		undo.add(func(context.Context) error { return change.Restore() })
 	}
-	opts := render.FrontOptions{TLS: render.TLSUpload, Suspended: sv.Status == state.VhostSuspended}
+	opts := render.FrontOptions{TLS: render.TLSUpload}
 	if err := applyFront(ctx, h, undo, v, opts); err != nil {
 		undo.run(ctx)
 		return nil, err
@@ -256,8 +256,8 @@ func useACME(ctx context.Context, store *state.Store, h *Host, actor *api.Actor,
 		return nil, err
 	}
 	defer h.mu.Unlock()
-	if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
-		return nil, api.Errorf(api.CodeConflict, "vhost %s is %s", sv.ID, sv.Status)
+	if sv.Status != state.VhostActive {
+		return nil, api.Errorf(api.CodeConflict, "vhost %s is %s; certificates change only while it is active", sv.ID, sv.Status)
 	}
 	c, err := store.GetCert(ctx, sv.N)
 	if err != nil {
@@ -271,7 +271,7 @@ func useACME(ctx context.Context, store *state.Store, h *Host, actor *api.Actor,
 		return nil, err
 	}
 	undo := &rollback{h: h}
-	opts := render.FrontOptions{TLS: render.TLSACME, Suspended: sv.Status == state.VhostSuspended}
+	opts := render.FrontOptions{TLS: render.TLSACME}
 	if err := applyFront(ctx, h, undo, v, opts); err != nil {
 		undo.run(ctx)
 		return nil, err

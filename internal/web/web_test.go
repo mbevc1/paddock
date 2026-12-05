@@ -2081,3 +2081,22 @@ func TestCertificatePage(t *testing.T) {
 		t.Error("a log failure is not shown")
 	}
 }
+
+func TestSuspendedVhostOffersNoCertificateChanges(t *testing.T) {
+	h, b := vhostBrowser(t)
+	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `action="/vhosts/v00006/cert"`) {
+		t.Fatal("an active vhost's page lacks the certificate upload")
+	}
+	for by, word := range map[string]string{"owner": "disabled", "admin": "suspended"} {
+		h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+			return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "suspended", SuspendedBy: by, Primary: "shop.example.com"}}, nil
+		})
+		body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+		if strings.Contains(body, `action="/vhosts/v00006/cert"`) || strings.Contains(body, `action="/vhosts/v00006/cert/acme"`) {
+			t.Errorf("a vhost suspended by %s offers certificate changes", by)
+		}
+		if want := "While the vhost is " + word + ", its certificate is not renewed and cannot be changed."; !strings.Contains(body, want) {
+			t.Errorf("a vhost suspended by %s lacks %q", by, want)
+		}
+	}
+}

@@ -343,3 +343,25 @@ func TestCertStatusCarriesTheRenewal(t *testing.T) {
 		t.Errorf("cert.status = %+v", st)
 	}
 }
+
+func TestSuspendedVhostKeepsItsCertificateUnrenewed(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	admin := adminSession(t, e, web)
+	if v := runJob(t, web, "vhost.suspend", admin, VhostIDArgs{VhostID: "v00001"}); v.Status != state.JobSucceeded {
+		t.Fatal(v)
+	}
+	if front := frontConfig(t, e); !strings.Contains(front, "<MDomain shop.example.com www.shop.example.com>\n    MDRenewMode manual\n</MDomain>") {
+		t.Errorf("suspended front still renews its certificate:\n%s", front)
+	}
+	chain, key := testCert(t, e.now, "shop.example.com", "www.shop.example.com")
+	wantCode(t, web.Call(ctx, "cert.upload", owner, "", CertUploadArgs{VhostID: "v00001", ChainPEM: chain, KeyPEM: key}, nil), api.CodeConflict)
+	wantCode(t, web.Call(ctx, "cert.acme", owner, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeConflict)
+
+	if v := runJob(t, web, "vhost.resume", admin, VhostIDArgs{VhostID: "v00001"}); v.Status != state.JobSucceeded {
+		t.Fatal(v)
+	}
+	if front := frontConfig(t, e); strings.Contains(front, "MDRenewMode") || !strings.Contains(front, "MDomain shop.example.com www.shop.example.com\n") {
+		t.Errorf("resumed front does not renew its certificate:\n%s", front)
+	}
+}

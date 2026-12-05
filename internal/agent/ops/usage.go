@@ -341,9 +341,10 @@ func setWriteLimits(ctx context.Context, store *state.Store, h *Host, u OwnerUsa
 	return nil
 }
 
-// checkCerts records, at most once a day per vhost, a certificate that expires within 14 days
-// and one that mod_md failed to obtain. Uploaded certificates come from state and ACME ones
-// from md-status, where a near expiry means renewal is failing.
+// checkCerts records, at most once a day per active vhost, a certificate that expires within
+// 14 days and one that mod_md failed to obtain. Uploaded certificates come from state and ACME
+// ones from md-status, where a near expiry means renewal is failing. Suspended vhosts are not
+// renewed, so their certificates are left to expire unreported.
 func checkCerts(ctx context.Context, store *state.Store, h *Host) error {
 	vhosts, err := store.ListVhosts(ctx, 0)
 	if err != nil {
@@ -352,6 +353,9 @@ func checkCerts(ctx context.Context, store *state.Store, h *Host) error {
 	now := h.now()
 	var managed map[string]MDDomain
 	for _, sv := range vhosts {
+		if sv.Status != state.VhostActive {
+			continue
+		}
 		c, err := store.GetCert(ctx, sv.N)
 		if err != nil {
 			return err
