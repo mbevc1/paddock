@@ -918,6 +918,41 @@ func TestVhostPageAsksBeforeDeleting(t *testing.T) {
 	}
 }
 
+func TestOwnerPageShowsVhostBackups(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
+	})
+	done := time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC)
+	h.agent.on("backup.status", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.BackupStatusView{Items: []ops.BackupItemView{
+			{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "ok", FinishedAt: done}, LastOK: done},
+			{VhostID: "v00002", Plans: []string{}, Last: &ops.BackupRecordView{Result: "failed", FinishedAt: done, Error: "disk full"}},
+		}}, nil
+	})
+	body := b.do("GET", "/admin/owners/3", nil).Body.String()
+	for _, want := range []string{
+		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`, `<span class="muted">backed up by nightly</span>`,
+		`<a href="/vhosts/v00002">blog.<wbr>example.<wbr>org</a>`, `<span class="badge suspended">suspended</span>`,
+		`<span class="badge warn">no backup plan</span>`, `<span class="badge failed" title="disk full">failed</span>`,
+		`last good never`, `<tr class="problem">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("owner page lacks %q", want)
+		}
+	}
+
+	h.agent.on("backup.status", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeApplyFailed, "backups unreadable")
+	})
+	resp := b.do("GET", "/admin/owners/3", nil)
+	body = resp.Body.String()
+	if resp.Code != http.StatusOK || !strings.Contains(body, `<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`) ||
+		!strings.Contains(body, `<td><span class="muted">–</span></td>`) {
+		t.Errorf("with backups unreadable, owner page = %d:\n%s", resp.Code, body)
+	}
+}
+
 func TestOwnerPageHasBreadcrumbsAndAPageHead(t *testing.T) {
 	h, b := adminOverviewHarness(t)
 	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
@@ -1065,7 +1100,7 @@ func TestVhostListsShowTheDomainBeforeTheID(t *testing.T) {
 		want string
 	}{
 		{admin, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code>`},
-		{admin, "/admin/owners/3", `shop.example.com <code class="muted">v00001</code>`},
+		{admin, "/admin/owners/3", `shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code>`},
 		{admin, "/admin/status", `shop.example.com <code class="muted">v00001</code>`},
 		{owner, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code>`},
 		{owner, "/vhosts", `shop.<wbr>example.<wbr>com</a> <code class="muted">v00001</code>`},

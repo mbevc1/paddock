@@ -195,6 +195,8 @@ type OwnerData struct {
 	Vhosts      []ops.VhostView
 	PHPVersions []string
 	Reset       *PasswordReset
+	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
+	Backups map[string]ops.BackupItemView
 }
 
 // PasswordReset is a user's new password, shown once.
@@ -213,6 +215,15 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 	}
 	if !s.adminRead(w, r, "php.version.list", struct{}{}, &d.PHPVersions) {
 		return d, false
+	}
+	var backups ops.BackupStatusView
+	if err := s.adminCall(r, "backup.status", struct{}{}, &backups); err != nil {
+		s.log.Warn("reading backup status failed", "owner", oid, "err", err)
+	} else {
+		d.Backups = make(map[string]ops.BackupItemView, len(backups.Items))
+		for _, it := range backups.Items {
+			d.Backups[it.VhostID] = it
+		}
 	}
 	users, err := s.store.ListUsers(r.Context(), oid)
 	if err != nil {
