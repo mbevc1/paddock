@@ -448,8 +448,18 @@ func TestRenamingAnOwnerAndTheirUser(t *testing.T) {
 		t.Errorf("user = %+v, %v", u, err)
 	}
 	notes, _ := rh.store.RecentNotifications(ctx, alice.ID, 5)
-	if len(notes) == 0 || notes[0].Kind != "username" || !strings.Contains(notes[0].Message, "alice.smith") {
+	if len(notes) == 0 || notes[0].Kind != "username" || !strings.Contains(notes[0].Message, "alice.smith") ||
+		strings.Contains(notes[0].Message, "authenticator") {
 		t.Errorf("notifications = %+v", notes)
+	}
+
+	bob := mustUser(t, rh.store, "bob")
+	if err := rh.store.SetTOTPSecret(ctx, bob.ID, []byte("0123456789abcdefghij")); err != nil {
+		t.Fatal(err)
+	}
+	wantRedirect(t, b.do("POST", page+"/users/"+itoa(bob.ID)+"/username", url.Values{"username": {"robert"}}), page+"?flash=")
+	if notes, _ := rh.store.RecentNotifications(ctx, bob.ID, 5); len(notes) == 0 || !strings.Contains(notes[0].Message, "authenticator app still lists bob") {
+		t.Errorf("bob's notifications = %+v", notes)
 	}
 	wantRedirect(t, rh.browser().login("alice.smith", ownerPassword), "/dashboard")
 
