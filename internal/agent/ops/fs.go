@@ -25,10 +25,12 @@ const (
 	BaseJail    = "/srv/jail"
 	BaseFPMRun  = "/run/paddock/fpm"
 	BaseArchive = "/var/lib/paddock/agent/archive"
-	BasePMA     = render.PMABase
+	// BaseMailSpool holds the spool useradd makes for each user, which userdel leaves behind.
+	BaseMailSpool = "/var/spool/mail"
+	BasePMA       = render.PMABase
 )
 
-var allowedBases = map[string]bool{BaseWWW: true, BaseJail: true, BaseFPMRun: true, BaseArchive: true, BasePMA: true}
+var allowedBases = map[string]bool{BaseWWW: true, BaseJail: true, BaseFPMRun: true, BaseArchive: true, BasePMA: true, BaseMailSpool: true}
 
 // HostFS changes directories below the allowed bases. Root prefixes every host path; it is
 // "/" on a host and a temp directory in tests.
