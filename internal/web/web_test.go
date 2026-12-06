@@ -160,6 +160,8 @@ type browser struct {
 	origin string
 	// header is added to every request, for example Referer or HX-Request.
 	header http.Header
+	// theme is the theme cookie the panel last set, sent back like a browser would.
+	theme string
 }
 
 func (h *harness) browser() *browser { return &browser{h: h, origin: h.srv.origin} }
@@ -195,16 +197,25 @@ func (b *browser) do(method, path string, form url.Values) *httptest.ResponseRec
 	if b.cookie != "" {
 		req.AddCookie(&http.Cookie{Name: cookieName, Value: b.cookie})
 	}
+	if b.theme != "" {
+		req.AddCookie(&http.Cookie{Name: themeCookie, Value: b.theme})
+	}
 	for k, v := range b.header {
 		req.Header[k] = v
 	}
 	rec := httptest.NewRecorder()
 	b.h.srv.Handler().ServeHTTP(rec, req)
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == cookieName {
+		switch c.Name {
+		case cookieName:
 			b.cookie = c.Value
 			if c.MaxAge < 0 {
 				b.cookie = ""
+			}
+		case themeCookie:
+			b.theme = c.Value
+			if c.MaxAge < 0 {
+				b.theme = ""
 			}
 		}
 	}

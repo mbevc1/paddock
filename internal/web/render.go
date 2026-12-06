@@ -28,6 +28,8 @@ type Page struct {
 	// Unlocked says an admin call made for this page succeeded, so the admin's window is open
 	// and forms need no TOTP code.
 	Unlocked bool
+	// Theme is this browser's choice of system, light or dark.
+	Theme string
 }
 
 // Active reports whether the page belongs to the section at prefix, for the navigation.
@@ -168,6 +170,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 		p.Identity = identityFrom(r)
 	}
 	p.Path = r.URL.Path
+	p.Theme = themeOf(r)
 	if use, ok := r.Context().Value(codeUseKey{}).(*codeUse); ok {
 		p.Unlocked = use.unlocked
 	}
