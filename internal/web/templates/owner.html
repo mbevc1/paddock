@@ -70,17 +70,17 @@
   <form method="post" action="/admin/owners/{{$o.ID}}/enable" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" aria-label="Your TOTP code">{{end}}
-    <button type="submit">Enable owner</button>
+    <button type="submit" class="go">Enable owner</button>
   </form>
 </section>
 {{else}}
-<section class="danger">
+<section>
   <h2>Disable owner</h2>
   <p>Signs the owner's users out and keeps them out, locks their SFTP accounts and ends open SFTP sessions. Their vhosts keep serving; suspend a vhost to take it offline.</p>
   <form method="post" action="/admin/owners/{{$o.ID}}/disable" class="inline" data-confirm="Disable {{$o.Name}}? Their users are signed out and their SFTP accounts are locked until you enable the owner again.">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" aria-label="Your TOTP code">{{end}}
-    <button type="submit">Disable owner</button>
+    <button type="submit" class="warn">Disable owner</button>
   </form>
 </section>
 {{end}}
