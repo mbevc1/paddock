@@ -68,6 +68,7 @@ type OwnerView struct {
 	ID        int64      `json:"id"`
 	Name      string     `json:"name"`
 	CreatedAt time.Time  `json:"created_at"`
+	Disabled  bool       `json:"disabled,omitempty"`
 	Limits    LimitsView `json:"limits"`
 }
 
@@ -296,7 +297,7 @@ func ownerView(ctx context.Context, store *state.Store, id int64) (OwnerView, er
 	if err != nil {
 		return OwnerView{}, err
 	}
-	return OwnerView{ID: o.ID, Name: o.Name, CreatedAt: o.CreatedAt, Limits: limitsView(l)}, nil
+	return OwnerView{ID: o.ID, Name: o.Name, CreatedAt: o.CreatedAt, Disabled: o.Disabled, Limits: limitsView(l)}, nil
 }
 
 // updateAliases replaces a vhost's alias domains and re-renders its front vhost; mod_md then

@@ -56,10 +56,11 @@
   <text class="s" x="343" y="146" text-anchor="middle">suspended vhost → 503</text>
   <text class="s" x="343" y="163" text-anchor="middle">panel :80 → :8443 redirect</text>
 
-  <rect class="box" x="228" y="232" width="230" height="68" rx="6"/>
+  <rect class="box" x="228" y="232" width="230" height="86" rx="6"/>
   <text class="t" x="343" y="252" text-anchor="middle">sshd (internal-sftp)</text>
   <text class="m" x="343" y="270" text-anchor="middle">group paddock-sftp · :22</text>
   <text class="m" x="343" y="287" text-anchor="middle">chroot /srv/jail/&lt;vhost&gt;</text>
+  <text class="s" x="343" y="306" text-anchor="middle">disabled owner's accounts refused</text>
 
   <rect class="box" x="228" y="440" width="230" height="128" rx="6"/>
   <text class="t" x="343" y="461" text-anchor="middle">paddock web</text>

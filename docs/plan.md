@@ -69,6 +69,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | --- | --- | --- |
 | `owner.create`, `owner.update`, `owner.delete` | admin | name, limits |
 | `owner.limits.set` | admin | owner_id, limits |
+| `owner.disable`, `owner.enable` | admin | owner_id; a disabled owner's users cannot sign in, the agent refuses calls made as the owner, and their SFTP accounts are locked (§7.5). Their vhosts keep serving |
 | `php.version.install`, `php.version.remove` | admin | version, one of `validate.PHPVersions` |
 | `vhost.create` | owner | owner_id, primary domain, aliases, php version |
 | `vhost.update` | owner | vhost_id, aliases |
@@ -363,10 +364,13 @@ WantedBy=multi-user.target
 
 Access accounts are SFTP only: sshd runs `internal-sftp` for them and nothing else, so the jail holds only the domain's directory, and a session starts at the jail root, where that directory is the one entry. SCP clients work too, since OpenSSH 9 and later carry `scp` transfers over the SFTP protocol; the legacy SCP protocol needs a shell and fails. There is no shell or FTP access.
 
+Disabling an owner locks their access accounts by adding them to group `paddock-locked`, which sshd refuses with `DenyGroups` for every login method. A locked password (`usermod -L`) would not do: with `UsePAM yes`, EL9's default, sshd checks it only for password logins, so keys would still work. The password hash and keys stay in place, so enabling the owner restores the accounts as they were. Locking also ends open sessions, which OpenSSH 9.8 and later run as `sshd-session` processes.
+
 `/etc/ssh/sshd_config.d/50-paddock.conf`:
 
 ```
 AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+DenyGroups paddock-locked
 
 Match Group paddock-sftp
     ChrootDirectory /srv/jail/%u
@@ -964,6 +968,8 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Acceptance: impersonated actions record both identities; admin action without TOTP fails at the agent, not only in the UI.
     - Done: admin forms carry an optional TOTP field sent with the request's first admin call; an expired window shows an unlock form. Creating an owner also creates its first panel user with a one-time password.
     - Done: the owner page resets an owner user's password to one the admin chooses, checked against the password policy, or to a random one shown once, and ends that user's sessions; it needs a fresh step-up and logs which admin reset whose password. Admin passwords stay with `paddock admin reset-password` on the server. Every user changes their own password on the Security page. Creating an owner takes an optional chosen password, checked against the same policy, or generates one. An admin can ask the user to change a password the admin set at the next sign-in: a ticked-by-default box when creating an owner or resetting a password in the panel, and `-request-reset` on `paddock admin reset-password`. Until the user does, they reach only the Security page; a reset without the request clears an earlier one.
+    - Done: the owner page disables and enables an owner. The agent records it in `state.db`, refuses every call made as a disabled owner, locks their SFTP accounts (§7.5), ends their SSH sessions and drops their phpMyAdmin sign-ons; it refuses to disable while `sshd -T` lacks `DenyGroups paddock-locked`, which `bootstrap.sh` installs and checks. The panel then disables the owner's users and ends their sessions. Enabling unlocks the accounts before it clears the flag, so a failure leaves the owner disabled; reconcile and new accounts follow the flag. The vhosts keep serving, and an admin cannot act as a disabled owner.
+    - Fixed: ending SSH sessions matched only `sshd`, while OpenSSH 9.8 and later, which current EL9 ships, run each login as `sshd-session`; removing an account now ends its sessions on both.
     - Done: the vhosts list gives an admin not acting as an owner Manage (act as the owner, on that vhost's page) and Suspend or Resume while admin actions are unlocked, and Delete, which needs the typed domain and a fresh sign-in like an owner's. An admin's own delete tells the owner (`vhost_deleted`); one made while acting as the owner does not, since starting to act already told them.
     - Done: the status page asks the agent (`db.server.check`, admin only) whether MariaDB's system tables are older than the server, using MariaDB's own `mariadb-upgrade --check-if-upgrade-is-needed`; if so it flags the MariaDB tile, counts a problem and says to run `mariadb-upgrade`, so a MariaDB upgrade after bootstrap does not leave exports broken unnoticed.
 - [ ] **T1.23 Notifications.** Poll `events.list`, store notifications, stream over SSE, mark as read.

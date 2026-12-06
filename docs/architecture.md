@@ -17,7 +17,7 @@ This page is an overview. [`plan.md`](plan.md) is the specification and has the 
 | Archive and backup helper, `paddock transfer` | the vhost user | nothing; a backup's stream goes to the agent | Run by the agent through `systemd-run` in the vhost's sandbox and owner slice, at nice 10 and idle IO. |
 | `paddock web` | `paddock` | `:8443` TLS, `:8080` redirect, ACME and phpMyAdmin sign-on sockets | No root. Keeps `web.db`; every host change goes to the agent. |
 | `paddock agent` | root | `/run/paddock/agent.sock`, `root:paddock`, `0660` | Accepts only root and the `paddock` user (`SO_PEERCRED`), and runs a fixed set of typed operations. |
-| sshd | root, then the access account | `:22` | `internal-sftp` chrooted in `/srv/jail/vNNNNN`; port forwarding only to MariaDB. |
+| sshd | root, then the access account | `:22` | `internal-sftp` chrooted in `/srv/jail/vNNNNN`; port forwarding only to MariaDB. A disabled owner's accounts are refused (`DenyGroups paddock-locked`). |
 | phpMyAdmin | `paddock-pma` | `127.64.0.0:81` | The same sandboxed units as a vhost, read-only apart from its temp, session and log directories. |
 | MariaDB | `mysql` | `/var/lib/mysql/mysql.sock`, `127.0.0.1:3306` | Grants per vhost user; `unix_socket` checks the caller's UID. |
 
@@ -33,7 +33,7 @@ This page is an overview. [`plan.md`](plan.md) is the specification and has the 
 
 1. The owner submits a form. The web checks the session, the CSRF token and the route's permission. For risky actions it asks for the password or a TOTP code when the last check is older than 5 minutes.
 2. The web sends a typed request, one line of JSON, to `/run/paddock/agent.sock`.
-3. The agent checks the caller's UID, the owner's limits in `state.db`, and for admin operations a fresh admin TOTP code or an admin window that root opened from the command line.
+3. The agent checks the caller's UID, refuses calls made as a disabled owner, checks the owner's limits in `state.db`, and for admin operations a fresh admin TOTP code or an admin window that root opened from the command line.
 4. The agent validates every name and path, renders the config to a temp file in the target directory, and tests it with `apachectl configtest`, `php-fpm -t` or `systemd-analyze verify`.
 5. The agent renames the file into place and reloads. If the reload fails, it restores the previous file and reloads again.
 6. The agent writes an audit entry. Long work runs as a job, and the panel polls it with `job.get`.
@@ -52,6 +52,7 @@ The web holds no root privileges and writes no host config. A compromised web pr
 | Read B's databases | MariaDB grants per vhost user |
 | Browse B over SFTP | a chroot that holds only A's files |
 | Starve B | owner slices, XFS project quotas |
+| Map B's UID in a user namespace | `RestrictNamespaces=yes` in every tenant unit, and `user.max_user_namespaces = 0` |
 
 [Plan section 7.7](plan.md#77-isolation-guarantees) lists every case, and the integration suite tries each one.
 

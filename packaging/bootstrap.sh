@@ -418,6 +418,9 @@ enable_services() {
 	systemctl enable -q --now httpd.service
 	systemctl reload httpd.service
 	sshd -t
+	# The agent locks a disabled owner's SFTP accounts with this group.
+	sshd -T | grep -qx 'denygroups paddock-locked' ||
+		die "sshd does not deny group paddock-locked; check /etc/ssh/sshd_config.d/50-paddock.conf"
 	systemctl reload sshd.service
 }
 

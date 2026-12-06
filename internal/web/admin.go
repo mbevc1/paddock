@@ -27,6 +27,8 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/limits", Perm: PermOwners, Handler: s.setLimits})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/totp", Perm: PermOwners, Handler: s.requireTOTP})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.resetUserPassword})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/disable", Perm: PermOwners, Handler: s.disableOwner})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/enable", Perm: PermOwners, Handler: s.enableOwner})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/delete", Perm: PermOwners, StepUp: true, Handler: s.deleteOwner})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/impersonate", Perm: PermImpersonate, Handler: s.impersonate})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/impersonate/stop", Perm: PermImpersonate, Handler: s.stopImpersonating})
@@ -370,6 +372,52 @@ func (s *Server) requireTOTP(w http.ResponseWriter, r *http.Request) {
 	redirectFlash(w, r, ownerPath(oid), "Second-factor requirement saved.")
 }
 
+func (s *Server) disableOwner(w http.ResponseWriter, r *http.Request) {
+	s.setOwnerDisabled(w, r, true)
+}
+
+func (s *Server) enableOwner(w http.ResponseWriter, r *http.Request) {
+	s.setOwnerDisabled(w, r, false)
+}
+
+// setOwnerDisabled asks the agent first, since it locks the SFTP accounts and refuses a
+// disabled owner's calls, then disables or enables the owner's users here and ends their
+// sessions.
+func (s *Server) setOwnerDisabled(w http.ResponseWriter, r *http.Request, disabled bool) {
+	ctx := r.Context()
+	oid, ok := pathID(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	op, done := "owner.enable", "Owner enabled: their users can sign in and their SFTP accounts work again."
+	if disabled {
+		op, done = "owner.disable", "Owner disabled: their users are signed out and their SFTP accounts are locked. Their vhosts keep serving."
+	}
+	if err := s.adminCall(r, op, ops.OwnerIDArgs{OwnerID: oid}, nil); err != nil {
+		s.agentFailed(w, r, ownerPath(oid), err)
+		return
+	}
+	users, err := s.store.ListUsers(ctx, oid)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	for _, u := range users {
+		if err := s.store.SetDisabled(ctx, u.ID, disabled); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		if disabled {
+			if err := s.store.DeleteUserSessions(ctx, u.ID, ""); err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+		}
+	}
+	redirectFlash(w, r, ownerPath(oid), done)
+}
+
 func (s *Server) deleteOwner(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	oid, ok := pathID(r)
@@ -407,6 +455,10 @@ func (s *Server) impersonate(w http.ResponseWriter, r *http.Request) {
 	var owner ops.OwnerView
 	if err := s.adminCall(r, "owner.get", ops.OwnerIDArgs{OwnerID: oid}, &owner); err != nil {
 		s.agentFailed(w, r, ownerPath(oid), err)
+		return
+	}
+	if owner.Disabled {
+		redirectError(w, r, ownerPath(oid), owner.Name+" is disabled; enable the owner to act as them.")
 		return
 	}
 	if err := s.rotateSession(w, r, oid); err != nil {

@@ -122,7 +122,8 @@ func displayName(name string) error {
 	return nil
 }
 
-// RegisterOwners adds owner.create, owner.update, owner.delete, and owner.limits.set.
+// RegisterOwners adds owner.create, owner.update, owner.delete, owner.disable, owner.enable,
+// and owner.limits.set.
 //
 // A limit change reaches the owner's running vhosts at once: see applyOwnerLimits.
 func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
@@ -176,6 +177,16 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return nil, err
 	}})
+
+	for name, disabled := range map[string]bool{"owner.disable": true, "owner.enable": false} {
+		r.Register(agent.Op{Name: name, Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+			args, err := agent.DecodeArgs[OwnerIDArgs](c)
+			if err != nil {
+				return nil, err
+			}
+			return nil, setOwnerDisabled(ctx, store, h, args.OwnerID, disabled)
+		}})
+	}
 
 	r.Register(agent.Op{Name: "owner.limits.set", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerLimitsArgs](c)

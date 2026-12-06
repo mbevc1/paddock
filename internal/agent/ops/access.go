@@ -24,7 +24,19 @@ const (
 	pkill    = "/usr/bin/pkill"
 	// pkillNoMatch is pkill's exit code when no process matched.
 	pkillNoMatch = 1
+	// sshdProcs names a login's processes: OpenSSH 9.8 and later run each in sshd-session.
+	sshdProcs = "sshd|sshd-session"
+	// lockedGroup is refused by sshd's DenyGroups: a disabled owner's SFTP accounts are in it.
+	lockedGroup = "paddock-locked"
 )
+
+// accessGroups lists an SFTP account's supplementary groups.
+func accessGroups(locked bool) string {
+	if locked {
+		return "paddock-sftp," + lockedGroup
+	}
+	return "paddock-sftp"
+}
 
 // AccessCreateArgs are the arguments of access.create. The SFTP account is named after the
 // vhost: sshd chroots it to /srv/jail/<account> (§7.5), so each vhost has at most one.
@@ -224,7 +236,11 @@ func createAccess(ctx context.Context, store *state.Store, h *Host, actor *api.A
 	undo.add(func(ctx context.Context) error {
 		return h.run(ctx, usermod, "-s", "/sbin/nologin", "-G", "", "-L", sv.ID)
 	})
-	if err := h.run(ctx, usermod, "-s", "/sbin/nologin", "-G", "paddock-sftp", sv.ID); err != nil {
+	owner, err := store.GetOwner(ctx, sv.OwnerID)
+	if err != nil {
+		return fail(err)
+	}
+	if err := h.run(ctx, usermod, "-s", "/sbin/nologin", "-G", accessGroups(owner.Disabled), sv.ID); err != nil {
 		return fail(h.applyFailed("enabling login for "+sv.ID, err))
 	}
 	if args.Password != "" {
@@ -282,9 +298,8 @@ func teardownAccess(ctx context.Context, store *state.Store, h *Host, sv state.V
 	if err := h.run(ctx, usermod, "-s", "/sbin/nologin", "-G", "", "-L", sv.ID); err != nil {
 		return h.applyFailed("locking "+sv.ID, err)
 	}
-	// Sessions run as the vhost UID like FPM and Apache, so only sshd processes are ended.
-	if err := h.run(ctx, pkill, "--uid", strconv.Itoa(sv.UID), "--exact", "sshd"); err != nil && exitCode(err) != pkillNoMatch {
-		return h.applyFailed("ending SSH sessions of "+sv.ID, err)
+	if err := endSSHSessions(ctx, h, sv); err != nil {
+		return err
 	}
 	if _, err := h.Files.Remove("/etc/ssh/authorized_keys/" + sv.ID); err != nil {
 		return h.applyFailed("removing the authorized keys of "+sv.ID, err)
@@ -350,4 +365,13 @@ func keyAddedEvent(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 		Message: "SSH key " + fp + " added to " + sv.ID}); err != nil {
 		h.logger().Error("event write failed", "err", err)
 	}
+}
+
+// endSSHSessions ends the vhost user's SSH logins. Sessions run as the vhost UID like FPM and
+// Apache, so only sshd processes are ended.
+func endSSHSessions(ctx context.Context, h *Host, sv state.Vhost) error {
+	if err := h.run(ctx, pkill, "--uid", strconv.Itoa(sv.UID), "--exact", sshdProcs); err != nil && exitCode(err) != pkillNoMatch {
+		return h.applyFailed("ending SSH sessions of "+sv.ID, err)
+	}
+	return nil
 }

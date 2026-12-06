@@ -384,3 +384,36 @@ func TestTemplatesGuardActionsWithCan(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDisablingAnOwnerSignsTheirUsersOut(t *testing.T) {
+	ctx := context.Background()
+	rh := newRealHarness(t)
+	rh.now = time.Now()
+	rh.run.On("/usr/sbin/sshd", "-T").Return(system.Result{Stdout: []byte("denygroups paddock-locked\n")}, nil)
+	o, v := rh.ownerWithVhost("Acme", "alice", "a.example.com")
+	alice := rh.browser()
+	wantRedirect(t, alice.login("alice", ownerPassword), "/dashboard")
+	b := rh.adminBrowser()
+	page := "/admin/owners/" + itoa(o.ID)
+
+	wantRedirect(t, b.do("POST", page+"/disable", url.Values{}), page+"?flash=")
+	if rec := alice.do("GET", "/vhosts/"+v.ID, nil); rec.Code != http.StatusSeeOther {
+		t.Errorf("disabled owner's session still works: %d", rec.Code)
+	}
+	if rec := rh.browser().login("alice", ownerPassword); strings.HasPrefix(rec.Header().Get("Location"), "/dashboard") {
+		t.Error("disabled owner signed in")
+	}
+	if got, _ := rh.state.GetOwner(ctx, o.ID); !got.Disabled {
+		t.Error("the agent does not know the owner is disabled")
+	}
+	rec := b.do("GET", page, nil)
+	wantBody(t, rec.Body.String(), `<span class="badge failed">disabled</span>`, `action="`+page+`/enable"`)
+	if strings.Contains(rec.Body.String(), page+"/impersonate") {
+		t.Error("the page offers to act as a disabled owner")
+	}
+	wantRedirect(t, b.do("POST", page+"/impersonate", url.Values{}), page+"?error=")
+
+	wantRedirect(t, b.do("POST", page+"/enable", url.Values{}), page+"?flash=")
+	rh.now = rh.now.Add(time.Minute) // past the sign-in backoff of the refused attempt
+	wantRedirect(t, rh.browser().login("alice", ownerPassword), "/dashboard")
+}
