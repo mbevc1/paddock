@@ -443,7 +443,11 @@ func TestRenamingAnOwnerAndTheirUser(t *testing.T) {
 	path := page + "/users/" + itoa(alice.ID) + "/username"
 	wantRedirect(t, b.do("POST", path, url.Values{"username": {"bob"}}), page+"?error=")
 	wantRedirect(t, b.do("POST", path, url.Values{"username": {"Not Valid"}}), page+"?error=")
-	wantRedirect(t, b.do("POST", path, url.Values{"username": {"alice.smith"}}), page+"?flash=")
+	rec := b.do("POST", path, url.Values{"username": {"alice.smith"}})
+	wantRedirect(t, rec, page+"?flash=")
+	if strings.Contains(rec.Header().Get("Location"), "authenticator") {
+		t.Errorf("flash for a user without a second factor = %s", rec.Header().Get("Location"))
+	}
 	if u, err := rh.store.GetUser(ctx, alice.ID); err != nil || u.Username != "alice.smith" {
 		t.Errorf("user = %+v, %v", u, err)
 	}
@@ -457,7 +461,11 @@ func TestRenamingAnOwnerAndTheirUser(t *testing.T) {
 	if err := rh.store.SetTOTPSecret(ctx, bob.ID, []byte("0123456789abcdefghij")); err != nil {
 		t.Fatal(err)
 	}
-	wantRedirect(t, b.do("POST", page+"/users/"+itoa(bob.ID)+"/username", url.Values{"username": {"robert"}}), page+"?flash=")
+	rec = b.do("POST", page+"/users/"+itoa(bob.ID)+"/username", url.Values{"username": {"robert"}})
+	wantRedirect(t, rec, page+"?flash=")
+	if flash, _ := url.ParseQuery(strings.SplitN(rec.Header().Get("Location"), "?", 2)[1]); !strings.Contains(flash.Get("flash"), "authenticator app keeps listing bob") {
+		t.Errorf("flash = %q", flash.Get("flash"))
+	}
 	if notes, _ := rh.store.RecentNotifications(ctx, bob.ID, 5); len(notes) == 0 || !strings.Contains(notes[0].Message, "authenticator app still lists bob") {
 		t.Errorf("bob's notifications = %+v", notes)
 	}
