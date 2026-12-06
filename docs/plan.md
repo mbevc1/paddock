@@ -221,6 +221,7 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 NoNewPrivileges=yes
 RestrictSUIDSGID=yes
+RestrictNamespaces=yes
 ```
 
 Owner slice `/etc/systemd/system/paddock-owner-3.slice`:
@@ -425,7 +426,7 @@ A process or login of vhost A must not read, write, list, signal, or connect to 
 | Read B's databases | MariaDB grants per vhost user; `unix_socket` checks the caller's UID |
 | See B through SFTP | chroot jail containing only A's tree; `internal-sftp` runs no commands |
 | Starve B of CPU, memory, disk | owner slices, user slices, XFS project quotas |
-| Gain privileges | `NoNewPrivileges`, `RestrictSUIDSGID`; access accounts run no commands, so no setuid binary is reachable over SSH |
+| Gain privileges | `NoNewPrivileges`, `RestrictSUIDSGID`; `RestrictNamespaces` and `user.max_user_namespaces = 0` each block user namespaces; access accounts run no commands, so no setuid binary is reachable over SSH |
 
 Known limits: a kernel exploit crosses every boundary; SELinux confines Apache and PHP as a whole but labels all tenants alike.
 

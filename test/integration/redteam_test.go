@@ -214,8 +214,9 @@ func TestRedTeam(t *testing.T) {
 		if got := mustRun(t, "/usr/sbin/sysctl", "-n", "user.max_user_namespaces"); got != "0" {
 			t.Errorf("user.max_user_namespaces = %s", got)
 		}
-		if got := phpShell(t, a, "unshare -U true && echo created"); strings.Contains(got, "created") {
-			t.Error("A's PHP created a user namespace")
+		// RestrictNamespaces fails unshare with EPERM; the sysctl alone would give ENOSPC.
+		if got := phpShell(t, a, "unshare -U true && echo created"); !strings.Contains(got, "Operation not permitted") {
+			t.Errorf("A's PHP unshare was not refused by RestrictNamespaces: %s", got)
 		}
 		for _, f := range []string{"/etc/subuid", "/etc/subgid"} {
 			if overlaps := subIDOverlaps(t, f, state.UIDBase+1, state.UIDBase+validate.MaxVhostNumber); len(overlaps) > 0 {
