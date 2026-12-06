@@ -265,6 +265,35 @@ func (s *Server) checkSecondFactor(r *http.Request, u store.User, code, recovery
 	return s.store.UseTOTPStep(ctx, u.ID, step)
 }
 
+// confirmIdentity checks a TOTP code, or the password when no code is given, under the login
+// rate limits, and on success restarts the session's step-up window. It returns the message to
+// show when the check fails.
+func (s *Server) confirmIdentity(r *http.Request, id *Identity, code, password string) (string, error) {
+	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(id.User.Username)}
+	if wait := s.limiter.Wait(keys...); wait > 0 {
+		return waitMessage(wait), nil
+	}
+	var ok bool
+	var err error
+	if code != "" {
+		ok, err = s.checkSecondFactor(r, id.User, code, "")
+	} else {
+		ok, _, err = auth.VerifyPassword(password, id.User.PasswordHash)
+	}
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		s.limiter.Fail(keys...)
+		if hasTOTP(id.User) {
+			return "That password or code did not work.", nil
+		}
+		return "Wrong password.", nil
+	}
+	s.limiter.Succeed(keys...)
+	return "", s.store.MarkSessionAuth(r.Context(), id.Session.TokenHash, s.now())
+}
+
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteSession(r.Context(), identityFrom(r).Session.TokenHash); err != nil {
 		s.serverError(w, r, err)
@@ -288,34 +317,13 @@ func (s *Server) reauth(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		s.render(w, r, http.StatusUnauthorized, "reauth.html", Page{Title: "Confirm it is you", Error: msg, Data: d})
 	}
-	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(id.User.Username)}
-	if wait := s.limiter.Wait(keys...); wait > 0 {
-		fail(waitMessage(wait))
-		return
-	}
-	var ok bool
-	var err error
-	if code := strings.TrimSpace(r.PostFormValue("code")); code != "" {
-		ok, err = s.checkSecondFactor(r, id.User, code, "")
-	} else {
-		ok, _, err = auth.VerifyPassword(r.PostFormValue("password"), id.User.PasswordHash)
-	}
+	msg, err := s.confirmIdentity(r, id, strings.TrimSpace(r.PostFormValue("code")), r.PostFormValue("password"))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	if !ok {
-		s.limiter.Fail(keys...)
-		if d.TOTP {
-			fail("That password or code did not work.")
-		} else {
-			fail("Wrong password.")
-		}
-		return
-	}
-	s.limiter.Succeed(keys...)
-	if err := s.store.MarkSessionAuth(r.Context(), id.Session.TokenHash, s.now()); err != nil {
-		s.serverError(w, r, err)
+	if msg != "" {
+		fail(msg)
 		return
 	}
 	if d.Action == "" {

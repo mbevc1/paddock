@@ -29,7 +29,7 @@ func sftpBrowser(t *testing.T, detail ops.OwnerAccountDetail) (*harness, *browse
 func TestSFTPPageCreatesTheOwnerAccount(t *testing.T) {
 	h, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Keys: []ops.KeyView{}, Folders: []string{}})
 	body := b.do("GET", "/sftp", nil).Body.String()
-	for _, want := range []string{`href="/sftp" aria-current="page">SFTP<`, "The account will be <code>o00003</code>", `<form method="post" action="/sftp" class="stack">`} {
+	for _, want := range []string{`href="/sftp" aria-current="page">SFTP<`, "It will be <code>o00003</code>", `<form method="post" action="/sftp" class="stack">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SFTP page lacks %q", want)
 		}
@@ -127,7 +127,7 @@ func TestSFTPPageNeedsAnOwner(t *testing.T) {
 		if path == "/sftp" {
 			method = http.MethodGet
 		}
-		wantRedirect(t, b.do(method, path, url.Values{"password": {"a long enough password"}}), "/admin/owners?error=Act+as+an+owner")
+		wantRedirect(t, b.do(method, path, url.Values{"password": {"a long enough password"}}), "/admin/owners?error=Open+an+owner")
 	}
 	for _, c := range h.agent.calls[before:] {
 		if strings.HasPrefix(c.Op, "owner.account.") {
@@ -144,7 +144,7 @@ func TestSFTPPageNeedsAnOwner(t *testing.T) {
 		return ops.OwnerAccountDetail{Account: "o00003"}, nil
 	})
 	wantRedirect(t, b.do("POST", "/admin/owners/3/impersonate", url.Values{"next": {"/sftp"}}), "/sftp?")
-	if body := b.do("GET", "/sftp", nil).Body.String(); !strings.Contains(body, "The account will be <code>o00003</code>") {
+	if body := b.do("GET", "/sftp", nil).Body.String(); !strings.Contains(body, "It will be <code>o00003</code>") {
 		t.Error("an admin acting as owner 3 does not get the SFTP page")
 	}
 	if actor == nil || actor.OwnerID != 3 || actor.ImpersonatedBy == 0 {
@@ -210,5 +210,80 @@ func TestSFTPPageNamesTheLibraryReaders(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("SFTP page lacks %q", want)
 		}
+	}
+}
+
+func TestOwnerPageManagesTheSFTPAccount(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
+	})
+	var getArgs string
+	h.agent.on("owner.account.get", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+		getArgs = string(args)
+		return ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{"shop.example.com"}, LibraryReaders: []string{}}, nil
+	})
+	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
+	body := b.do("GET", "/admin/owners/3", nil).Body.String()
+	for _, want := range []string{"<h2>SFTP account</h2>", "<code>sftp o00003@", `action="/admin/owners/3/sftp/password"`,
+		`action="/admin/owners/3/sftp/library/enable"`, `action="/admin/owners/3/sftp/delete"`, "several of the owner&#39;s vhosts"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("owner page lacks %q", want)
+		}
+	}
+	if getArgs != `{"owner_id":3}` {
+		t.Errorf("owner.account.get args = %s", getArgs)
+	}
+
+	var actor *api.Actor
+	var args string
+	h.agent.on("owner.library.enable", func(a *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		actor, args = a, string(raw)
+		return api.JobResult{JobID: "j7"}, nil
+	})
+	wantRedirect(t, b.do("POST", "/admin/owners/3/sftp/library/enable", url.Values{}), "/jobs/j7?next=%2Fadmin%2Fowners%2F3")
+	if args != `{"owner_id":3}` || actor == nil || actor.Role != api.RoleAdmin {
+		t.Errorf("owner.library.enable: actor %+v, args %s", actor, args)
+	}
+	h.agent.on("owner.account.key.add", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		args = string(raw)
+		return nil, nil
+	})
+	wantRedirect(t, b.do("POST", "/admin/owners/3/sftp/keys", url.Values{"key": {"ssh-ed25519 AAAA desk"}}), "/admin/owners/3?flash=")
+	if args != `{"owner_id":3,"public_key":"ssh-ed25519 AAAA desk"}` {
+		t.Errorf("owner.account.key.add args = %s", args)
+	}
+
+	// The page still works when the account cannot be read.
+	h.agent.on("owner.account.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeApplyFailed, "boom")
+	})
+	if rec := b.do("GET", "/admin/owners/3", nil); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "<h2>SFTP account</h2>") {
+		t.Errorf("owner page with an unreadable account = %d", rec.Code)
+	}
+}
+
+func TestOwnerSFTPRoutesMatchForAdmins(t *testing.T) {
+	h := newHarness(t)
+	rt := &Router{}
+	h.srv.routes(rt)
+	routes := map[string]Route{}
+	for _, r := range rt.routes {
+		routes[r.Method+" "+r.Pattern] = r
+	}
+	n := 0
+	for key, r := range routes {
+		rest, ok := strings.CutPrefix(key, "POST /sftp")
+		if !ok {
+			continue
+		}
+		n++
+		a, ok := routes["POST /admin/owners/{id}/sftp"+rest]
+		if !ok || a.Perm != PermOwners || a.StepUp != r.StepUp || a.Secret != r.Secret {
+			t.Errorf("admin route for %s = %+v, want it with %s, step-up %v, secret %v", key, a.Pattern, PermOwners, r.StepUp, r.Secret)
+		}
+	}
+	if n != 7 {
+		t.Errorf("found %d owner SFTP routes, want 7", n)
 	}
 }

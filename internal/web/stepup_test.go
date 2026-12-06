@@ -198,3 +198,60 @@ func TestStepUpAcceptsAnAdminsTOTPCode(t *testing.T) {
 		t.Errorf("asked the agent %s", asked)
 	}
 }
+
+func TestSecretFormsConfirmInline(t *testing.T) {
+	h, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Keys: []ops.KeyView{}, Folders: []string{}})
+	created := 0
+	h.agent.on("owner.account.create", func(*api.Actor, string, json.RawMessage) (any, error) {
+		created++
+		return api.JobResult{JobID: "j1"}, nil
+	})
+	if body := b.do("GET", "/sftp", nil).Body.String(); strings.Contains(body, `name="confirm_password"`) {
+		t.Error("a fresh session is asked for its password")
+	}
+	h.now = h.now.Add(stepUpWindow + time.Minute)
+	if body := b.do("GET", "/sftp", nil).Body.String(); !strings.Contains(body, `<label>Your password <input name="confirm_password" type="password"`) {
+		t.Fatal("the create form does not ask for the password once the window closed")
+	}
+	form := url.Values{"password": {"a long enough password"}, "confirm_password": {"wrong"}}
+	wantRedirect(t, b.do("POST", "/sftp", form), "/?error=Wrong+password.")
+	if created != 0 {
+		t.Fatal("a wrong password reached the agent")
+	}
+	h.now = h.now.Add(time.Minute)
+	form.Set("confirm_password", ownerPassword)
+	wantRedirect(t, b.do("POST", "/sftp", form), "/jobs/j1?")
+	if created != 1 {
+		t.Fatalf("created %d accounts, want 1", created)
+	}
+	if body := b.do("GET", "/sftp", nil).Body.String(); strings.Contains(body, `name="confirm_password"`) {
+		t.Error("the inline check did not restart the window")
+	}
+}
+
+func TestSecretFormsConfirmInlineWithACode(t *testing.T) {
+	ctx := context.Background()
+	h, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}})
+	u, err := h.store.GetUserByName(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := []byte("0123456789abcdefghij")
+	if err := h.store.SetTOTPSecret(ctx, u.ID, secret); err != nil {
+		t.Fatal(err)
+	}
+	set := 0
+	h.agent.on("owner.account.password", func(*api.Actor, string, json.RawMessage) (any, error) {
+		set++
+		return nil, nil
+	})
+	h.now = h.now.Add(stepUpWindow + time.Minute)
+	if body := b.do("GET", "/sftp", nil).Body.String(); !strings.Contains(body, `<label>Your authenticator code <input name="confirm_code"`) {
+		t.Fatal("the password form does not ask an owner with an authenticator for a code")
+	}
+	form := url.Values{"password": {"another long password"}, "confirm_code": {auth.TOTPCode(secret, auth.TOTPStep(h.now))}}
+	wantRedirect(t, b.do("POST", "/sftp/password", form), "/sftp?flash=")
+	if set != 1 {
+		t.Errorf("set the password %d times, want 1", set)
+	}
+}

@@ -802,7 +802,7 @@ An owner may have one SFTP account that reaches all of their vhosts and one libr
 - **User:** `o<owner>`, such as `o00003` for owner 3, with UID and GID 1000100000 plus the owner number, above the vhost IDs and the subordinate ID pool. `bootstrap.sh` refuses subordinate ranges that overlap 1000100001 to 1000199999, as it does for vhost IDs (§14.3).
 - **Login:** an SFTP-only user in `paddock-sftp`, so the existing sshd rule chroots it to `/srv/jail/o<owner>` (`root:root 0755`) and allows only `internal-sftp`. It takes a password and SSH keys, managed as a vhost's account is (`/etc/ssh/authorized_keys/o<owner>`, the password through `chpasswd` on stdin). It keeps working while one of its vhosts is suspended; removing the account ends access.
 - **Contents:** one folder per vhost, named after its primary domain, holding the vhost's tree, and `lib/`, the library. A vhost's own account still sees only that vhost.
-- **Panel:** the owner's SFTP page (`/sftp`, in the navigation for owners and admins acting as one) offers create, Change password, keys and remove, as the vhost page does for a vhost's account, and lists the jail's folders. Root keeps `paddock owner-account create` and `remove`.
+- **Panel:** the owner's SFTP page (`/sftp`, in the navigation for owners and admins acting as one) offers create, Change password, keys, the library and remove, as the vhost page does for a vhost's account, and lists the jail's folders. The admin owner page shows the same section, posting to `/admin/owners/<id>/sftp`. Root keeps `paddock owner-account create` and `remove`.
 
 ### 19.2 ID-mapped mounts
 
