@@ -23,14 +23,14 @@ func TestOwnerLibrary(t *testing.T) {
 	stranger := &api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: 999}
 	self := OwnerAccountArgs{OwnerID: o.ID}
 
-	wantJobError(t, runJob(t, web, "owner.library.enable", owner, self), api.CodeConflict)
+	wantJobError(t, runJob(t, web, "owner.library.create", owner, self), api.CodeConflict)
 	if err := e.client(0).Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	wantJobError(t, runJob(t, web, "owner.library.enable", stranger, self), api.CodeForbidden)
+	wantJobError(t, runJob(t, web, "owner.library.create", stranger, self), api.CodeForbidden)
 
 	mark := len(e.run.Calls())
-	if v := runJob(t, web, "owner.library.enable", owner, self); v.Status != state.JobSucceeded {
+	if v := runJob(t, web, "owner.library.create", owner, self); v.Status != state.JobSucceeded {
 		t.Fatalf("enable: %+v", v)
 	}
 	want := []string{
@@ -55,7 +55,7 @@ func TestOwnerLibrary(t *testing.T) {
 	if err := web.Call(ctx, "owner.account.get", owner, "", self, &d); err != nil || !d.Library {
 		t.Errorf("detail = %+v, %v", d, err)
 	}
-	wantJobError(t, runJob(t, web, "owner.library.enable", owner, self), api.CodeConflict)
+	wantJobError(t, runJob(t, web, "owner.library.create", owner, self), api.CodeConflict)
 
 	u, err := ownerUsage(ctx, e.store, o.ID, measurement{disk: map[int]int64{100001: 4096}})
 	if err != nil || !u.Library || u.LibraryBytes != 4096 || u.TotalBytes != 4096 {
@@ -90,7 +90,7 @@ func TestOwnerLibrary(t *testing.T) {
 	}
 
 	mark = len(e.run.Calls())
-	if v := runJob(t, web, "owner.library.disable", owner, self); v.Status != state.JobSucceeded {
+	if v := runJob(t, web, "owner.library.remove", owner, self); v.Status != state.JobSucceeded {
 		t.Fatalf("disable: %+v", v)
 	}
 	cmds := e.run.Commands()[mark:]
@@ -111,7 +111,7 @@ func TestOwnerLibrary(t *testing.T) {
 	if has, err := e.store.HasOwnerLibrary(ctx, o.ID); err != nil || has {
 		t.Errorf("library still in state: %v, %v", has, err)
 	}
-	wantJobError(t, runJob(t, web, "owner.library.disable", owner, self), api.CodeNotFound)
+	wantJobError(t, runJob(t, web, "owner.library.remove", owner, self), api.CodeNotFound)
 }
 
 func TestOwnerLibraryCreateRollsBack(t *testing.T) {
@@ -122,7 +122,7 @@ func TestOwnerLibraryCreateRollsBack(t *testing.T) {
 	}
 	e.run.OnFunc(func(argv []string) bool { return argv[0] == restorecon }).Fail("boom").Times(1)
 	owner := &api.Actor{UserID: 7, Role: api.RoleOwner, OwnerID: o.ID}
-	wantJobError(t, runJob(t, e.client(webUID), "owner.library.enable", owner, OwnerAccountArgs{OwnerID: o.ID}), api.CodeApplyFailed)
+	wantJobError(t, runJob(t, e.client(webUID), "owner.library.create", owner, OwnerAccountArgs{OwnerID: o.ID}), api.CodeApplyFailed)
 	cmds := e.run.Commands()
 	for _, want := range []string{
 		"/usr/sbin/xfs_quota -x -c limit -p bhard=0 100001 /srv/www",

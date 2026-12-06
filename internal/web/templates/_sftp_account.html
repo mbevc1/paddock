@@ -37,13 +37,13 @@
 {{if $d.Library}}
 <p>Shared PHP code for {{$whose}} vhosts lives in <code>lib/</code> on this account. It counts toward {{$whose}} disk limit.</p>
 <p>{{with $d.LibraryReaders}}Read by {{join . ", "}}.{{else}}No vhost reads it yet: turn on Library in a vhost's PHP section.{{end}} Vhosts read it at <code>/srv/lib/{{$d.Account}}/</code>.</p>
-<form method="post" action="{{$b}}/library/disable" class="inline" data-confirm="Disable the library?{{with $d.LibraryReaders}} {{join . ", "}} stop reading it, and their code that includes it fails.{{end}} Its files are archived on the server for 7 days, then deleted; enabling it again starts empty.">
-  <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="danger">Disable library</button>
+<form method="post" action="{{$b}}/library/remove" class="inline" data-confirm="Remove the library?{{with $d.LibraryReaders}} {{join . ", "}} stop reading it, and their code that includes it fails.{{end}} Its files are archived on the server for 7 days, then deleted; creating it again starts empty.">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="danger">Remove library</button>
 </form>
 {{else}}
 <p>A library holds PHP code that several of {{$whose}} vhosts can share, such as a framework or vendor folder. It is written through <code>lib/</code> on this account; vhosts only read it, so one compromised site cannot change code the others run.</p>
-<form method="post" action="{{$b}}/library/enable" class="inline">
-  <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="secondary">Enable library</button>
+<form method="post" action="{{$b}}/library/create" class="inline">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="secondary">Create library</button>
 </form>
 {{end}}
 <h3>Remove</h3>

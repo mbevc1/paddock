@@ -179,7 +179,7 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		if has, err := store.HasOwnerLibrary(ctx, args.OwnerID); err != nil {
 			return nil, err
 		} else if has {
-			return nil, api.Errorf(api.CodeConflict, "owner %d still has a library; disable it on their SFTP page", args.OwnerID)
+			return nil, api.Errorf(api.CodeConflict, "owner %d still has a library; remove it on their SFTP page", args.OwnerID)
 		}
 		err = store.DeleteOwner(ctx, args.OwnerID)
 		if errors.Is(err, state.ErrConflict) {

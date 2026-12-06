@@ -220,7 +220,7 @@ func TestAnOpenAdminWindowCountsAsTheCheck(t *testing.T) {
 	})
 	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
 	enabled := 0
-	h.agent.on("owner.library.enable", func(*api.Actor, string, json.RawMessage) (any, error) {
+	h.agent.on("owner.library.create", func(*api.Actor, string, json.RawMessage) (any, error) {
 		enabled++
 		return api.JobResult{JobID: "l1"}, nil
 	})
@@ -232,7 +232,7 @@ func TestAnOpenAdminWindowCountsAsTheCheck(t *testing.T) {
 	if body := b.do("GET", "/sftp", nil).Body.String(); strings.Contains(body, `name="totp"`) {
 		t.Error("the forms ask for a code while the admin window is open")
 	}
-	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{}), "/jobs/l1?")
+	wantRedirect(t, b.do("POST", "/sftp/library/create", url.Values{}), "/jobs/l1?")
 
 	// The window is closed: the forms ask for a code, which opens it.
 	h.agent.on("owner.list", func(_ *api.Actor, totp string, _ json.RawMessage) (any, error) {
@@ -248,7 +248,7 @@ func TestAnOpenAdminWindowCountsAsTheCheck(t *testing.T) {
 	if strings.Count(body, `<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code"`) != 4 {
 		t.Error("the forms do not ask for a code while the admin window is closed")
 	}
-	body = b.do("POST", "/sftp/library/enable", url.Values{}).Body.String()
+	body = b.do("POST", "/sftp/library/create", url.Values{}).Body.String()
 	if !strings.Contains(body, `<form method="post" action="/reauth"`) || strings.Contains(body, `name="password"`) {
 		t.Error("an admin with a closed window and no code does not get the code-only confirm page")
 	}
@@ -258,10 +258,10 @@ func TestAnOpenAdminWindowCountsAsTheCheck(t *testing.T) {
 
 	// A wrong code backs off, so even the right one waits.
 	h.now = h.now.Add(time.Minute)
-	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{"totp": {"000000"}}), "/?error=That+code+did+not+work.")
-	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{"totp": {"123456"}}), "/?error=That+code+did+not+work.")
+	wantRedirect(t, b.do("POST", "/sftp/library/create", url.Values{"totp": {"000000"}}), "/?error=That+code+did+not+work.")
+	wantRedirect(t, b.do("POST", "/sftp/library/create", url.Values{"totp": {"123456"}}), "/?error=That+code+did+not+work.")
 	h.now = h.now.Add(time.Minute)
-	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{"totp": {"123456"}}), "/jobs/l1?")
+	wantRedirect(t, b.do("POST", "/sftp/library/create", url.Values{"totp": {"123456"}}), "/jobs/l1?")
 	if enabled != 2 {
 		t.Errorf("enabled %d times, want 2", enabled)
 	}
