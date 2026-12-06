@@ -235,7 +235,7 @@ func redirectFlash(w http.ResponseWriter, r *http.Request, path, flash string) {
 		}
 		target += sep + "flash=" + template.URLQueryEscaper(flash)
 	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	http.Redirect(w, r, target, http.StatusSeeOther) // #nosec G710 -- safeNext keeps the target a local path.
 }
 
 // actingAs reads the owner's name from the agent on every page, so a rename shows at once.

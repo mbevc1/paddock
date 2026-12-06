@@ -1377,6 +1377,17 @@ func TestFinishedJobContinuesWithAButton(t *testing.T) {
 	}
 }
 
+func TestJobDoneBeforeItsPageLoadsGoesBack(t *testing.T) {
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("job.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return agent.JobView{ID: "0123456789abcdef0123456789abcdef", Op: "owner.library.enable", Status: state.JobSucceeded}, nil
+	})
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	wantRedirect(t, b.do("GET", "/jobs/0123456789abcdef0123456789abcdef?next=/sftp", nil), "/sftp?flash=Done.")
+}
+
 func TestVhostsPageFiltersByStatus(t *testing.T) {
 	_, b := adminOverviewHarness(t)
 	body := b.do("GET", "/vhosts?status=suspended", nil).Body.String()

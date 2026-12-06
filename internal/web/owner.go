@@ -128,7 +128,13 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	done := v.Status == state.JobSucceeded || v.Status == state.JobFailed
-	if v.Status == state.JobSucceeded && r.Header.Get("HX-Request") == "true" {
+	if v.Status == state.JobSucceeded {
+		// A job that finished before its page first loaded goes straight back, as one the
+		// page's poll sees finish does.
+		if r.Header.Get("HX-Request") != "true" {
+			redirectFlash(w, r, next, "Done.")
+			return
+		}
 		w.Header().Set("HX-Redirect", next+"?flash="+url.QueryEscape("Done."))
 	}
 	s.render(w, r, http.StatusOK, "job.html", Page{Title: "Working", Data: JobData{ID: id, Next: next, Job: v, Done: done}})
