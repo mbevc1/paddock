@@ -30,8 +30,11 @@ vagrant snapshot save clean
 | `10-php-app.sh` | T0.10 | PHP application writing its own files, `open_basedir`, sessions, HTTPS detection |
 | `11-scale.sh` | T0.11 | `create [COUNT]`, reboot, `report`, `cleanup` |
 | `90-redteam.sh` | T0.12 | every attempt from §7.7 |
+| `12-idmap.sh` | T2.14 slice 1 | §19.2 owner SFTP account over ID-mapped mounts: files keep the vhost user, SELinux label and XFS project; the `user.max_user_namespaces` window ends at 0. Standalone: see below |
 
 Run them in order after `00-setup.sh`, for example `sudo /vagrant/poc/02-sandbox.sh`. Revert to the `clean` snapshot between runs when a script aborts halfway.
+
+`12-idmap.sh` stands alone, without `lib.sh`, so it can be pasted as root on an EL9 server where `bootstrap.sh` has run (Paddock 0.20.0 or later). It uses unused IDs (vhosts 65531 and 65532, owner 99999), touches no real vhost and removes what it made. EL9's util-linux cannot make ID-mapped mounts, so the script calls `open_tree`, `mount_setattr` and `move_mount` through `python3`, which every EL9 host has. Kernels from RHEL 9.6 free a mount's user namespace and older ones keep it; the script checks the behaviour the running kernel's release calls for.
 
 ## Where the PoC departs from part 1
 
