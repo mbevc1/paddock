@@ -109,9 +109,9 @@ func enableOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor 
 	return nil
 }
 
-// disableOwnerLibrary takes the library out of the owner's jail, archives it as vhost delete
-// does a vhost's files, releases its XFS project and removes it. A rerun finishes an
-// interrupted delete.
+// disableOwnerLibrary turns the Library setting off on every vhost that reads the library,
+// takes it out of the owner's jail, archives it as vhost delete does a vhost's files, releases
+// its XFS project and removes it. A rerun finishes an interrupted disable.
 func disableOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, ownerID int64) error {
 	o, account, _, err := accountOwner(ctx, store, actor, "", ownerID)
 	if err != nil {
@@ -127,6 +127,15 @@ func disableOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor
 		return err
 	} else if !has {
 		return api.Errorf(api.CodeNotFound, "owner %q has no library", o.Name)
+	}
+	readers, err := libraryReaders(ctx, store, o.ID)
+	if err != nil {
+		return err
+	}
+	if len(readers) > 0 {
+		if err := applyVhostLibraries(ctx, store, h, o.ID, readers, false); err != nil {
+			return err
+		}
 	}
 	if err := unmountLibraryFromJail(h, account); err != nil {
 		return err
@@ -161,6 +170,9 @@ func reconcileOwnerLibrary(ctx context.Context, store *state.Store, h *Host, own
 		return err
 	}
 	if err := h.FS.Mkdir(BaseWWW, dir, 0o755, uid, uid); err != nil {
+		return err
+	}
+	if err := h.FS.EnsureBase(BaseLibView, 0o755); err != nil {
 		return err
 	}
 	q, err := store.GetQuotaState(ctx, ownerID)

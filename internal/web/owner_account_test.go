@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,12 +155,60 @@ func TestSFTPPageNeedsAnOwner(t *testing.T) {
 func TestSFTPPageShowsTheLibrary(t *testing.T) {
 	_, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}, Library: true})
 	body := b.do("GET", "/sftp", nil).Body.String()
-	for _, want := range []string{"<code>lib/</code> on this account", `action="/sftp/library/disable"`, "archived on the server for 7 days"} {
+	for _, want := range []string{"<code>lib/</code> on this account", `action="/sftp/library/disable"`, "archived on the server for 7 days", "No vhost reads it yet"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SFTP page lacks %q", want)
 		}
 	}
 	if strings.Contains(body, `action="/sftp/library/enable" `) {
 		t.Error("the page offers a second library")
+	}
+}
+
+func TestVhostPageSetsTheLibrary(t *testing.T) {
+	h, b := vhostBrowser(t)
+	detail := func(lib ops.VhostLibraryView) {
+		h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+			return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com"},
+				Databases: []string{}, DBUsers: []ops.DBUserView{}, Library: lib}, nil
+		})
+	}
+	detail(ops.VhostLibraryView{})
+	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `enabling the library on the <a href="/sftp">SFTP page</a>`) ||
+		strings.Contains(body, `action="/vhosts/v00006/library"`) {
+		t.Error("a vhost whose owner has no library does not point to the SFTP page")
+	}
+	detail(ops.VhostLibraryView{Available: true, Path: "/srv/lib/o00003"})
+	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	if !strings.Contains(body, `<input type="hidden" name="enabled" value="on">`) || !strings.Contains(body, "<code>/srv/lib/o00003/</code>") {
+		t.Error("the vhost page does not offer to turn the library on")
+	}
+	detail(ops.VhostLibraryView{Available: true, Enabled: true, Path: "/srv/lib/o00003"})
+	body = b.do("GET", "/vhosts/v00006", nil).Body.String()
+	if !strings.Contains(body, `<input type="hidden" name="enabled" value="off">`) ||
+		!strings.Contains(body, "require '/srv/lib/o00003/vendor/autoload.php';") {
+		t.Error("the vhost page does not show the library in use")
+	}
+
+	var got []string
+	h.agent.on("vhost.library.set", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+		got = append(got, string(args))
+		return api.JobResult{JobID: "j9"}, nil
+	})
+	wantRedirect(t, b.do("POST", "/vhosts/v00006/library", url.Values{"enabled": {"on"}}), "/jobs/j9?next=%2Fvhosts%2Fv00006")
+	wantRedirect(t, b.do("POST", "/vhosts/v00006/library", url.Values{"enabled": {"off"}}), "/jobs/j9?")
+	if want := []string{`{"vhost_id":"v00006","enabled":true}`, `{"vhost_id":"v00006","enabled":false}`}; !slices.Equal(got, want) {
+		t.Errorf("vhost.library.set args = %q", got)
+	}
+}
+
+func TestSFTPPageNamesTheLibraryReaders(t *testing.T) {
+	_, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{"a.example.com", "b.example.com"},
+		Library: true, LibraryReaders: []string{"a.example.com", "b.example.com"}})
+	body := b.do("GET", "/sftp", nil).Body.String()
+	for _, want := range []string{"Read by a.example.com, b.example.com.", "Disable the library? a.example.com, b.example.com stop reading it", "<code>/srv/lib/o00003/</code>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("SFTP page lacks %q", want)
+		}
 	}
 }

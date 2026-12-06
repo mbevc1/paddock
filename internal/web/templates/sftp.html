@@ -43,8 +43,8 @@
   <h2>Library</h2>
   {{if $d.Library}}
   <p>Shared PHP code for your vhosts lives in <code>lib/</code> on this account. It counts toward your disk limit.</p>
-  <p class="muted">Vhosts cannot include it yet: a later version adds a setting on each vhost's page that lets its PHP read the library.</p>
-  <form method="post" action="/sftp/library/disable" class="inline" data-confirm="Disable the library? Its files are archived on the server for 7 days, then deleted; enabling it again starts empty.">
+  <p>{{with $d.LibraryReaders}}Read by {{join . ", "}}.{{else}}No vhost reads it yet: turn on Library in a vhost's PHP section.{{end}} Vhosts read it at <code>/srv/lib/{{$d.Account}}/</code>.</p>
+  <form method="post" action="/sftp/library/disable" class="inline" data-confirm="Disable the library?{{with $d.LibraryReaders}} {{join . ", "}} stop reading it, and their code that includes it fails.{{end}} Its files are archived on the server for 7 days, then deleted; enabling it again starts empty.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger">Disable library</button>
   </form>
   {{else}}

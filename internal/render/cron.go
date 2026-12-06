@@ -85,7 +85,9 @@ func CronUnits(v Vhost, j CronJob) ([]File, error) {
 		"Schedule": j.schedule.String(), "OnCalendar": j.onCalendar(),
 		// A delay must stay well inside the interval, so only runs at least 5 minutes apart
 		// are spread.
-		"Spread": j.schedule.Kind != "every" || j.schedule.Every >= 5,
+		"Spread":      j.schedule.Kind != "every" || j.schedule.Every >= 5,
+		"Library":     v.libraryData(),
+		"LibraryPath": v.LibraryPath(),
 	}
 	service, err := file("/etc/systemd/system/"+unit+".service", "cron-service.tmpl", data)
 	if err != nil {

@@ -45,6 +45,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/aliases", Perm: PermVhosts, Handler: s.updateAliases})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php", Perm: PermVhosts, Handler: s.switchPHP})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php/settings", Perm: PermVhosts, Handler: s.setPHPSettings})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/library", Perm: PermVhosts, Handler: s.setVhostLibrary})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/delete", Perm: PermVhosts, StepUp: true, Handler: s.deleteVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/disable", Perm: PermVhosts, Handler: s.disableVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/enable", Perm: PermVhosts, Handler: s.enableVhost})
@@ -474,6 +475,11 @@ func (s *Server) setPHPSettings(w http.ResponseWriter, r *http.Request) {
 	args := ops.VhostPHPSettingsArgs{VhostID: r.PathValue("id"), MemoryLimitMB: num("memory_limit_mb"),
 		UploadMaxMB: num("upload_max_mb"), MaxExecutionS: num("max_execution_s")}
 	s.startJob(w, r, "vhost.php.settings", args, vhostPath(r), vhostPath(r))
+}
+
+func (s *Server) setVhostLibrary(w http.ResponseWriter, r *http.Request) {
+	args := ops.VhostLibraryArgs{VhostID: r.PathValue("id"), Enabled: r.PostFormValue("enabled") == "on"}
+	s.startJob(w, r, "vhost.library.set", args, vhostPath(r), vhostPath(r))
 }
 
 func (s *Server) disableVhost(w http.ResponseWriter, r *http.Request) {

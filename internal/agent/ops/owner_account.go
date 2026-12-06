@@ -50,6 +50,8 @@ type OwnerAccountDetail struct {
 	Keys    []KeyView `json:"keys"`
 	Folders []string  `json:"folders"`
 	Library bool      `json:"library"`
+	// LibraryReaders are the primary domains of the vhosts that read the library.
+	LibraryReaders []string `json:"library_readers"`
 }
 
 // registerOwnerAccounts adds the owner.account operations. Create and delete serve the root CLI
@@ -150,7 +152,7 @@ func getOwnerAccount(ctx context.Context, store *state.Store, actor *api.Actor, 
 	if err != nil {
 		return OwnerAccountDetail{}, err
 	}
-	d := OwnerAccountDetail{Account: account, Keys: []KeyView{}, Folders: []string{}}
+	d := OwnerAccountDetail{Account: account, Keys: []KeyView{}, Folders: []string{}, LibraryReaders: []string{}}
 	if _, err := store.GetOwnerAccount(ctx, o.ID); errors.Is(err, state.ErrNotFound) {
 		return d, nil
 	} else if err != nil {
@@ -177,7 +179,11 @@ func getOwnerAccount(ctx context.Context, store *state.Store, actor *api.Actor, 
 			return OwnerAccountDetail{}, err
 		}
 		d.Folders = append(d.Folders, v.Primary())
+		if sv.Library {
+			d.LibraryReaders = append(d.LibraryReaders, v.Primary())
+		}
 	}
+	slices.Sort(d.LibraryReaders)
 	slices.Sort(d.Folders)
 	if d.Library, err = store.HasOwnerLibrary(ctx, o.ID); err != nil {
 		return OwnerAccountDetail{}, err

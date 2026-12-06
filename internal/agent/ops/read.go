@@ -38,11 +38,12 @@ type DBServerView struct {
 // VhostDetail adds what the vhost detail page shows.
 type VhostDetail struct {
 	VhostView
-	Cert      CertStatus      `json:"cert"`
-	Access    *AccessView     `json:"access,omitempty"`
-	PHP       PHPSettingsView `json:"php"`
-	Databases []string        `json:"databases"`
-	DBUsers   []DBUserView    `json:"db_users"`
+	Cert      CertStatus       `json:"cert"`
+	Access    *AccessView      `json:"access,omitempty"`
+	PHP       PHPSettingsView  `json:"php"`
+	Library   VhostLibraryView `json:"library"`
+	Databases []string         `json:"databases"`
+	DBUsers   []DBUserView     `json:"db_users"`
 }
 
 // AccessView is a vhost's SFTP account.
@@ -179,6 +180,9 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, err
 		}
 		d.Cert = CertStatus{Source: cert.Source}
+		if d.Library, err = vhostLibraryView(ctx, store, sv); err != nil {
+			return nil, err
+		}
 		if !cert.NotAfter.IsZero() {
 			d.Cert.NotAfter = &cert.NotAfter
 		}

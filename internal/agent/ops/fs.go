@@ -30,7 +30,7 @@ const (
 	BasePMA       = render.PMABase
 )
 
-var allowedBases = map[string]bool{BaseWWW: true, BaseJail: true, BaseFPMRun: true, BaseArchive: true, BasePMA: true, BaseMailSpool: true}
+var allowedBases = map[string]bool{BaseWWW: true, BaseJail: true, BaseFPMRun: true, BaseArchive: true, BasePMA: true, BaseMailSpool: true, BaseLibView: true}
 
 // HostFS changes directories below the allowed bases. Root prefixes every host path; it is
 // "/" on a host and a temp directory in tests.
