@@ -28,6 +28,8 @@ type StepUpData struct {
 	Fields []FormField
 	// TOTP offers a code from the user's authenticator in place of the password.
 	TOTP bool
+	// CodeOnly asks an admin for the code alone: an admin's authenticator is enough.
+	CodeOnly bool
 }
 
 // carriedField reports whether a field may travel through the confirm page: secrets and the
@@ -69,7 +71,8 @@ func hasTOTP(u store.User) bool { return u.Role == store.RoleAdmin || u.TOTPSecr
 // repeats the request once the check passes. A secret route's request is not repeated: the
 // page returns to where the user was, and they submit the form again.
 func (s *Server) askStepUp(w http.ResponseWriter, r *http.Request, secret bool) {
-	d := StepUpData{Next: localReferer(r), TOTP: hasTOTP(identityFrom(r).User)}
+	u := identityFrom(r).User
+	d := StepUpData{Next: localReferer(r), TOTP: hasTOTP(u), CodeOnly: u.Role == store.RoleAdmin}
 	if !secret {
 		d.Action = safeNext(r.URL.Path)
 		d.Fields = formFields(r.PostForm, func(k string) (string, bool) { return k, true })
@@ -80,7 +83,7 @@ func (s *Server) askStepUp(w http.ResponseWriter, r *http.Request, secret bool) 
 
 // stepUpFromForm rebuilds the confirm page's state from its own submission.
 func stepUpFromForm(r *http.Request, u store.User) StepUpData {
-	d := StepUpData{Next: safeNext(r.PostFormValue("next")), TOTP: hasTOTP(u)}
+	d := StepUpData{Next: safeNext(r.PostFormValue("next")), TOTP: hasTOTP(u), CodeOnly: u.Role == store.RoleAdmin}
 	if a := r.PostFormValue("action"); a != "" && safeNext(a) == a {
 		d.Action = a
 		d.Fields = formFields(r.PostForm, func(k string) (string, bool) { return strings.CutPrefix(k, carryPrefix) })

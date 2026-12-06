@@ -269,8 +269,8 @@ func (s *Server) guard(rt Route) http.Handler {
 				s.askStepUp(w, r.WithContext(ctx), rt.Secret)
 				return
 			}
-			// An admin's open admin window, or the code on the form that opens it, counts as
-			// the check, as it does for admin actions.
+			// For an admin the admin window is the check, as for admin actions: open, from a
+			// code or root's command line, it passes; closed, the form's code opens it.
 			locked, err := s.adminLocked(r.WithContext(ctx))
 			switch {
 			case err != nil:

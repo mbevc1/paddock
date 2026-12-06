@@ -275,9 +275,12 @@ func (s *Server) confirmIdentity(r *http.Request, id *Identity, code, password s
 	}
 	var ok bool
 	var err error
-	if code != "" {
+	switch {
+	case code != "":
 		ok, err = s.checkSecondFactor(r, id.User, code, "")
-	} else {
+	case id.Admin():
+		return "Enter a current code from your authenticator.", nil
+	default:
 		ok, _, err = auth.VerifyPassword(password, id.User.PasswordHash)
 	}
 	if err != nil {
@@ -304,7 +307,8 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) reauthPage(w http.ResponseWriter, r *http.Request) {
-	d := StepUpData{Next: safeNext(r.URL.Query().Get("next")), TOTP: hasTOTP(identityFrom(r).User)}
+	u := identityFrom(r).User
+	d := StepUpData{Next: safeNext(r.URL.Query().Get("next")), TOTP: hasTOTP(u), CodeOnly: u.Role == store.RoleAdmin}
 	s.render(w, r, http.StatusOK, "reauth.html", Page{Title: "Confirm it is you", Data: d})
 }
 

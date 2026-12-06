@@ -64,9 +64,22 @@ func (s *Server) adminCall(r *http.Request, op string, args, result any) error {
 			use.sent = true
 		}
 	}
+	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(id.User.Username)}
+	if code != "" {
+		if wait := s.limiter.Wait(keys...); wait > 0 {
+			return api.Errorf(api.CodeTOTPInvalid, "%s", waitMessage(wait))
+		}
+	}
 	err := s.agent.Call(r.Context(), op, actor, code, args, result)
 	if err == nil && use != nil {
 		use.unlocked = true
+	}
+	if code != "" {
+		if e := api.AsError(err); e != nil && e.Code == api.CodeTOTPInvalid {
+			s.limiter.Fail(keys...)
+		} else if err == nil {
+			s.limiter.Succeed(keys...)
+		}
 	}
 	return err
 }
