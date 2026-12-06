@@ -788,28 +788,46 @@ paddock db slowlog
 
 These call the same agent operations as the page.
 
-## 19. Owner libraries (phase 2)
+## 19. Owner account and library (phase 2)
 
-An owner may keep one library: a folder of PHP code, such as a framework or a Composer `vendor/` tree, that several of their vhosts include instead of each holding a copy. It is the one path a vhost may see outside its own tree, so it is narrow by design: one per owner, read-only to vhosts, written only by the owner, and seen only by the vhosts the owner opts in.
+An owner may have one SFTP account that reaches all of their vhosts and one library: a folder of PHP code, such as a framework or a Composer `vendor/` tree, that several of their vhosts include instead of each holding a copy. Per-vhost accounts stay, for handing one site to a developer.
 
-### 19.1 Layout and account
+### 19.1 Owner account
 
-- **Folder:** `/srv/lib/l<owner>/`, for example `/srv/lib/l00003/` for owner 3, named after the owner's number as vhosts are, since names change and a number is safe in paths and unit names. It is owned by the library's own Linux user `l<owner>`, gets its own XFS project counted against the owner's `disk_mb`, and SELinux labels that let PHP read it.
-- **Account:** `l<owner>` is an SFTP-only user in `paddock-sftp`, so the existing sshd rule chroots it to `/srv/jail/l<owner>`, a root-owned folder with the library mounted inside read-write, and allows only `internal-sftp`. Its password and keys are managed as a vhost's account is (`authorized_keys` in `/etc/ssh/authorized_keys/l<owner>`, the password through `chpasswd` on stdin). It sees no vhost's files, and no vhost's SFTP account sees the library: uploading to the library and to a site are separate logins, so a leaked vhost password cannot change code every site runs.
-- **Panel:** the owner's Library page offers the account (create, Change password, keys, remove), upload and extract of archives into the library as `l<owner>`, as the Files section does for a vhost, and the list of vhosts that use it.
+- **User:** `o<owner>`, such as `o00003` for owner 3, with UID and GID 1000100000 plus the owner number, above the vhost IDs and the subordinate ID pool. `bootstrap.sh` refuses subordinate ranges that overlap 1000100001 to 1000199999, as it does for vhost IDs (§14.3).
+- **Login:** an SFTP-only user in `paddock-sftp`, so the existing sshd rule chroots it to `/srv/jail/o<owner>` (`root:root 0755`) and allows only `internal-sftp`. It takes a password and SSH keys, managed as a vhost's account is (`/etc/ssh/authorized_keys/o<owner>`, the password through `chpasswd` on stdin). It keeps working while one of its vhosts is suspended; removing the account ends access.
+- **Contents:** one folder per vhost, named after its primary domain, holding the vhost's tree, and `lib/`, the library. A vhost's own account still sees only that vhost.
+- **Panel:** the owner's Account page offers create, Change password, keys and remove, as the vhost page does for a vhost's account.
 
-### 19.2 Use from vhosts
+### 19.2 ID-mapped mounts
 
-- **Opt-in per vhost:** the vhost page's Library setting, off by default. A vhost that uses the library gets it in its FPM pool's, backend Apache's and cron jobs' sandbox: `/srv/lib` joins the hidden paths (`TemporaryFileSystem`), so other owners' libraries stay invisible, and `BindReadOnlyPaths=/srv/lib/l<owner>` brings back this owner's alone; `open_basedir` and the cron jobs' `-d open_basedir` gain `/srv/lib/l<owner>/`. Code includes it by path, such as `require '/srv/lib/l00003/vendor/autoload.php';`, or through `include_path`.
-- **Read-only:** no vhost process can write to the library, so one compromised site cannot plant code that the owner's other sites then run; a break-in stays inside its vhost, as without a library.
-- **Changes:** a change in the library reaches every vhost that uses it at once; OPcache revalidates file timestamps, so no reload is needed. Sites that need different versions keep them in versioned subfolders, which the owner manages.
+A vhost's files belong to its own user, and PHP must keep writing them, so the owner account cannot own them. Each vhost folder in the owner's jail is instead an ID-mapped mount of `/srv/www/v<n>`: through it, the vhost's files appear owned by `o<owner>`, and what the owner writes is stored as the vhost's user. Nothing in the vhost's tree changes owner, and no mode or ACL widens.
 
-### 19.3 Limits, backups and moves
+- **Kernel:** XFS supports ID-mapped mounts on every EL9 kernel (`FS_ALLOW_IDMAP`). EL9's util-linux 2.37.4 cannot create them (`X-mount.idmap` arrived in 2.39), so the agent calls `open_tree(OPEN_TREE_CLONE)`, `mount_setattr(MOUNT_ATTR_IDMAP)` and `move_mount` itself, through `golang.org/x/sys/unix`.
+- **Map:** `mount_setattr` takes the map from a user namespace whose uid and gid map is `<vhost UID> <owner UID> 1`. The kernel refuses two map lines with the same target, so each vhost needs a namespace of its own. Go cannot `unshare(CLONE_NEWUSER)` in its multithreaded process, so the agent starts `paddock` itself as a short-lived child through `internal/system`, with `CLONE_NEWUSER` and the maps, opens `/proc/<pid>/ns/user`, and closes the child's stdin so it exits.
+- **Namespace window:** `user.max_user_namespaces = 0` refuses root too (`inc_ucount` has no capability check). Under its mount lock the agent raises the limit to the number of live ID-mapped mounts plus one, creates the namespace, and restores 0 in a `defer`; a start after a crash restores it as well. Kernels from RHEL 9.6 (`5.14.0-570`) copy the map into the mount and free the namespace when the child exits; 9.4 and 9.5 keep one namespace per mount alive, which the count covers. While the limit is raised, every unit running tenant code still refuses namespaces through `RestrictNamespaces=yes` (§7), and setup's subordinate ID check stops `newuidmap` from mapping vhost or owner IDs.
+- **When:** mounts do not survive a reboot, so the agent rebuilds every owner jail at start; it adds or removes a vhost's mount when the vhost is created or deleted, or its primary domain changes, and builds or tears down the jail with the account. Reconcile repairs missing mounts.
+- **Hidden from tenants:** tenant units already hide `/srv/jail` (`TemporaryFileSystem`), so mounts added there later stay out of their view.
 
-- **Limits:** the library counts against the owner's `disk_mb`; the quota enforcement of T1.15 freezes it like a vhost. It needs no `max_vhosts` slot.
-- **Backups:** a plan that covers any of the owner's vhosts also backs up the library, as the item `library-l<owner>` with its own hard-linked folders below `<location>/l<owner>/`; owners restore it from the Library page.
+### 19.3 Library
+
+- **Folder:** `/srv/lib/o<owner>/`, owned by `o<owner>` and mounted read-write at `lib/` in the owner's jail. It gets its own XFS project counted against the owner's `disk_mb`, and SELinux labels that let PHP read it. Upload and extract of archives into it run as `o<owner>`, as the Files section does for a vhost.
+- **Opt-in per vhost:** the vhost page's Library setting, off by default. A vhost that uses the library gets it in its FPM pool's, backend Apache's and cron jobs' sandbox: `/srv/lib` joins the hidden paths, and `BindReadOnlyPaths=/srv/lib/o<owner>` brings back this owner's library alone; `open_basedir` and the cron jobs' `-d open_basedir` gain `/srv/lib/o<owner>/`. Code includes it by path, such as `require '/srv/lib/o00003/vendor/autoload.php';`, or through `include_path`.
+- **Read-only to vhosts:** no vhost process can write to the library, so one compromised site cannot plant code that the owner's other sites then run.
+- **Changes:** a change in the library reaches every vhost that uses it at once; OPcache revalidates file timestamps, so no reload is needed. Sites that need different versions keep them in versioned subfolders.
+
+### 19.4 Limits, backups and moves
+
+- **Limits:** files the owner writes into a vhost folder belong to that vhost's user and XFS project, so they count as the vhost's. The library counts against the owner's `disk_mb`; the quota enforcement of T1.15 freezes it like a vhost. Neither needs a `max_vhosts` or `max_access_accounts` slot.
+- **Backups:** a plan that covers any of the owner's vhosts also backs up the library, as the item `library-o<owner>` with its own hard-linked folders below `<location>/o<owner>/`; owners restore it from the Library page.
 - **Export and import:** `paddock export` of a vhost that uses the library says so, since the library moves on its own: `paddock export --library OWNER` packs it, and `paddock import` of such an archive creates it for the owner on the new server. An import of a vhost that used a library turns its Library setting on only once the owner has one.
 - **Removal:** removing the library turns the setting off on every vhost that used it first, and asks for confirmation naming them.
+
+### 19.5 Rejected alternatives
+
+- **A shared group with ACLs:** PHP creates files with its own umask and owner, so the owner account would lose access to new files, or every vhost's files would have to be group-writable.
+- **bindfs or another FUSE layer:** an extra package outside EL9, a userspace process on every file access, and a second permission model.
+- **A separate library account:** covers the library only, and leaves owners with one login per vhost.
 
 # Part 2: Tasks
 
@@ -1016,9 +1034,9 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: slice 4. `db.server.slowlog` asks MariaDB where the slow query log is, reads it only inside the data directory and without following a link, and returns the last 50 entries of its final megabyte, newest first: time, DB user, database, query and lock time, rows sent and read, and the statement cut at 2000 bytes. The page lists them for admins, says when the log is off, and `paddock db slowlog` prints them. Every 10 minutes the agent empties the log once it passes 100 MB; MariaDB appends, so it carries on at the start.
     - Changed after a real host: the restart first needed a TOTP code with the request even while the admin window was open, unlike every other admin action; it now takes the window like the rest. Admin pages also hide their TOTP fields while the window is open, since the page could only load with it open; once it closes, the next page shows the unlock form.
     - Verified on web2 (0.17.1, 2026-12-04): the page's health, load, vhost table and journal; restart and `mariadb-upgrade` from the page and the CLI, the restart taking the open admin window; the settings applied at once and kept in `paddock-tuning.cnf`, Save with a restart, and a reset to MariaDB's default; the slow query log listed on the page and by `paddock db slowlog`; no code fields on the admin pages while the window is open.
-- [ ] **T2.14 Owner libraries.** §19: one read-only PHP library per owner, opted in per vhost.
-    - Slices: (1) the library folder, `l<owner>` user, XFS project and the root CLI to create and remove it; (2) the per-vhost setting and the read-only bind, hidden `/srv/lib` and `open_basedir` in pool, backend and cron units; (3) the library's SFTP account, reusing the access operations; (4) the Library page with upload and extract; (5) backups, then export and import of the library.
-    - Acceptance: two vhosts of one owner include the same file from the library; neither can write to it; a vhost of that owner without the setting and a vhost of another owner cannot read it, on the VM, through PHP and cron.
+- [ ] **T2.14 Owner account and library.** §19: one SFTP account per owner reaching all of their vhosts through ID-mapped mounts, and one read-only PHP library opted in per vhost.
+    - Slices: (1) on the VM, an ID-mapped mount of a vhost tree into a test owner's jail on 9.4 and the newest 9.x: SFTP login, read, write and rename through `internal-sftp`, files landing as the vhost user with their SELinux labels and in the vhost's XFS project, and the sysctl back at 0; (2) the `o<owner>` user, jail and mounts in the agent, rebuilt at start and kept in step with vhost create, delete and domain change, with the root CLI to create and remove the account; (3) the Account page with password and keys; (4) the library folder, its XFS project, the per-vhost setting and the read-only bind, hidden `/srv/lib` and `open_basedir` in pool, backend and cron units; (5) upload and extract into the library; (6) backups, then export and import of the library.
+    - Acceptance: the owner account lists, reads and writes every vhost of the owner and the library, and its files land as each vhost's user; a vhost's own account sees only that vhost; two vhosts of one owner include the same file from the library and neither can write to it; a vhost without the setting and a vhost of another owner cannot read it; `user.max_user_namespaces` reads 0 after each step, on the VM, through SFTP, PHP and cron.
 
 ## Phase 3: extensions
 
