@@ -1,2 +1,2 @@
-{{/* Page: asks for the step-up check inside a secret form once the window has closed. */}}
-{{define "confirm-field"}}{{if .StepUpDue}}{{if .StepUpTOTP}}<label>Your authenticator code <input name="confirm_code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>{{else}}<label>Your password <input name="confirm_password" type="password" autocomplete="current-password" required></label>{{end}}{{end}}{{end}}
+{{/* Page: the code an admin enters on a step-up form while the admin window is closed. */}}
+{{define "confirm-field"}}{{if .AskCode}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code" required>{{end}}{{end}}

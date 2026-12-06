@@ -32,13 +32,10 @@ type Page struct {
 	Theme string
 	// Acting names the owner an admin acts as, for the banner.
 	Acting *ActingAs
-	// StepUpDue says the session's step-up window has closed, so a secret form asks for the
-	// check inline.
-	StepUpDue bool
+	// AskCode says a step-up form asks an admin for an authenticator code: the session's
+	// step-up check is older than 5 minutes and the admin window is closed.
+	AskCode bool
 }
-
-// StepUpTOTP says the inline check asks for an authenticator code rather than the password.
-func (p Page) StepUpTOTP() bool { return p.Identity != nil && hasTOTP(p.Identity.User) }
 
 // ActingAs is the owner an admin acts as; Name is empty when it could not be read.
 type ActingAs struct {
@@ -197,8 +194,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 	if use, ok := r.Context().Value(codeUseKey{}).(*codeUse); ok {
 		p.Unlocked = use.unlocked
 	}
-	if p.Identity != nil && !p.Identity.Pending {
-		p.StepUpDue = s.now().Sub(p.Identity.Session.AuthAt) > stepUpWindow
+	if p.Identity != nil && !p.Identity.Pending && p.Identity.Admin() && !p.Unlocked &&
+		s.now().Sub(p.Identity.Session.AuthAt) > stepUpWindow {
+		locked, err := s.adminLocked(r)
+		p.AskCode = locked || err != nil
 	}
 	if p.Identity != nil && !p.Identity.Pending {
 		if n, err := s.store.UnreadCount(r.Context(), p.Identity.User.ID); err == nil {

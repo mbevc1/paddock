@@ -1725,9 +1725,13 @@ func TestAdminResetsAnOwnerUsersPassword(t *testing.T) {
 		t.Errorf("resetting another owner's user = %d", rec.Code)
 	}
 
+	// A stale step-up check needs the admin window, or the confirm page once it has closed.
 	h.now = h.now.Add(stepUpWindow + time.Minute)
+	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
+	})
 	if body := admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/password", alice.ID), url.Values{}).Body.String(); !strings.Contains(body, `<form method="post" action="/reauth"`) {
-		t.Error("a stale admin session reset a password without the confirm page")
+		t.Error("a stale admin session with a closed window reset a password without the confirm page")
 	}
 }
 

@@ -243,18 +243,19 @@
   <ul class="items">{{range .Keys}}<li><code>{{.Fingerprint}}</code>
     {{if $p.Can "access.manage"}}<span class="actions"><form method="post" action="/vhosts/{{$v.ID}}/keys/remove" class="inline" data-confirm="Remove key {{.Fingerprint}}?">
       <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="key" value="{{.PublicKey}}">
-      <button type="submit" class="danger small">Remove</button></form></span>{{end}}
+      {{template "confirm-field" $p}}<button type="submit" class="danger small">Remove</button></form></span>{{end}}
   </li>{{else}}<li class="muted">No keys.</li>{{end}}</ul>
   {{if $p.Can "access.manage"}}
   <form method="post" action="/vhosts/{{$v.ID}}/keys" class="stack">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Public key <textarea name="key" rows="2" required></textarea></label>
+    {{template "confirm-field" $p}}
     <button type="submit">Add key</button>
   </form>
   <h3>Account</h3>
   <p class="muted">Removing the account ends SFTP logins and drops its keys; the site's files stay.</p>
   <form method="post" action="/vhosts/{{$v.ID}}/access/delete" class="inline" data-confirm="Remove SFTP account {{.Account}} and its keys?">
-    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger">Remove account</button>
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="danger">Remove account</button>
   </form>
   {{end}}
   {{else}}
