@@ -265,18 +265,22 @@ func (s *Server) guard(rt Route) http.Handler {
 				http.Redirect(w, r, "/reauth?next="+url.QueryEscape(r.URL.Path), http.StatusSeeOther)
 				return
 			}
-			code, password := strings.TrimSpace(r.PostFormValue(confirmCodeField)), r.PostFormValue(confirmPasswordField)
-			if code == "" && password == "" {
+			if !id.Admin() {
 				s.askStepUp(w, r.WithContext(ctx), rt.Secret)
 				return
 			}
-			msg, err := s.confirmIdentity(r.WithContext(ctx), id, code, password)
-			if err != nil {
+			// An admin's open admin window, or the code on the form that opens it, counts as
+			// the check, as it does for admin actions.
+			locked, err := s.adminLocked(r.WithContext(ctx))
+			switch {
+			case err != nil:
 				s.serverError(w, r, err)
 				return
-			}
-			if msg != "" {
-				redirectError(w, r, localReferer(r), msg)
+			case locked && strings.TrimSpace(r.PostFormValue("totp")) != "":
+				redirectError(w, r, localReferer(r), "That code did not work. Enter a current code from your authenticator.")
+				return
+			case locked:
+				s.askStepUp(w, r.WithContext(ctx), rt.Secret)
 				return
 			}
 		}

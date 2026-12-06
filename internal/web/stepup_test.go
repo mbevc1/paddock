@@ -199,59 +199,57 @@ func TestStepUpAcceptsAnAdminsTOTPCode(t *testing.T) {
 	}
 }
 
-func TestSecretFormsConfirmInline(t *testing.T) {
+func TestOwnersConfirmOnTheConfirmPage(t *testing.T) {
 	h, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Keys: []ops.KeyView{}, Folders: []string{}})
-	created := 0
-	h.agent.on("owner.account.create", func(*api.Actor, string, json.RawMessage) (any, error) {
-		created++
-		return api.JobResult{JobID: "j1"}, nil
-	})
-	if body := b.do("GET", "/sftp", nil).Body.String(); strings.Contains(body, `name="confirm_password"`) {
-		t.Error("a fresh session is asked for its password")
-	}
 	h.now = h.now.Add(stepUpWindow + time.Minute)
-	if body := b.do("GET", "/sftp", nil).Body.String(); !strings.Contains(body, `<label>Your password <input name="confirm_password" type="password"`) {
-		t.Fatal("the create form does not ask for the password once the window closed")
+	if body := b.do("GET", "/sftp", nil).Body.String(); strings.Contains(body, `name="totp"`) {
+		t.Error("an owner's form asks for an admin code")
 	}
-	form := url.Values{"password": {"a long enough password"}, "confirm_password": {"wrong"}}
-	wantRedirect(t, b.do("POST", "/sftp", form), "/?error=Wrong+password.")
-	if created != 0 {
-		t.Fatal("a wrong password reached the agent")
-	}
-	h.now = h.now.Add(time.Minute)
-	form.Set("confirm_password", ownerPassword)
-	wantRedirect(t, b.do("POST", "/sftp", form), "/jobs/j1?")
-	if created != 1 {
-		t.Fatalf("created %d accounts, want 1", created)
-	}
-	if body := b.do("GET", "/sftp", nil).Body.String(); strings.Contains(body, `name="confirm_password"`) {
-		t.Error("the inline check did not restart the window")
+	if body := b.do("POST", "/sftp", url.Values{"password": {"a long enough password"}}).Body.String(); !strings.Contains(body, `<form method="post" action="/reauth"`) {
+		t.Error("an owner's stale session is not sent to the confirm page")
 	}
 }
 
-func TestSecretFormsConfirmInlineWithACode(t *testing.T) {
-	ctx := context.Background()
-	h, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}})
-	u, err := h.store.GetUserByName(ctx, "alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret := []byte("0123456789abcdefghij")
-	if err := h.store.SetTOTPSecret(ctx, u.ID, secret); err != nil {
-		t.Fatal(err)
-	}
-	set := 0
-	h.agent.on("owner.account.password", func(*api.Actor, string, json.RawMessage) (any, error) {
-		set++
-		return nil, nil
+func TestAnOpenAdminWindowCountsAsTheCheck(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
 	})
+	h.agent.on("owner.account.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}}, nil
+	})
+	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
+	enabled := 0
+	h.agent.on("owner.library.enable", func(*api.Actor, string, json.RawMessage) (any, error) {
+		enabled++
+		return api.JobResult{JobID: "l1"}, nil
+	})
+	wantRedirect(t, b.do("POST", "/admin/owners/3/impersonate", url.Values{"next": {"/sftp"}}), "/sftp?")
 	h.now = h.now.Add(stepUpWindow + time.Minute)
-	if body := b.do("GET", "/sftp", nil).Body.String(); !strings.Contains(body, `<label>Your authenticator code <input name="confirm_code"`) {
-		t.Fatal("the password form does not ask an owner with an authenticator for a code")
+
+	// The window is open: no code on the forms, and the action runs at once.
+	if body := b.do("GET", "/sftp", nil).Body.String(); strings.Contains(body, `name="totp"`) {
+		t.Error("the forms ask for a code while the admin window is open")
 	}
-	form := url.Values{"password": {"another long password"}, "confirm_code": {auth.TOTPCode(secret, auth.TOTPStep(h.now))}}
-	wantRedirect(t, b.do("POST", "/sftp/password", form), "/sftp?flash=")
-	if set != 1 {
-		t.Errorf("set the password %d times, want 1", set)
+	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{}), "/jobs/l1?")
+
+	// The window is closed: the forms ask for a code, which opens it.
+	h.agent.on("owner.list", func(_ *api.Actor, totp string, _ json.RawMessage) (any, error) {
+		if totp != "123456" {
+			return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
+		}
+		return []ops.OwnerView{}, nil
+	})
+	body := b.do("GET", "/sftp", nil).Body.String()
+	if strings.Count(body, `<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code"`) != 4 {
+		t.Error("the forms do not ask for a code while the admin window is closed")
+	}
+	if body := b.do("POST", "/sftp/library/enable", url.Values{}).Body.String(); !strings.Contains(body, `<form method="post" action="/reauth"`) {
+		t.Error("an admin with a closed window and no code is not sent to the confirm page")
+	}
+	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{"totp": {"000000"}}), "/?error=That+code+did+not+work.")
+	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{"totp": {"123456"}}), "/jobs/l1?")
+	if enabled != 2 {
+		t.Errorf("enabled %d times, want 2", enabled)
 	}
 }
