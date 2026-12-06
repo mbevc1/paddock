@@ -204,7 +204,7 @@ func (s *Server) loginSuccess(w http.ResponseWriter, r *http.Request, u store.Us
 }
 
 func (s *Server) totpPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "totp.html", Page{Title: "Second factor", Data: loginNext(r)})
+	s.render(w, r, http.StatusOK, "totp.html", Page{Title: "MFA", Data: loginNext(r)})
 }
 
 func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +213,7 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 	u := id.User
 	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(u.Username)}
 	if wait := s.limiter.Wait(keys...); wait > 0 {
-		s.render(w, r, http.StatusUnauthorized, "totp.html", Page{Title: "Second factor", Error: waitMessage(wait), Data: loginNext(r)})
+		s.render(w, r, http.StatusUnauthorized, "totp.html", Page{Title: "MFA", Error: waitMessage(wait), Data: loginNext(r)})
 		return
 	}
 	code := strings.TrimSpace(r.PostFormValue("code"))
@@ -228,7 +228,7 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 		if err := s.store.AddLoginEvent(ctx, u.ID, u.Username, clientIP(r), false); err != nil {
 			s.log.Error("login event failed", "err", err)
 		}
-		s.render(w, r, http.StatusUnauthorized, "totp.html", Page{Title: "Second factor", Error: "That code did not work.", Data: loginNext(r)})
+		s.render(w, r, http.StatusUnauthorized, "totp.html", Page{Title: "MFA", Error: "That code did not work.", Data: loginNext(r)})
 		return
 	}
 	if _, err := s.startSession(w, r, u, true, 0); err != nil {
@@ -365,7 +365,7 @@ func (s *Server) securityPage(w http.ResponseWriter, r *http.Request) {
 	case id.MustChangePassword:
 		page.Error = "An admin set your password. Choose a new one to continue."
 	case id.MustEnroll:
-		page.Error = "Your account requires a second factor. Set one up to continue."
+		page.Error = "Your account requires MFA. Set up an authenticator to continue."
 	}
 	s.render(w, r, http.StatusOK, "security.html", page)
 }
@@ -419,7 +419,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 func (s *Server) beginTOTP(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	if id.Admin() {
-		s.securityError(w, r, "Admin second factors are managed with paddock admin totp-reset on the server.")
+		s.securityError(w, r, "Admin MFA is managed with paddock admin totp-reset on the server.")
 		return
 	}
 	secret, err := auth.NewTOTPSecret()
@@ -480,7 +480,7 @@ func (s *Server) confirmTOTP(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.showRecoveryCodes(w, r, codes, "Second factor enabled. Store these recovery codes now; they are shown only once.")
+	s.showRecoveryCodes(w, r, codes, "MFA enabled. Store these recovery codes now; they are shown only once.")
 }
 
 func (s *Server) showRecoveryCodes(w http.ResponseWriter, r *http.Request, codes []string, flash string) {
@@ -504,7 +504,7 @@ func (s *Server) disableTOTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := identityFrom(r)
 	if id.Admin() || id.User.TOTPRequired {
-		s.securityError(w, r, "Your account requires a second factor.")
+		s.securityError(w, r, "Your account requires MFA.")
 		return
 	}
 	if err := s.store.SetTOTPSecret(ctx, id.User.ID, nil); err != nil {
@@ -515,13 +515,13 @@ func (s *Server) disableTOTP(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	redirectFlash(w, r, "/security", "Second factor turned off.")
+	redirectFlash(w, r, "/security", "MFA turned off.")
 }
 
 func (s *Server) newRecoveryCodes(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	if id.User.TOTPSecret == nil {
-		s.securityError(w, r, "Set up a second factor first.")
+		s.securityError(w, r, "Set up MFA first.")
 		return
 	}
 	codes, hashes, err := auth.NewRecoveryCodes()

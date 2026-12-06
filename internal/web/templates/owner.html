@@ -16,14 +16,14 @@
   <form method="post" action="/admin/owners/{{$o.ID}}/name" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input name="name" value="{{$o.Name}}" required maxlength="64" aria-label="Owner name">
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" aria-label="Your TOTP code">{{end}}
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
     <button type="submit">Rename</button>
   </form>
 </section>
 {{end}}
 <section>
   <h2>Users</h2>
-  <ul class="items">{{range .Data.Users}}<li>{{.Username}}{{if .TOTPSecret}} <span class="badge">second factor set</span>{{end}}{{if .TOTPRequired}} <span class="badge">second factor required</span>{{end}}
+  <ul class="items">{{range .Data.Users}}<li>{{.Username}}{{if .TOTPSecret}} <span class="badge">MFA set</span>{{end}}{{if .TOTPRequired}} <span class="badge">MFA required</span>{{end}}
     {{if $.Can "owner.manage"}}<span class="actions"><form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/username" class="inline" data-confirm="Rename {{.Username}}? They sign in with the new username from now on and are told so.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="username" value="{{.Username}}" required pattern="[a-z][a-z0-9._-]{2,31}" class="small" aria-label="New username for {{.Username}}">
       <button type="submit" class="secondary small">Rename</button></form>
@@ -35,7 +35,7 @@
   {{if .Can "owner.manage"}}
   <form method="post" action="/admin/owners/{{$o.ID}}/totp" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label class="check"><input type="checkbox" name="required"> Require a second factor</label>
+    <label class="check"><input type="checkbox" name="required"> Require MFA</label>
     <button type="submit">Save</button>
   </form>
   {{end}}
@@ -73,7 +73,7 @@
     <fieldset><legend>PHP versions (none ticked: all installed)</legend>
       {{range .Data.PHPVersions}}<label class="check"><input type="checkbox" name="php_versions" value="{{.}}"{{if has $l.PHPVersions .}} checked{{end}}> {{.}}{{if retired .}} (retired){{end}}</label>{{end}}
     </fieldset>
-    {{if not $.Unlocked}}<label>Your TOTP code <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>{{end}}
+    {{if not $.Unlocked}}<label>Your authenticator code <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>{{end}}
     <button type="submit">Save limits</button>
   </form>
 </section>
@@ -83,7 +83,7 @@
   <p>The owner's users cannot sign in and their SFTP accounts are locked. Their vhosts keep serving.</p>
   <form method="post" action="/admin/owners/{{$o.ID}}/enable" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" aria-label="Your TOTP code">{{end}}
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
     <button type="submit" class="go">Enable owner</button>
   </form>
 </section>
@@ -93,7 +93,7 @@
   <p>Signs the owner's users out and keeps them out, locks their SFTP accounts and ends open SFTP sessions. Their vhosts keep serving; suspend a vhost to take it offline.</p>
   <form method="post" action="/admin/owners/{{$o.ID}}/disable" class="inline" data-confirm="Disable {{$o.Name}}? Their users are signed out and their SFTP accounts are locked until you enable the owner again.">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" aria-label="Your TOTP code">{{end}}
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
     <button type="submit" class="warn">Disable owner</button>
   </form>
 </section>
@@ -103,7 +103,7 @@
   <p>Only owners without vhosts can be deleted.</p>
   <form method="post" action="/admin/owners/{{$o.ID}}/delete" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code">{{end}}
     <button type="submit">Delete owner</button>
   </form>
 </section>

@@ -23,7 +23,7 @@
 </section>
 
 <section>
-  <h2>Second factor</h2>
+  <h2>MFA</h2>
   {{if $d.IsAdmin}}
   <p>Admin codes are checked by the agent. Reset them on the server with <code>paddock admin totp-reset</code>.</p>
   {{else if $d.TOTPEnrolled}}

@@ -8,7 +8,8 @@
 <section class="flush">
 <table>
   <thead><tr><th>Name</th><th>Vhosts</th><th>Disk limit</th>{{if $manage}}<th><span class="visually-hidden">Actions</span></th>{{end}}</tr></thead>
-  <tbody>{{range .Data.Owners}}<tr><td><a href="/admin/owners/{{.ID}}">{{.Name}}</a>{{if .Disabled}} <span class="badge failed">disabled</span>{{end}}</td><td>{{index $.Data.VhostCounts .ID}} / {{.Limits.MaxVhosts}}</td><td>{{.Limits.DiskMB}} MB</td>
+  <tbody>{{range .Data.Owners}}<tr><td><a href="/admin/owners/{{.ID}}">{{.Name}}</a>{{if .Disabled}} <span class="badge failed">disabled</span>{{end}}
+    {{- with index $.Data.MFA .ID}}{{if .Users}} <span class="badge {{if eq .Enrolled .Users}}active{{else if .Enrolled}}warn{{else}}failed{{end}}" title="MFA set for {{.Enrolled}} of {{.Users}} users">{{if eq .Enrolled .Users}}MFA{{else if .Enrolled}}MFA {{.Enrolled}}/{{.Users}}{{else}}no MFA{{end}}</span>{{end}}{{end}}</td><td>{{index $.Data.VhostCounts .ID}} / {{.Limits.MaxVhosts}}</td><td>{{.Limits.DiskMB}} MB</td>
     {{- if $manage}}<td class="row-actions">
     {{- if .Disabled}}<form method="post" action="/admin/owners/{{.ID}}/enable" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="/admin/owners"><button type="submit" class="go small">Enable</button></form>
@@ -26,7 +27,7 @@
   <label>Username of their first user <input name="username" required pattern="[a-z][a-z0-9._-]{2,31}"></label>
   <label>Password (optional, generated if empty) <input name="password" type="password" autocomplete="new-password" minlength="12"></label>
   <label class="check"><input type="checkbox" name="request_reset" checked> Request reset at first sign-in</label>
-  {{if not $.Unlocked}}<label>Your TOTP code <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>{{end}}
+  {{if not $.Unlocked}}<label>Your authenticator code <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>{{end}}
   <button type="submit">Create owner</button>
 </form>
 </section>

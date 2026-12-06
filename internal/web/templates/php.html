@@ -13,7 +13,7 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <select name="version">{{range phpVersions}}<option value="{{.}}">{{.}}{{if retired .}} (retired){{end}}</option>{{end}}</select>
   <select name="action"><option value="install">Install</option><option value="remove">Remove</option></select>
-  {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
+  {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code">{{end}}
   <button type="submit">Apply</button>
 </form>
 {{end}}

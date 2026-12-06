@@ -215,7 +215,7 @@ func (e adminEnv) setDisabled(ctx context.Context, username string, disabled boo
 }
 
 func (e adminEnv) totpReset(ctx context.Context, username string) error {
-	id, err := e.adminID(ctx, username, "owners reset their second factor in the panel")
+	id, err := e.adminID(ctx, username, "owners reset their MFA in the panel")
 	if err != nil {
 		return err
 	}
@@ -271,7 +271,7 @@ func (e adminEnv) setLoginTOTP(ctx context.Context, username string, on bool) er
 			return err
 		}
 		if u.Role != store.RoleAdmin {
-			return fmt.Errorf("%s is not an admin; admins require TOTP per owner in the panel", username)
+			return fmt.Errorf("%s is not an admin; admins require MFA per owner in the panel", username)
 		}
 		if err := s.SetAdminLoginTOTP(ctx, u.ID, on); err != nil {
 			return err

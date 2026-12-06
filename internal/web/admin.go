@@ -105,25 +105,54 @@ func (s *Server) adminUnlock(w http.ResponseWriter, r *http.Request) {
 type OwnersData struct {
 	Owners      []ops.OwnerView
 	VhostCounts map[int64]int
+	// MFA counts each owner's users and those with a second factor set.
+	MFA         map[int64]MFACount
 	NewUser     string
 	NewPassword string
 }
+
+// MFACount is how many of an owner's users have a second factor set.
+type MFACount struct{ Users, Enrolled int }
 
 func (s *Server) ownersPage(w http.ResponseWriter, r *http.Request) {
 	var owners []ops.OwnerView
 	if !s.adminRead(w, r, "owner.list", struct{}{}, &owners) {
 		return
 	}
-	var vhosts []ops.VhostView
-	if err := s.agentCall(r, "vhost.list", ops.VhostListArgs{}, &vhosts); err != nil {
+	d, err := s.ownersData(r, owners)
+	if err != nil {
 		s.agentFailed(w, r, "/dashboard", err)
 		return
 	}
-	counts := map[int64]int{}
-	for _, v := range vhosts {
-		counts[v.OwnerID]++
+	s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Data: d})
+}
+
+// ownersData counts each owner's vhosts and the users with a second factor set.
+func (s *Server) ownersData(r *http.Request, owners []ops.OwnerView) (OwnersData, error) {
+	d := OwnersData{Owners: owners, VhostCounts: map[int64]int{}, MFA: map[int64]MFACount{}}
+	var vhosts []ops.VhostView
+	if err := s.agentCall(r, "vhost.list", ops.VhostListArgs{}, &vhosts); err != nil {
+		return d, err
 	}
-	s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Data: OwnersData{Owners: owners, VhostCounts: counts}})
+	for _, v := range vhosts {
+		d.VhostCounts[v.OwnerID]++
+	}
+	users, err := s.store.ListUsers(r.Context(), 0)
+	if err != nil {
+		return d, err
+	}
+	for _, u := range users {
+		if u.Role != store.RoleOwner {
+			continue
+		}
+		c := d.MFA[u.OwnerID]
+		c.Users++
+		if u.TOTPSecret != nil {
+			c.Enrolled++
+		}
+		d.MFA[u.OwnerID] = c
+	}
+	return d, nil
 }
 
 // createOwner creates the owner in the agent and the owner's first panel user here, with a
@@ -183,13 +212,17 @@ func (s *Server) createOwner(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, "/admin/owners", err)
 		return
 	}
+	// The page may hold the only copy of the new password, so missing counts must not stop it.
+	d, err := s.ownersData(r, owners)
+	if err != nil {
+		s.log.Error("counting vhosts and MFA for the owners list failed", "err", err)
+	}
 	if chosen {
-		s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Flash: "Owner created. The user signs in with the password you chose.",
-			Data: OwnersData{Owners: owners}})
+		s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Flash: "Owner created. The user signs in with the password you chose.", Data: d})
 		return
 	}
-	s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Flash: "Owner created. Give the user this password; it is shown only once.",
-		Data: OwnersData{Owners: owners, NewUser: username, NewPassword: password}})
+	d.NewUser, d.NewPassword = username, password
+	s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Flash: "Owner created. Give the user this password; it is shown only once.", Data: d})
 }
 
 // OwnerData is what the owner page shows; Reset is a password an admin just reset.
@@ -353,7 +386,7 @@ func (s *Server) renameUser(w http.ResponseWriter, r *http.Request) {
 	flash := "Renamed " + u.Username + " to " + username + "; they were notified."
 	if u.TOTPSecret != nil {
 		// The app keeps the account name from enrollment; codes depend only on the secret.
-		note += " Your authenticator app still lists " + u.Username + " and its codes still work; rename that entry, or set up the second factor again on the Security page."
+		note += " Your authenticator app still lists " + u.Username + " and its codes still work; rename that entry, or set up MFA again on the Security page."
 		flash += " Their authenticator app keeps listing " + u.Username + " until they rename the entry or set it up again; its codes still work."
 	}
 	s.notifyUser(ctx, u.ID, "username", note)
@@ -428,7 +461,7 @@ func (s *Server) requireTOTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	redirectFlash(w, r, ownerPath(oid), "Second-factor requirement saved.")
+	redirectFlash(w, r, ownerPath(oid), "MFA requirement saved.")
 }
 
 func (s *Server) disableOwner(w http.ResponseWriter, r *http.Request) {

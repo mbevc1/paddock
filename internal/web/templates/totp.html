@@ -1,5 +1,5 @@
 {{define "content"}}
-<h1>Second factor</h1>
+<h1>MFA</h1>
 <form method="post" action="/login/totp" class="stack">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   {{with .Data}}<input type="hidden" name="next" value="{{.}}">{{end}}
