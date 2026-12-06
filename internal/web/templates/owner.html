@@ -2,8 +2,8 @@
 {{$o := .Data.Owner}}{{$l := $o.Limits}}
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/admin/owners">Owners</a> <span aria-current="page">{{$o.Name}}</span></nav>
 <div class="page-head">
-  <h1>{{$o.Name}}</h1>
-  {{if .Can "impersonate"}}<div class="actions"><form method="post" action="/admin/owners/{{$o.ID}}/impersonate" class="inline">
+  <h1>{{$o.Name}}{{if $o.Disabled}} <span class="badge failed">disabled</span>{{end}}</h1>
+  {{if and (.Can "impersonate") (not $o.Disabled)}}<div class="actions"><form method="post" action="/admin/owners/{{$o.ID}}/impersonate" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Act as owner</button>
   </form></div>{{end}}
 </div>
@@ -63,6 +63,27 @@
     <button type="submit">Save limits</button>
   </form>
 </section>
+{{if $o.Disabled}}
+<section>
+  <h2>Enable owner</h2>
+  <p>The owner's users cannot sign in and their SFTP accounts are locked. Their vhosts keep serving.</p>
+  <form method="post" action="/admin/owners/{{$o.ID}}/enable" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" aria-label="Your TOTP code">{{end}}
+    <button type="submit">Enable owner</button>
+  </form>
+</section>
+{{else}}
+<section class="danger">
+  <h2>Disable owner</h2>
+  <p>Signs the owner's users out and keeps them out, locks their SFTP accounts and ends open SFTP sessions. Their vhosts keep serving; suspend a vhost to take it offline.</p>
+  <form method="post" action="/admin/owners/{{$o.ID}}/disable" class="inline" data-confirm="Disable {{$o.Name}}? Their users are signed out and their SFTP accounts are locked until you enable the owner again.">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code" aria-label="Your TOTP code">{{end}}
+    <button type="submit">Disable owner</button>
+  </form>
+</section>
+{{end}}
 <section class="danger">
   <h2>Delete owner</h2>
   <p>Only owners without vhosts can be deleted.</p>
