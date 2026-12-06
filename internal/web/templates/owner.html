@@ -54,6 +54,13 @@
   </table>
   {{else}}<p class="muted">None.</p>{{end}}
 </section>
+{{with .Data.Account}}
+<section>
+  <h2>SFTP account</h2>
+  <p class="muted">One SFTP login for all of the owner's vhosts, each a folder named after its primary domain, and the owner's library.</p>
+  {{template "sftp-account" (sftpSection $ . (printf "/admin/owners/%d/sftp" $o.ID) false)}}
+</section>
+{{end}}
 {{if .Can "owner.manage"}}
 <section>
   <h2>Limits</h2>

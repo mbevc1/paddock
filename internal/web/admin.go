@@ -234,6 +234,8 @@ type OwnerData struct {
 	Reset       *PasswordReset
 	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
 	Backups map[string]ops.BackupItemView
+	// Account is the owner's SFTP account; nil when it could not be read.
+	Account *OwnerAccountData
 }
 
 // PasswordReset is a user's new password, shown once.
@@ -254,6 +256,11 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 		return d, false
 	}
 	d.Backups = s.backupSummary(r, oid)
+	if a, err := s.ownerAccountData(r, oid); err != nil {
+		s.log.Warn("reading the owner's SFTP account failed", "owner", oid, "err", err)
+	} else {
+		d.Account = &a
+	}
 	users, err := s.store.ListUsers(r.Context(), oid)
 	if err != nil {
 		s.serverError(w, r, err)

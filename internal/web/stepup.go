@@ -11,6 +11,13 @@ import (
 // carryPrefix marks the confirm page's copies of the form the check interrupted.
 const carryPrefix = "carry."
 
+// A form with a secret asks for the check inline, in these fields, so it goes through in one
+// submission: the confirm page does not repeat a secret.
+const (
+	confirmCodeField     = "confirm_code"
+	confirmPasswordField = "confirm_password"
+)
+
 // Bounds on the form a check carries; a larger one is not carried, and the user submits it again.
 const (
 	maxCarriedFields = 64
@@ -34,7 +41,7 @@ type StepUpData struct {
 // CSRF token, which the page sets afresh, stay behind.
 func carriedField(name string) bool {
 	lower := strings.ToLower(name)
-	return name != csrfField && name != "totp" && !strings.Contains(lower, "password")
+	return name != csrfField && name != "totp" && name != confirmCodeField && !strings.Contains(lower, "password")
 }
 
 // formFields returns the fields of form that the confirm page carries, or nil when there are

@@ -1,0 +1,63 @@
+{{define "sftp-account"}}{{$p := .Page}}{{$d := .Data}}{{$b := .Base}}{{$whose := "the owner's"}}{{if .Own}}{{$whose = "your"}}{{end}}
+{{if not ($p.Can "access.manage")}}<p class="muted">You may not manage SFTP accounts.</p>
+{{else if $d.Exists}}
+<h3>Connect</h3>
+<div class="connect">
+  <p>Account <code>{{$d.Account}}</code>, server <code>{{$d.Host}}</code>, port 22. A site's web root is the <code>public/</code> folder in its vhost's folder.</p>
+  <pre class="wrap"><code>sftp {{$d.Account}}@{{$d.Host}}</code></pre>
+  {{with $d.Folders}}<pre class="wrap"><code>scp -r ./* {{$d.Account}}@{{$d.Host}}:{{index . 0}}/public/</code></pre>{{end}}
+  {{with $d.HostKeys}}
+  <p class="muted">On the first connection, check that the client shows one of these server fingerprints:</p>
+  <ul class="items">{{range .}}<li><span class="badge">{{.Type}}</span> <code>{{.Fingerprint}}</code></li>{{end}}</ul>
+  {{end}}
+</div>
+<h3>Folders</h3>
+<ul class="items">{{range $d.Folders}}<li><code>{{.}}/</code></li>{{else}}<li class="muted">No vhosts yet. Each new vhost appears here as a folder.</li>{{end}}</ul>
+<h3>Password</h3>
+<form method="post" action="{{$b}}/password" class="inline">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+  <label>New password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+  {{template "confirm-field" $p}}
+  <button type="submit" class="secondary">Change password</button>
+</form>
+<p class="muted">12 or more characters. An account with only keys starts taking the password too.</p>
+<h3>SSH keys</h3>
+<ul class="items">{{range $d.Keys}}<li><code>{{.Fingerprint}}</code>
+  <span class="actions"><form method="post" action="{{$b}}/keys/remove" class="inline" data-confirm="Remove key {{.Fingerprint}}?">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="key" value="{{.PublicKey}}">
+    <button type="submit" class="danger small">Remove</button></form></span>
+</li>{{else}}<li class="muted">No keys.</li>{{end}}</ul>
+<form method="post" action="{{$b}}/keys" class="stack">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+  <label>Public key <textarea name="key" rows="2" required></textarea></label>
+  <button type="submit">Add key</button>
+</form>
+<h3>Library</h3>
+{{if $d.Library}}
+<p>Shared PHP code for {{$whose}} vhosts lives in <code>lib/</code> on this account. It counts toward {{$whose}} disk limit.</p>
+<p>{{with $d.LibraryReaders}}Read by {{join . ", "}}.{{else}}No vhost reads it yet: turn on Library in a vhost's PHP section.{{end}} Vhosts read it at <code>/srv/lib/{{$d.Account}}/</code>.</p>
+<form method="post" action="{{$b}}/library/disable" class="inline" data-confirm="Disable the library?{{with $d.LibraryReaders}} {{join . ", "}} stop reading it, and their code that includes it fails.{{end}} Its files are archived on the server for 7 days, then deleted; enabling it again starts empty.">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger">Disable library</button>
+</form>
+{{else}}
+<p>A library holds PHP code that several of {{$whose}} vhosts can share, such as a framework or vendor folder. It is written through <code>lib/</code> on this account; vhosts only read it, so one compromised site cannot change code the others run.</p>
+<form method="post" action="{{$b}}/library/enable" class="inline">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary">Enable library</button>
+</form>
+{{end}}
+<h3>Remove</h3>
+<p class="muted">Removing the account ends its SFTP logins and drops its keys; the sites' files, the library and the vhosts' own SFTP accounts stay.</p>
+<form method="post" action="{{$b}}/delete" class="inline" data-confirm="Remove SFTP account {{$d.Account}} and its keys?">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger">Remove account</button>
+</form>
+{{else}}
+<p>No account yet. It will be <code>{{$d.Account}}</code>; give it a password, a public key, or both. The library needs the account, since the account is the library's only writer.</p>
+<form method="post" action="{{$b}}" class="stack">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+  <label>Password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+  <label>Public key <textarea name="key" rows="2"></textarea></label>
+  {{template "confirm-field" $p}}
+  <button type="submit">Create account</button>
+</form>
+{{end}}
+{{end}}

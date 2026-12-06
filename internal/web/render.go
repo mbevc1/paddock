@@ -32,7 +32,13 @@ type Page struct {
 	Theme string
 	// Acting names the owner an admin acts as, for the banner.
 	Acting *ActingAs
+	// StepUpDue says the session's step-up window has closed, so a secret form asks for the
+	// check inline.
+	StepUpDue bool
 }
+
+// StepUpTOTP says the inline check asks for an authenticator code rather than the password.
+func (p Page) StepUpTOTP() bool { return p.Identity != nil && hasTOTP(p.Identity.User) }
 
 // ActingAs is the owner an admin acts as; Name is empty when it could not be read.
 type ActingAs struct {
@@ -97,6 +103,9 @@ var funcs = template.FuncMap{
 	// hold only lowercase letters, digits and underscores, so they need no PHP escaping.
 	"pdo": func(db string) string {
 		return "$db = new PDO('mysql:unix_socket=' . getenv('DB_SOCKET') . ';dbname=" + db + "', getenv('DB_USER'));"
+	},
+	"sftpSection": func(p Page, d OwnerAccountData, base string, own bool) SFTPSection {
+		return SFTPSection{Page: p, Data: d, Base: base, Own: own}
 	},
 	"vhostRow": func(p Page, v ops.VhostView, admin, locked bool, next string) VhostRow {
 		return VhostRow{Page: p, V: v, Admin: admin, Locked: locked, Next: next}
@@ -187,6 +196,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 	}
 	if use, ok := r.Context().Value(codeUseKey{}).(*codeUse); ok {
 		p.Unlocked = use.unlocked
+	}
+	if p.Identity != nil && !p.Identity.Pending {
+		p.StepUpDue = s.now().Sub(p.Identity.Session.AuthAt) > stepUpWindow
 	}
 	if p.Identity != nil && !p.Identity.Pending {
 		if n, err := s.store.UnreadCount(r.Context(), p.Identity.User.ID); err == nil {
