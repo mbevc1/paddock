@@ -52,6 +52,8 @@ The web holds no root privileges and writes no host config. A compromised web pr
 | Read B's databases | MariaDB grants per vhost user |
 | Browse B over SFTP | a chroot that holds only A's files |
 | Starve B | owner slices, XFS project quotas |
+| Change library code that B also runs | the library is bound read-only into FPM pools and cron jobs that turn it on; only the owner account writes it |
+| Read another owner's library | each sandbox binds its own owner's library alone, and `/srv/www` stays hidden |
 | Map B's UID in a user namespace | `RestrictNamespaces=yes` in every tenant unit, and `user.max_user_namespaces = 0` |
 
 [Plan section 7.7](plan.md#77-isolation-guarantees) lists every case, and the integration suite tries each one.

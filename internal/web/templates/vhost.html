@@ -51,6 +51,25 @@
   <p class="muted">Set with <code>php_admin_value</code>, so code on the vhost cannot raise them. The POST size limit follows the upload size and never drops below 8 MB.</p>
   {{end}}
   {{end}}
+  {{with $v.Library}}
+  <h3>Library</h3>
+  {{if .Enabled}}
+  <p>This vhost's PHP reads your library, read-only, at <code>{{.Path}}/</code>: for example <code>require '{{.Path}}/vendor/autoload.php';</code></p>
+  {{if $p.Can "vhost.manage"}}<form method="post" action="/vhosts/{{$v.ID}}/library" class="inline" data-confirm="Stop reading the library? Code on this vhost that includes it fails until you turn it back on.">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="enabled" value="off">
+    <button type="submit" class="secondary">Turn off</button>
+  </form>{{end}}
+  {{else if .Available}}
+  <p>Let this vhost's PHP read your library at <code>{{.Path}}/</code>. It reads it only: no vhost can change the library's code.</p>
+  {{if $p.Can "vhost.manage"}}<form method="post" action="/vhosts/{{$v.ID}}/library" class="inline">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="enabled" value="on">
+    <button type="submit" class="secondary">Turn on</button>
+  </form>{{end}}
+  {{else}}
+  <p class="muted">Share PHP code between your vhosts by enabling the library on the {{if $p.ActsAsOwner}}<a href="/sftp">SFTP page</a>{{else}}owner's SFTP page{{end}}.</p>
+  {{end}}
+  {{if .Available}}<p class="muted">Turning it on or off restarts the vhost's PHP, so requests in flight may fail.</p>{{end}}
+  {{end}}
 </section>
 
 <section>

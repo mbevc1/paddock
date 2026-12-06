@@ -1,0 +1,37 @@
+# path: /etc/systemd/system/paddock-cron-v00012-3.service
+[Unit]
+Description=Paddock cron job 3 of v00012
+
+[Service]
+Type=exec
+User=v00012
+Group=v00012
+WorkingDirectory=/srv/www/v00012/private/app
+Environment=DB_HOST=localhost DB_SOCKET=/var/lib/mysql/mysql.sock DB_USER=v00012
+ExecStart=/opt/remi/php83/root/usr/bin/php -d memory_limit=128M -d open_basedir=/srv/www/v00012/:/srv/lib/o00003/ -d sys_temp_dir=/srv/www/v00012/tmp -d upload_tmp_dir=/srv/www/v00012/tmp -d session.save_path=/srv/www/v00012/sessions -d error_log=/srv/www/v00012/logs/php-error.log -d pdo_mysql.default_socket=/var/lib/mysql/mysql.sock -d mysqli.default_socket=/var/lib/mysql/mysql.sock /srv/www/v00012/private/app/artisan schedule:run --quiet
+RuntimeMaxSec=1h
+Nice=10
+IOSchedulingClass=idle
+CapabilityBoundingSet=
+SyslogIdentifier=paddock-cron-v00012-3
+
+[Service]
+Slice=paddock-owner-3.slice
+TemporaryFileSystem=/srv/www /srv/jail /run/paddock /srv/lib
+BindPaths=/srv/www/v00012 /run/paddock/fpm/v00012
+BindReadOnlyPaths=/srv/www/lib/o00003:/srv/lib/o00003
+ReadWritePaths=/srv/www/v00012 /run/paddock/fpm/v00012
+ProtectProc=invisible
+ProcSubset=pid
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+

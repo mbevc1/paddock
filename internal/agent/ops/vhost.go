@@ -63,6 +63,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerLogs(r, store, h)
 	registerDumps(r, store, h)
 	registerPHPSettings(r, store, h)
+	registerVhostLibrary(r, store, h)
 	registerCron(r, store, h)
 	registerTransfer(r, store, h)
 	registerBackups(r, store, h)
@@ -204,6 +205,9 @@ func renderInputs(v state.Vhost, primary string, aliases []string, l state.Limit
 	rv, err = rv.WithPHP(render.PHPSettings{MemoryLimitMB: min(v.PHP.MemoryLimitMB, memCap),
 		UploadMaxMB: v.PHP.UploadMaxMB, MaxExecutionS: v.PHP.MaxExecutionS}, memCap)
 	if err != nil {
+		return render.Vhost{}, render.Limits{}, err
+	}
+	if rv, err = rv.WithLibrary(v.Library); err != nil {
 		return render.Vhost{}, render.Limits{}, err
 	}
 	rl, err := render.NewLimits(v.OwnerID, l.MemoryMaxMB, l.CPUQuotaPct, l.TasksMax)

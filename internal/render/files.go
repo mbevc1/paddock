@@ -34,9 +34,13 @@ func SandboxDropIns(v Vhost) ([]File, error) {
 	if err := v.valid(); err != nil {
 		return nil, err
 	}
-	data := map[string]any{"OwnerID": v.ownerID, "ID": v.id}
 	var out []File
 	for _, unit := range []string{v.HTTPDUnit(), v.FPMUnit()} {
+		data := map[string]any{"OwnerID": v.ownerID, "ID": v.id, "Library": map[string]string(nil)}
+		// Apache only serves files and proxies PHP, so it never needs the library.
+		if unit == v.FPMUnit() {
+			data["Library"] = v.libraryData()
+		}
 		f, err := file("/etc/systemd/system/"+unit+".d/10-sandbox.conf", "sandbox.tmpl", data)
 		if err != nil {
 			return nil, err
@@ -52,7 +56,8 @@ func SandboxProperties(v Vhost) ([]string, error) {
 	if err := v.valid(); err != nil {
 		return nil, err
 	}
-	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id})
+	// One-off commands such as archive extracts work on the vhost's own files only.
+	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id, "Library": map[string]string(nil)})
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +115,7 @@ func FPM(v Vhost) (File, error) {
 	data["DBSocket"] = mariadb.Socket
 	data["PHP"] = v.phpSettings
 	data["PostMaxMB"] = max(v.phpSettings.UploadMaxMB, minPostMaxMB)
+	data["LibraryPath"] = v.LibraryPath()
 	return file("/etc/paddock/fpm/"+v.id+".conf", "fpm.tmpl", data)
 }
 

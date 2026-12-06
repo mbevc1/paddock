@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"strings"
 	"text/template"
 
@@ -81,6 +82,8 @@ type Vhost struct {
 	domains       []string
 	pmMaxChildren int
 	phpSettings   PHPSettings
+	// library is the owner's library folder below /srv/www when the vhost reads it.
+	library string
 }
 
 // PHPSettings are the PHP limits a vhost's FPM pool sets with php_admin_value, so the
@@ -149,6 +152,40 @@ func (v Vhost) WithPHP(s PHPSettings, memoryCapMB int) (Vhost, error) {
 	}
 	v.phpSettings = s
 	return v, nil
+}
+
+// LibraryView is where a vhost that reads its owner's library sees it (§19.3).
+const LibraryView = "/srv/lib"
+
+// WithLibrary returns the vhost reading its owner's library, read-only, or not.
+func (v Vhost) WithLibrary(on bool) (Vhost, error) {
+	v.library = ""
+	if !on {
+		return v, nil
+	}
+	dir, _, err := validate.OwnerLibrary(v.ownerID)
+	if err != nil {
+		return Vhost{}, err
+	}
+	v.library = dir
+	return v, nil
+}
+
+// LibraryPath returns where the vhost's PHP sees its owner's library, or "" when it does not
+// read it.
+func (v Vhost) LibraryPath() string {
+	if v.library == "" {
+		return ""
+	}
+	return LibraryView + "/" + path.Base(v.library)
+}
+
+// libraryData is the sandbox's read-only bind of the library, or nil.
+func (v Vhost) libraryData() map[string]string {
+	if v.library == "" {
+		return nil
+	}
+	return map[string]string{"Source": "/srv/www/" + v.library, "Path": v.LibraryPath()}
 }
 
 // PHPSettings returns the vhost's PHP limits.

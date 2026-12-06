@@ -43,6 +43,8 @@ type Vhost struct {
 	PHP        PHPSettings
 	// SuspendedBy is SuspendedByAdmin or SuspendedByOwner while Status is suspended, else "".
 	SuspendedBy string
+	// Library says whether the vhost's PHP reads its owner's library.
+	Library bool
 }
 
 // Who suspended a vhost.
@@ -193,14 +195,14 @@ func (s *Store) Domains(ctx context.Context, n int) ([]Domain, error) {
 }
 
 const vhostColumns = `n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s,
-	suspended_by`
+	suspended_by, library`
 
 func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var v Vhost
 	var created string
 	var suspendedBy sql.NullString
 	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &v.PHPVersion, &v.Status, &created,
-		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy); err != nil {
+		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library); err != nil {
 		return Vhost{}, err
 	}
 	v.SuspendedBy = suspendedBy.String
@@ -288,6 +290,12 @@ func (s *Store) SetVhostSuspension(ctx context.Context, n int, by string) error 
 func (s *Store) SetVhostPHPSettings(ctx context.Context, n int, p PHPSettings) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET php_memory_mb = ?, php_upload_mb = ?, php_exec_s = ? WHERE n = ?`,
 		p.MemoryLimitMB, p.UploadMaxMB, p.MaxExecutionS, n)
+	return affectedOne(res, err, fmt.Sprintf("vhost %d", n))
+}
+
+// SetVhostLibrary records whether the vhost's PHP reads its owner's library.
+func (s *Store) SetVhostLibrary(ctx context.Context, n int, on bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET library = ? WHERE n = ?`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("vhost %d", n))
 }
 

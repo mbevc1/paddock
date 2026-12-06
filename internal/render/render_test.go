@@ -83,6 +83,25 @@ func goldenFiles(t *testing.T) map[string]File {
 		files[name] = pma[i]
 	}
 	files["pma-front"] = must(PMAFront(site))
+
+	lib, err := v.WithLibrary(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	libDropIns, err := SandboxDropIns(lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["library-sandbox-fpm"] = libDropIns[1]
+	files["library-fpm"] = must(FPM(lib))
+	libCron, err := CronUnits(lib, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["library-cron-service"] = libCron[0]
+	if string(libDropIns[0].Data) != string(dropIns[0].Data) {
+		t.Error("the library reached the backend Apache's sandbox")
+	}
 	return files
 }
 
