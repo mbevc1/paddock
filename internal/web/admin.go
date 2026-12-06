@@ -350,12 +350,14 @@ func (s *Server) renameUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("username changed by an admin", "admin", identityFrom(r).User.Username, "from", u.Username, "to", username)
 	note := "An admin changed your username from " + u.Username + " to " + username + ". Sign in with " + username + " from now on."
+	flash := "Renamed " + u.Username + " to " + username + "; they were notified."
 	if u.TOTPSecret != nil {
 		// The app keeps the account name from enrollment; codes depend only on the secret.
 		note += " Your authenticator app still lists " + u.Username + " and its codes still work; rename that entry, or set up the second factor again on the Security page."
+		flash += " Their authenticator app keeps listing " + u.Username + " until they rename the entry or set it up again; its codes still work."
 	}
 	s.notifyUser(ctx, u.ID, "username", note)
-	redirectFlash(w, r, ownerPath(oid), "Renamed "+u.Username+" to "+username+".")
+	redirectFlash(w, r, ownerPath(oid), flash)
 }
 
 // requestReset reports whether the admin asked the user to choose a new password at the next
