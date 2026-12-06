@@ -47,6 +47,7 @@ type Owner struct {
 	ID        int64
 	Name      string
 	CreatedAt time.Time
+	Disabled  bool
 }
 
 // CreateOwner inserts an owner and its limits.
@@ -77,8 +78,8 @@ func (s *Store) CreateOwner(ctx context.Context, name string, l Limits) (Owner, 
 func (s *Store) GetOwner(ctx context.Context, id int64) (Owner, error) {
 	var o Owner
 	var created string
-	err := s.db.QueryRowContext(ctx, `SELECT id, name, created_at FROM owners WHERE id = ?`, id).
-		Scan(&o.ID, &o.Name, &created)
+	err := s.db.QueryRowContext(ctx, `SELECT id, name, created_at, disabled FROM owners WHERE id = ?`, id).
+		Scan(&o.ID, &o.Name, &created, &o.Disabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Owner{}, fmt.Errorf("%w: owner %d", ErrNotFound, id)
 	}
@@ -91,7 +92,7 @@ func (s *Store) GetOwner(ctx context.Context, id int64) (Owner, error) {
 
 // ListOwners returns all owners by ID.
 func (s *Store) ListOwners(ctx context.Context) ([]Owner, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, created_at FROM owners ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, created_at, disabled FROM owners ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +101,7 @@ func (s *Store) ListOwners(ctx context.Context) ([]Owner, error) {
 	for rows.Next() {
 		var o Owner
 		var created string
-		if err := rows.Scan(&o.ID, &o.Name, &created); err != nil {
+		if err := rows.Scan(&o.ID, &o.Name, &created, &o.Disabled); err != nil {
 			return nil, err
 		}
 		if o.CreatedAt, err = parseTime(created); err != nil {
@@ -117,6 +118,12 @@ func (s *Store) RenameOwner(ctx context.Context, id int64, name string) error {
 	if isConstraint(err) {
 		return fmt.Errorf("%w: owner %q exists", ErrConflict, name)
 	}
+	return affectedOne(res, err, "owner")
+}
+
+// SetOwnerDisabled disables or enables an owner.
+func (s *Store) SetOwnerDisabled(ctx context.Context, id int64, disabled bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE owners SET disabled = ? WHERE id = ?`, disabled, id)
 	return affectedOne(res, err, "owner")
 }
 

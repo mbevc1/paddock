@@ -329,6 +329,16 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 	if _, err := rc.write(ak); err != nil {
 		return v, ref, err
 	}
+	// Enabling an owner unlocks before it clears the flag, so only a lock can be missing.
+	owner, err := store.GetOwner(ctx, sv.OwnerID)
+	if err != nil {
+		return v, ref, err
+	}
+	if owner.Disabled {
+		if err := h.run(ctx, usermod, "-G", accessGroups(true), sv.ID); err != nil {
+			return v, ref, h.applyFailed("locking the SFTP account of "+sv.ID, err)
+		}
+	}
 	return v, ref, nil
 }
 

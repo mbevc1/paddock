@@ -272,8 +272,29 @@ func (s *Server) authorize(ctx context.Context, op Op, c *Call, code string) err
 			}
 			return s.gate().Authorize(ctx, c.Actor, code)
 		}
+		if c.Actor.Role == api.RoleOwner {
+			return s.ownerEnabled(ctx, c.Actor.OwnerID)
+		}
 	default:
 		return api.Errorf(api.CodeInternal, "operation has no class")
+	}
+	return nil
+}
+
+// ownerEnabled refuses an owner the agent has disabled, whatever the web process lets in.
+func (s *Server) ownerEnabled(ctx context.Context, ownerID int64) error {
+	if s.Store == nil {
+		return nil
+	}
+	o, err := s.Store.GetOwner(ctx, ownerID)
+	if errors.Is(err, state.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if o.Disabled {
+		return api.Errorf(api.CodeForbidden, "owner %d is disabled", ownerID)
 	}
 	return nil
 }
