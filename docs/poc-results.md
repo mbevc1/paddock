@@ -31,7 +31,7 @@ Fill in each row after running the script on a fresh VM (see `poc/README.md`). P
 | T0.10 PHP application | `10-php-app.sh` | not run | |
 | T0.11 Scale | `11-scale.sh` | not run | |
 | T0.12 Red team | `90-redteam.sh` | not run | |
-| T2.14 slice 1 ID-mapped owner jail | `12-idmap.sh` | PASS on web2, 2026-12-06 | AlmaLinux 9.9, kernel `5.14.0-741.29.1.el9_9`, OpenSSH 9.9p1, util-linux 2.37.4, selinux-policy 38.1.86. See below. |
+| T2.14 slice 1 ID-mapped owner jail | `12-idmap.sh` | PASS on the VM, 2026-12-06 | AlmaLinux 9.9, kernel `5.14.0-741.29.1.el9_9`, OpenSSH 9.9p1, util-linux 2.37.4, selinux-policy 38.1.86. See below. |
 
 ## T0.11 measurements
 
@@ -45,7 +45,7 @@ Fill in each row after running the script on a fresh VM (see `poc/README.md`). P
 
 ## T2.14 slice 1: ID-mapped owner jail
 
-Run on web2 (a Paddock server, not a fresh VM) with the standalone `poc/12-idmap.sh`; 9.4 was not tested.
+Run on the VM, a Paddock server rather than a fresh install, with the standalone `poc/12-idmap.sh`; 9.4 was not tested.
 
 - Through an ID-mapped mount of each vhost's tree, owner account `o99999` listed only its two vhost folders over `internal-sftp`, read a vhost file, and uploaded, renamed and made folders in both. Every new file and folder belonged to the vhost user on disk, had the label policy expects (`restorecon -n` silent) and sat in the vhost's XFS project; the vhost user read the owner's upload; no SELinux denials.
 - `user.max_user_namespaces = 0` refused root; at 1 root created one namespace, and the limit was back at 0 after each window.

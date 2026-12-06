@@ -79,7 +79,7 @@ func TestDBServerUnreachable(t *testing.T) {
 
 func TestDBServerLog(t *testing.T) {
 	e, _, _, _ := activeVhost(t)
-	e.run.On(journalctl, "--unit="+mariadbUnit).Return(system.Result{Stdout: []byte("2026-12-04T03:00:00+0000 web2 mariadbd[1]: ready\n")}, nil)
+	e.run.On(journalctl, "--unit="+mariadbUnit).Return(system.Result{Stdout: []byte("2026-12-04T03:00:00+0000 host mariadbd[1]: ready\n")}, nil)
 	var log DBServerLog
 	if err := e.client(0).Call(context.Background(), "db.server.log", nil, "", struct{}{}, &log); err != nil {
 		t.Fatal(err)

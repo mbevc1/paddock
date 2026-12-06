@@ -67,18 +67,18 @@ func slowLogEnv(t *testing.T, file string) (*env, string) {
 }
 
 func TestReadSlowLog(t *testing.T) {
-	e, dir := slowLogEnv(t, "web2-slow.log")
+	e, dir := slowLogEnv(t, "host-slow.log")
 	var v DBSlowLog
 	if err := e.client(0).Call(context.Background(), "db.server.slowlog", nil, "", struct{}{}, &v); err != nil || !v.Enabled || len(v.Entries) != 0 {
 		t.Fatalf("a missing log = %+v, %v", v, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "web2-slow.log"), []byte(slowLogSample), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "host-slow.log"), []byte(slowLogSample), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.client(0).Call(context.Background(), "db.server.slowlog", nil, "", struct{}{}, &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.File != "/var/lib/mysql/web2-slow.log" || v.Bytes != int64(len(slowLogSample)) || len(v.Entries) != 2 || v.Entries[0].User != "v00002_ro" {
+	if v.File != "/var/lib/mysql/host-slow.log" || v.Bytes != int64(len(slowLogSample)) || len(v.Entries) != 2 || v.Entries[0].User != "v00002_ro" {
 		t.Errorf("log = %+v", v)
 	}
 }
@@ -97,8 +97,8 @@ func TestSlowLogStaysInTheDataDir(t *testing.T) {
 }
 
 func TestTrimSlowLog(t *testing.T) {
-	e, dir := slowLogEnv(t, "web2-slow.log")
-	file := filepath.Join(dir, "web2-slow.log")
+	e, dir := slowLogEnv(t, "host-slow.log")
+	file := filepath.Join(dir, "host-slow.log")
 	if err := os.WriteFile(file, []byte(slowLogSample), 0o600); err != nil {
 		t.Fatal(err)
 	}

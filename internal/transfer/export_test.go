@@ -28,7 +28,7 @@ func fullBackup(t *testing.T, dest *os.Root, bdir, dir string) Manifest {
 		t.Fatal(err)
 	}
 	m := Manifest{Kind: KindFull, VhostN: 12, VhostID: "v00012", Created: time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC),
-		Host: "web2", Version: "0.19.0", Files: res.Entries, Databases: []string{"v00012_app"}}
+		Host: "host", Version: "0.19.0", Files: res.Entries, Databases: []string{"v00012_app"}}
 	if err := WriteManifest(dest, dir, m); err != nil {
 		t.Fatal(err)
 	}

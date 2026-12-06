@@ -87,7 +87,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 
 	m := Manifest{Kind: KindFull, VhostN: 12, VhostID: "v00012", Created: time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC),
-		Host: "web2", Version: "0.13.0", Files: res.Entries, Databases: []string{"v00012_app"}}
+		Host: "host", Version: "0.13.0", Files: res.Entries, Databases: []string{"v00012_app"}}
 	if err := WriteManifest(dest, "one", m); err != nil {
 		t.Fatal(err)
 	}

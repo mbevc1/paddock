@@ -146,7 +146,7 @@ func TestHostSSHKeys(t *testing.T) {
 	e.host.SSHDir = dir
 	var want []HostKeyView
 	for _, name := range []string{"ed25519", "ecdsa"} {
-		line := newSSHKey(t, "root@web2")
+		line := newSSHKey(t, "root@host")
 		pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
 		if err != nil {
 			t.Fatal(err)
