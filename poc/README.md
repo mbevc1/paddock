@@ -30,8 +30,17 @@ vagrant snapshot save clean
 | `10-php-app.sh` | T0.10 | PHP application writing its own files, `open_basedir`, sessions, HTTPS detection |
 | `11-scale.sh` | T0.11 | `create [COUNT]`, reboot, `report`, `cleanup` |
 | `90-redteam.sh` | T0.12 | every attempt from §7.7 |
+| `12-idmap.sh` | T2.14 slice 1 | §19.2 owner SFTP account over ID-mapped mounts: files keep the vhost user, SELinux label and XFS project; the `user.max_user_namespaces` window ends at 0 |
 
 Run them in order after `00-setup.sh`, for example `sudo /vagrant/poc/02-sandbox.sh`. Revert to the `clean` snapshot between runs when a script aborts halfway.
+
+`12-idmap.sh` needs `poc/bin/paddock-idmap`, which creates the ID-mapped mounts because EL9's util-linux cannot. The VM has no Go, so build it on the host before `vagrant rsync`, for the VM's architecture:
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o poc/bin/paddock-idmap ./poc/idmap   # GOARCH=arm64 on aarch64
+```
+
+Run it on a 9.4 VM and on the newest 9.x: kernels from RHEL 9.6 free a mount's user namespace and older ones keep it, and the script checks which by the kernel release.
 
 ## Where the PoC departs from part 1
 

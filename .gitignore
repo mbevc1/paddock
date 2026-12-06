@@ -36,3 +36,4 @@ go.work.sum
 # Build output
 /paddock
 /dist/
+/poc/bin/
