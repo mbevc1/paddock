@@ -227,7 +227,8 @@ func TestAnOpenAdminWindowCountsAsTheCheck(t *testing.T) {
 	wantRedirect(t, b.do("POST", "/admin/owners/3/impersonate", url.Values{"next": {"/sftp"}}), "/sftp?")
 	h.now = h.now.Add(stepUpWindow + time.Minute)
 
-	// The window is open: no code on the forms, and the action runs at once.
+	// The window is open, whether a code or root's command line opened it: no code on the
+	// forms, and the action runs at once.
 	if body := b.do("GET", "/sftp", nil).Body.String(); strings.Contains(body, `name="totp"`) {
 		t.Error("the forms ask for a code while the admin window is open")
 	}
@@ -235,19 +236,31 @@ func TestAnOpenAdminWindowCountsAsTheCheck(t *testing.T) {
 
 	// The window is closed: the forms ask for a code, which opens it.
 	h.agent.on("owner.list", func(_ *api.Actor, totp string, _ json.RawMessage) (any, error) {
-		if totp != "123456" {
+		switch totp {
+		case "123456":
+			return []ops.OwnerView{}, nil
+		case "":
 			return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
 		}
-		return []ops.OwnerView{}, nil
+		return nil, api.Errorf(api.CodeTOTPInvalid, "code rejected")
 	})
 	body := b.do("GET", "/sftp", nil).Body.String()
 	if strings.Count(body, `<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code"`) != 4 {
 		t.Error("the forms do not ask for a code while the admin window is closed")
 	}
-	if body := b.do("POST", "/sftp/library/enable", url.Values{}).Body.String(); !strings.Contains(body, `<form method="post" action="/reauth"`) {
-		t.Error("an admin with a closed window and no code is not sent to the confirm page")
+	body = b.do("POST", "/sftp/library/enable", url.Values{}).Body.String()
+	if !strings.Contains(body, `<form method="post" action="/reauth"`) || strings.Contains(body, `name="password"`) {
+		t.Error("an admin with a closed window and no code does not get the code-only confirm page")
 	}
+	if rec := b.do("POST", "/reauth", url.Values{"password": {ownerPassword}, "next": {"/sftp"}}); rec.Code != http.StatusUnauthorized {
+		t.Errorf("an admin's password passed the confirm page: %d", rec.Code)
+	}
+
+	// A wrong code backs off, so even the right one waits.
+	h.now = h.now.Add(time.Minute)
 	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{"totp": {"000000"}}), "/?error=That+code+did+not+work.")
+	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{"totp": {"123456"}}), "/?error=That+code+did+not+work.")
+	h.now = h.now.Add(time.Minute)
 	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{"totp": {"123456"}}), "/jobs/l1?")
 	if enabled != 2 {
 		t.Errorf("enabled %d times, want 2", enabled)
