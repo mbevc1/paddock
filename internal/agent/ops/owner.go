@@ -176,6 +176,11 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		} else if !errors.Is(err, state.ErrNotFound) {
 			return nil, err
 		}
+		if has, err := store.HasOwnerLibrary(ctx, args.OwnerID); err != nil {
+			return nil, err
+		} else if has {
+			return nil, api.Errorf(api.CodeConflict, "owner %d still has a library; disable it on their SFTP page", args.OwnerID)
+		}
 		err = store.DeleteOwner(ctx, args.OwnerID)
 		if errors.Is(err, state.ErrConflict) {
 			return nil, api.Errorf(api.CodeConflict, "owner %d still has vhosts", args.OwnerID)
@@ -194,6 +199,7 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 	}
 
 	registerOwnerAccounts(r, store, h)
+	registerOwnerLibraries(r, store, h)
 
 	r.Register(agent.Op{Name: "owner.limits.set", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerLimitsArgs](c)

@@ -76,9 +76,10 @@ type Host struct {
 	dumping map[string]bool
 }
 
-// idMapper makes and removes ID-mapped mounts; tests replace it.
+// idMapper makes and removes the mounts of owner jails; tests replace it.
 type idMapper interface {
 	Mount(ctx context.Context, m system.IDMount) error
+	Bind(source, target string) error
 	Unmount(target string) error
 	Reset() error
 }

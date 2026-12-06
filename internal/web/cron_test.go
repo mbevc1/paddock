@@ -119,7 +119,7 @@ func TestCronLogPage(t *testing.T) {
 		return []ops.CronJobView{{ID: 3, Schedule: "every 5m", Script: "public/wp-cron.php", Args: []string{}}}, nil
 	})
 	h.agent.on("cron.log", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return ops.CronLogView{Lines: []string{"2026-11-30T10:00:00+0000 web2 paddock-cron-v00006-3[42]: <b>done</b>"}}, nil
+		return ops.CronLogView{Lines: []string{"2026-11-30T10:00:00+0000 host paddock-cron-v00006-3[42]: <b>done</b>"}}, nil
 	})
 	body := b.do("GET", "/vhosts/v00006/cron/3/log", nil).Body.String()
 	for _, want := range []string{`<h1>Cron log</h1>`, `<code>public/wp-cron.php</code> · every 5m`, `&lt;b&gt;done&lt;/b&gt;`} {

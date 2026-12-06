@@ -18,6 +18,7 @@ import (
 type fakeIDMaps struct {
 	mountinfo string
 	mounts    []system.IDMount
+	binds     []string
 	unmounted []string
 	resets    int
 	fail      error
@@ -30,11 +31,20 @@ func (f *fakeIDMaps) Mount(_ context.Context, m system.IDMount) error {
 		return f.fail
 	}
 	f.mounts = append(f.mounts, m)
+	return f.addMount(m.Target)
+}
+
+func (f *fakeIDMaps) addMount(target string) error {
 	b, err := os.ReadFile(f.mountinfo)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(f.mountinfo, append(b, []byte("99 1 0:1 /v "+m.Target+" rw - xfs /dev/vdb rw\n")...), 0o600)
+	return os.WriteFile(f.mountinfo, append(b, []byte("99 1 0:1 /v "+target+" rw - xfs /dev/vdb rw\n")...), 0o600)
+}
+
+func (f *fakeIDMaps) Bind(source, target string) error {
+	f.binds = append(f.binds, source+" "+target)
+	return f.addMount(target)
 }
 
 func (f *fakeIDMaps) Unmount(target string) error {

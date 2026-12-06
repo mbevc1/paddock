@@ -68,6 +68,19 @@ func (x IDMapper) Mount(ctx context.Context, m IDMount) error {
 	return nil
 }
 
+// Bind mounts source at target as it is, with no ID map and without following a symlink.
+func (IDMapper) Bind(source, target string) error {
+	tree, err := unix.OpenTree(unix.AT_FDCWD, source, unix.OPEN_TREE_CLONE|unix.O_CLOEXEC|unix.AT_SYMLINK_NOFOLLOW)
+	if err != nil {
+		return fmt.Errorf("open_tree %s: %w", source, err)
+	}
+	defer unix.Close(tree)
+	if err := unix.MoveMount(tree, "", unix.AT_FDCWD, target, unix.MOVE_MOUNT_F_EMPTY_PATH); err != nil {
+		return fmt.Errorf("move_mount to %s: %w", target, err)
+	}
+	return nil
+}
+
 // Reset sets the limit to 0, for an agent that stopped while a window was open.
 func (x IDMapper) Reset() error {
 	return os.WriteFile(x.sysctl(), []byte("0"), 0o600)

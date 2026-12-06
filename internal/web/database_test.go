@@ -33,7 +33,7 @@ func TestDatabasePage(t *testing.T) {
 			{VhostID: "v00001", Primary: "shop.example.com", Owner: "Acme Ltd", Databases: 2, Bytes: 5 << 20, Connections: 3, LongestSeconds: 95},
 			{VhostID: "v00002", Primary: "blog.example.org", Owner: "Blue Fox"},
 		}}
-	_, b := databaseHarness(t, st, []string{"2026-12-04T03:00:00+0000 web2 mariadbd[1]: ready for connections"})
+	_, b := databaseHarness(t, st, []string{"2026-12-04T03:00:00+0000 host mariadbd[1]: ready for connections"})
 	body := b.do("GET", "/admin/database", nil).Body.String()
 	wantBody(t, body,
 		`<a href="/admin/database" aria-current="page">Database</a>`,
@@ -193,14 +193,14 @@ func TestDatabaseSettings(t *testing.T) {
 }
 
 func TestDatabaseSlowLog(t *testing.T) {
-	log := ops.DBSlowLog{Enabled: true, File: "/var/lib/mysql/web2-slow.log", Bytes: 2048, Entries: []ops.SlowQuery{
+	log := ops.DBSlowLog{Enabled: true, File: "/var/lib/mysql/host-slow.log", Bytes: 2048, Entries: []ops.SlowQuery{
 		{Time: "241204  3:00:01", User: "v00002_ro", Schema: "v00002_blog", QuerySeconds: 11.5, LockSeconds: 0.25, RowsSent: 10, RowsExamined: 250000,
 			Query: "SELECT * FROM posts WHERE body LIKE '<b>%'"},
 	}}
 	h, b := databaseHarness(t, ops.DBServerStatus{Service: ops.UnitActive, Reachable: true}, []string{})
 	h.agent.on("db.server.slowlog", func(*api.Actor, string, json.RawMessage) (any, error) { return log, nil })
 	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(),
-		"The last 1 entries of <code>/var/lib/mysql/web2-slow.log</code> (2 KB), newest first.",
+		"The last 1 entries of <code>/var/lib/mysql/host-slow.log</code> (2 KB), newest first.",
 		`<td>v00002_ro<br><span class="muted">v00002_blog</span></td>`,
 		`11.50 s<br><span class="muted">0.25 s locked</span>`,
 		`250000 read`,

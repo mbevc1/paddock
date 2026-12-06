@@ -57,10 +57,13 @@ type VhostUsage struct {
 // OwnerUsage is an owner's use against their disk limit (§5: files of all vhosts plus
 // database sizes).
 type OwnerUsage struct {
-	OwnerID    int64        `json:"owner_id"`
-	Vhosts     []VhostUsage `json:"vhosts"`
-	TotalBytes int64        `json:"total_bytes"`
-	LimitBytes int64        `json:"limit_bytes"`
+	OwnerID int64        `json:"owner_id"`
+	Vhosts  []VhostUsage `json:"vhosts"`
+	// LibraryBytes is the library's disk use; Library says whether the owner has one.
+	Library      bool  `json:"library,omitempty"`
+	LibraryBytes int64 `json:"library_bytes,omitempty"`
+	TotalBytes   int64 `json:"total_bytes"`
+	LimitBytes   int64 `json:"limit_bytes"`
 }
 
 // Percent returns the share of the limit in use, rounded down.
@@ -207,6 +210,17 @@ func ownerUsage(ctx context.Context, store *state.Store, ownerID int64, m measur
 		u.Vhosts = append(u.Vhosts, vu)
 		u.TotalBytes += vu.DiskBytes + vu.DBBytes
 	}
+	if u.Library, err = store.HasOwnerLibrary(ctx, ownerID); err != nil {
+		return OwnerUsage{}, err
+	}
+	if u.Library {
+		_, project, err := validate.OwnerLibrary(ownerID)
+		if err != nil {
+			return OwnerUsage{}, err
+		}
+		u.LibraryBytes = m.disk[project]
+		u.TotalBytes += u.LibraryBytes
+	}
 	return u, nil
 }
 
@@ -288,10 +302,23 @@ func enforceOwner(ctx context.Context, store *state.Store, h *Host, ownerID int6
 	return nil
 }
 
-// setWriteLimits freezes (enforce) or releases the owner's vhosts: XFS hard limits at the
-// current size or back at disk_mb, and database write privileges revoked or restored.
+// setWriteLimits freezes (enforce) or releases the owner's vhosts and library: XFS hard limits
+// at the current size or back at disk_mb, and database write privileges revoked or restored.
 func setWriteLimits(ctx context.Context, store *state.Store, h *Host, u OwnerUsage, enforce bool) error {
 	limitMB := u.LimitBytes >> 20
+	if u.Library {
+		_, project, err := validate.OwnerLibrary(u.OwnerID)
+		if err != nil {
+			return err
+		}
+		limit := fmt.Sprintf("limit -p bhard=%dm %d", limitMB, project)
+		if enforce {
+			limit = fmt.Sprintf("limit -p bhard=%dk %d", max(u.LibraryBytes>>10, 1), project)
+		}
+		if err := h.run(ctx, xfsQuota, "-x", "-c", limit, BaseWWW); err != nil {
+			return h.applyFailed("setting the disk limit of the library", err)
+		}
+	}
 	for _, vu := range u.Vhosts {
 		n, err := validate.VhostID(vu.VhostID)
 		if err != nil {
