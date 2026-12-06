@@ -56,11 +56,13 @@
   <text class="s" x="343" y="146" text-anchor="middle">suspended vhost → 503</text>
   <text class="s" x="343" y="163" text-anchor="middle">panel :80 → :8443 redirect</text>
 
-  <rect class="box" x="228" y="232" width="230" height="86" rx="6"/>
+  <rect class="box" x="228" y="232" width="230" height="120" rx="6"/>
   <text class="t" x="343" y="252" text-anchor="middle">sshd (internal-sftp)</text>
   <text class="m" x="343" y="270" text-anchor="middle">group paddock-sftp · :22</text>
-  <text class="m" x="343" y="287" text-anchor="middle">chroot /srv/jail/&lt;vhost&gt;</text>
-  <text class="s" x="343" y="306" text-anchor="middle">disabled owner's accounts refused</text>
+  <text class="m" x="343" y="287" text-anchor="middle">chroot /srv/jail/&lt;vhost|owner&gt;</text>
+  <text class="s" x="343" y="306" text-anchor="middle">owner account: every vhost as an</text>
+  <text class="s" x="343" y="323" text-anchor="middle">ID-mapped mount, and lib/</text>
+  <text class="s" x="343" y="340" text-anchor="middle">disabled owner's accounts refused</text>
 
   <rect class="box" x="228" y="440" width="230" height="128" rx="6"/>
   <text class="t" x="343" y="461" text-anchor="middle">paddock web</text>
@@ -99,8 +101,8 @@
   <text class="m" x="993" y="91" text-anchor="middle">user paddock-pma · 127.64.0.0:81</text>
   <text class="s" x="993" y="110" text-anchor="middle">one-time sign-in token, redeemed by the web</text>
 
-  <rect class="sandbox" x="826" y="148" width="350" height="170" rx="8" opacity="0.6"/>
-  <rect class="sandbox" x="818" y="140" width="350" height="170" rx="8"/>
+  <rect class="sandbox" x="826" y="148" width="350" height="187" rx="8" opacity="0.6"/>
+  <rect class="sandbox" x="818" y="140" width="350" height="187" rx="8"/>
   <text class="t" x="834" y="161">vhost v00001</text>
   <text class="m" x="1152" y="161" text-anchor="end">one per vhost</text>
 
@@ -119,6 +121,7 @@
   <text class="m" x="993" y="257" text-anchor="middle">/srv/www/v00001 · the site's files</text>
   <text class="s" x="993" y="283" text-anchor="middle">runs as v00001 · private /tmp · own processes only</text>
   <text class="s" x="993" y="299" text-anchor="middle">owner's CPU, memory, task caps · cron runs here</text>
+  <text class="s" x="993" y="315" text-anchor="middle">owner's library read-only, if turned on</text>
 
   <rect class="box" x="818" y="440" width="350" height="150" rx="6"/>
   <text class="t" x="993" y="461" text-anchor="middle">systemd units and config files</text>
@@ -143,9 +146,9 @@
   <text class="lbl" x="191" y="258" text-anchor="middle">SFTP</text>
 
   <line class="data" x1="458" y1="253" x2="832" y2="253" marker-end="url(#ad)"/>
-  <text class="lbl" x="628" y="245" text-anchor="middle">bind mount of the files</text>
+  <text class="lbl" x="628" y="245" text-anchor="middle">bind or ID-mapped mount of the files</text>
 
-  <path class="data" d="M880 318 V366 H740" marker-end="url(#ad)"/>
+  <path class="data" d="M880 327 V366 H740" marker-end="url(#ad)"/>
   <text class="lbl" x="810" y="358" text-anchor="middle">SQL via socket</text>
 
   <line class="data" x1="156" y1="494" x2="226" y2="494" marker-end="url(#ad)"/>
@@ -163,7 +166,7 @@
   <text class="lbl-c" x="778" y="533" text-anchor="middle">write, test,</text>
   <text class="lbl-c" x="778" y="546" text-anchor="middle">reload</text>
 
-  <line class="ctl dash" x1="1000" y1="440" x2="1000" y2="320" marker-end="url(#ac)"/>
+  <line class="ctl dash" x1="1000" y1="440" x2="1000" y2="337" marker-end="url(#ac)"/>
   <text class="lbl-c" x="1008" y="384">starts, reloads, stops</text>
 
   <line class="ctl" x1="628" y1="590" x2="628" y2="615" marker-end="url(#ac)"/>
