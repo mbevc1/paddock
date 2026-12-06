@@ -263,9 +263,11 @@ func TestImpersonationRecordsBothIdentities(t *testing.T) {
 	if b.cookie == before {
 		t.Error("session not rotated when impersonation started")
 	}
-	if rec := b.do("GET", "/vhosts/"+v.ID, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Acting as owner") {
+	rec := b.do("GET", "/vhosts/"+v.ID, nil)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("impersonated vhost page = %d", rec.Code)
 	}
+	wantBody(t, rec.Body.String(), "Acting as owner <strong>Acme</strong> &lt;alice&gt; ["+itoa(o.ID)+"].")
 	if rec := b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"app"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("impersonated db.create = %d %.300s", rec.Code, rec.Body.String())
 	}
