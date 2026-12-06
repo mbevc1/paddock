@@ -2129,3 +2129,24 @@ func TestVhostPageChangesTheSFTPPassword(t *testing.T) {
 		t.Errorf("access.password args = %+v", got)
 	}
 }
+
+func TestOwnersPageShowsMFA(t *testing.T) {
+	ctx := context.Background()
+	h, b := adminOverviewHarness(t)
+	alice := h.user("alice", store.RoleOwner, 3)
+	h.user("bob", store.RoleOwner, 3)
+	carol := h.user("carol", store.RoleOwner, 4)
+	for _, u := range []store.User{alice, carol} {
+		if err := h.store.SetTOTPSecret(ctx, u.ID, []byte("0123456789abcdefghij")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(),
+		`<span class="badge warn" title="MFA set for 1 of 2 users">MFA 1/2</span>`,
+		`<span class="badge active" title="MFA set for 1 of 1 users">MFA</span>`)
+
+	if err := h.store.SetTOTPSecret(ctx, carol.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(), `<span class="badge failed" title="MFA set for 0 of 1 users">no MFA</span>`)
+}

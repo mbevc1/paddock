@@ -49,7 +49,7 @@
   <h2>{{if eq $st.Service "inactive"}}Start{{else}}Restart{{end}}</h2>
   <form method="post" action="/admin/database" class="inline" data-confirm="{{if eq $st.Service "inactive"}}Start MariaDB?{{else}}Restart MariaDB? Every vhost loses its database connections for a few seconds.{{end}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code">{{end}}
     <button type="submit" name="action" value="restart" class="warn">{{if eq $st.Service "inactive"}}Start MariaDB{{else}}Restart MariaDB{{end}}</button>
   </form>
   {{if ne $st.Service "inactive"}}<p class="muted">A restart drops every open connection, so sites may show database errors until MariaDB answers again, usually within seconds. The log below shows how it went.</p>{{end}}
@@ -75,7 +75,7 @@
     </tbody>
   </table>
   {{if $.Can "dbserver.manage"}}<div class="inline">
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code">{{end}}
     <label class="check"><input type="checkbox" name="restart"> Restart MariaDB after saving</label>
     <button type="submit" name="action" value="settings">Save</button>
   </div>

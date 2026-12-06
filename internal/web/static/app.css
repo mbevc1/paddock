@@ -192,6 +192,7 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
 @media (max-width: 60rem) {
   .wider-only { display: none; }
   td code, td a { white-space: normal; overflow-wrap: anywhere; }
+  td a.name { overflow-wrap: break-word; }
   td code.id { white-space: nowrap; }
 }
 

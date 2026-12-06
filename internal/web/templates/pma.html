@@ -31,7 +31,7 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{if $v.Enabled}}<input type="hidden" name="hostname" value="{{$d.Hostname}}">
     {{else}}<label>Hostname <input name="hostname" value="{{$d.Hostname}}" required autocomplete="off" spellcheck="false"></label>{{end}}
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code">{{end}}
     {{if $v.Enabled}}<button type="submit" name="action" value="enable" class="secondary">Apply again</button>
     <button type="submit" name="action" value="disable" class="warn">Disable</button>
     {{else}}<button type="submit" name="action" value="enable">Enable</button>{{end}}
@@ -54,7 +54,7 @@
   {{if .Can "pma.manage"}}
   <form method="post" action="/admin/phpmyadmin" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="TOTP code" autocomplete="one-time-code">{{end}}
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code">{{end}}
     <button type="submit" name="action" value="check" class="secondary">Check now</button>
     {{if and $v.Current $v.UpdateAvailable (not $v.UpdatePHPMissing)}}<button type="submit" name="action" value="update">Update to {{$v.Latest}}</button>{{end}}
     {{with $v.Previous}}<button type="submit" name="action" value="rollback" class="warn">Roll back to {{.}}</button>{{end}}
