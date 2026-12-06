@@ -70,7 +70,7 @@ Bootstrap is safe to rerun: it changes only what differs and prints no secrets a
 4. **Create an owner** under Admin → Owners. The panel shows the owner's password once; pass it on securely. Set the owner's limits there, and require two-factor sign-in if you want it.
 5. **As the owner,** change the password and set up two-factor sign-in under Security, then create a vhost under Vhosts with its domain, PHP version and, optionally, an empty database.
 6. **Point the domain's DNS** at the server. The front Apache obtains a Let's Encrypt certificate for it once the name resolves.
-7. **Upload the site** through an SFTP account added on the vhost's page, into `public/`. SCP clients work too, since they use the SFTP protocol; there is no shell or FTP access.
+7. **Upload the site** through an SFTP account added on the vhost's page, into `public/`, or through the owner's SFTP page, whose one account reaches every vhost of the owner as a folder named after its primary domain. SCP clients work too, since they use the SFTP protocol; there is no shell or FTP access.
 
 ## phpMyAdmin
 
@@ -147,7 +147,7 @@ Run these as root on the server:
 | `paddock admin unlock -for DURATION NAME` | Let an admin run admin actions without a TOTP code for up to 24 hours, for example `-for 8h`. Anyone with the admin's password can act as that admin meanwhile. |
 | `paddock admin lock NAME` | End that window early; the next admin action asks for a TOTP code. |
 | `paddock admin reset-password NAME` | Set a new password for a panel user and end their sessions. |
-| `paddock owner-account create OWNER [--key FILE]` | Give the owner named OWNER an SFTP account, `o` plus the owner's ID in five digits, with the public keys in FILE. It is locked while the owner is disabled. Its jail holds a folder per vhost of the owner, named after the vhost's primary domain, in which files appear owned by the account and are stored as the vhost's user. |
+| `paddock owner-account create OWNER [--key FILE]` | Give the owner named OWNER an SFTP account, as the owner's SFTP page in the panel does, `o` plus the owner's ID in five digits, with the public keys in FILE. It is locked while the owner is disabled. Its jail holds a folder per vhost of the owner, named after the vhost's primary domain, in which files appear owned by the account and are stored as the vhost's user. |
 | `paddock owner-account remove OWNER` | Remove the owner's SFTP account: its sessions end and its jail and keys are deleted. |
 | `paddock reconcile -all` | Re-render and re-apply every vhost from Paddock's state. |
 | `paddock backup …` | Back up and restore; see [Backups](#backups). |

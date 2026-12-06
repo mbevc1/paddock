@@ -490,12 +490,13 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 		"/vhosts/v00001/dumps/delete", "/vhosts/v00001/dumps/download",
 		"/vhosts/v00001/files/extract", "/vhosts/v00001/files/download", "/vhosts/v00001/files/delete",
 		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/access/password", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
+		"/sftp", "/sftp/delete", "/sftp/password", "/sftp/keys", "/sftp/keys/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})
 		body := rec.Body.String()
 		repeats := strings.Contains(body, `<input type="hidden" name="action" value="`+path+`">`)
 		secret := path == "/security/password" || path == "/security/totp/confirm" || path == "/vhosts/v00001/access" ||
-			path == "/vhosts/v00001/access/password"
+			path == "/vhosts/v00001/access/password" || path == "/sftp" || path == "/sftp/password"
 		if rec.Code != http.StatusOK || !strings.Contains(body, `<form method="post" action="/reauth"`) || repeats == secret {
 			t.Errorf("POST %s = %d, repeats %v, want the confirm page repeating it %v", path, rec.Code, repeats, !secret)
 		}
@@ -2119,6 +2120,9 @@ func TestVhostPageChangesTheSFTPPassword(t *testing.T) {
 	if !strings.Contains(body, `<form method="post" action="/vhosts/v00006/access/password" class="inline">`) ||
 		!strings.Contains(body, `<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>`) {
 		t.Fatal("the vhost page lacks the SFTP password form")
+	}
+	if !strings.Contains(body, `One <a href="/sftp">owner SFTP account</a> can also reach all your vhosts at once.`) {
+		t.Error("the vhost page does not point to the owner SFTP account")
 	}
 	var got ops.AccessPasswordArgs
 	h.agent.on("access.password", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {

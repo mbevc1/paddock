@@ -65,6 +65,12 @@ func (s *Store) AddOwnerAccountKey(ctx context.Context, ownerID int64, publicKey
 	return err
 }
 
+// RemoveOwnerAccountKey forgets one key of the owner's account.
+func (s *Store) RemoveOwnerAccountKey(ctx context.Context, ownerID int64, fingerprint string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM owner_account_keys WHERE owner_id = ? AND fingerprint = ?`, ownerID, fingerprint)
+	return affectedOne(res, err, "key "+fingerprint)
+}
+
 // ListOwnerAccountKeys returns the keys of the owner's account, oldest first.
 func (s *Store) ListOwnerAccountKeys(ctx context.Context, ownerID int64) ([]SSHKey, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, public_key, fingerprint FROM owner_account_keys WHERE owner_id = ? ORDER BY id`, ownerID)

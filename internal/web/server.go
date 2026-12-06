@@ -129,6 +129,7 @@ func (s *Server) routes(rt *Router) {
 	}})
 	s.authRoutes(rt)
 	s.ownerRoutes(rt)
+	s.ownerAccountRoutes(rt)
 	s.adminRoutes(rt)
 	s.pmaRoutes(rt)
 	s.backupRoutes(rt)

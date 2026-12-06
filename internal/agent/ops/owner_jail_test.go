@@ -79,7 +79,7 @@ func TestOwnerJailFollowsTheOwnersVhosts(t *testing.T) {
 	}
 
 	var view OwnerAccountView
-	if err := e.client(0).Call(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, &view); err != nil {
+	if err := e.client(0).Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, &view); err != nil {
 		t.Fatal(err)
 	}
 	jail := filepath.Join(e.root, "srv/jail/o00001")
@@ -124,7 +124,7 @@ func TestOwnerJailFollowsTheOwnersVhosts(t *testing.T) {
 	}
 
 	// Removing the account unmounts what is left before it removes the jail.
-	if err := e.client(0).Call(ctx, "owner.account.delete", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
+	if err := e.client(0).Await(ctx, "owner.account.delete", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(maps.unmounted, filepath.Join(jail, "shop.example.com")) {
@@ -142,7 +142,7 @@ func TestOwnerAccountCreateUndoesAFailedMount(t *testing.T) {
 		t.Fatalf("create: %+v", v)
 	}
 	e.host.IDMaps.(*fakeIDMaps).fail = errors.New("mount_setattr: invalid argument")
-	if err := e.client(0).Call(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err == nil {
+	if err := e.client(0).Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err == nil {
 		t.Fatal("create succeeded although the mount failed")
 	}
 	if _, err := e.store.GetOwnerAccount(ctx, o.ID); !errors.Is(err, state.ErrNotFound) {

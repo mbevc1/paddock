@@ -1,0 +1,61 @@
+{{define "content"}}{{$p := .}}{{$d := .Data}}
+<h1>SFTP account</h1>
+<p>One SFTP login for all your vhosts: each is a folder named after its primary domain. What you upload belongs to that vhost's site, as if its own account had uploaded it. There is no shell access.</p>
+{{if not ($p.Can "access.manage")}}<p class="muted">You may not manage SFTP accounts.</p>
+{{else if $d.Exists}}
+<section>
+  <h2>Connect</h2>
+  <div class="connect">
+    <p>Account <code>{{$d.Account}}</code>, server <code>{{$d.Host}}</code>, port 22. A site's web root is the <code>public/</code> folder in its vhost's folder.</p>
+    <pre class="wrap"><code>sftp {{$d.Account}}@{{$d.Host}}</code></pre>
+    {{with $d.Folders}}<pre class="wrap"><code>scp -r ./* {{$d.Account}}@{{$d.Host}}:{{index . 0}}/public/</code></pre>{{end}}
+    {{with $d.HostKeys}}
+    <p class="muted">On the first connection, check that the client shows one of these server fingerprints:</p>
+    <ul class="items">{{range .}}<li><span class="badge">{{.Type}}</span> <code>{{.Fingerprint}}</code></li>{{end}}</ul>
+    {{end}}
+  </div>
+  <h3>Folders</h3>
+  <ul class="items">{{range $d.Folders}}<li><code>{{.}}/</code></li>{{else}}<li class="muted">No vhosts yet. Each new vhost appears here as a folder.</li>{{end}}</ul>
+</section>
+<section>
+  <h2>Password</h2>
+  <form method="post" action="/sftp/password" class="inline">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+    <label>New password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+    <button type="submit" class="secondary">Change password</button>
+  </form>
+  <p class="muted">12 or more characters. An account with only keys starts taking the password too.</p>
+</section>
+<section>
+  <h2>SSH keys</h2>
+  <ul class="items">{{range $d.Keys}}<li><code>{{.Fingerprint}}</code>
+    <span class="actions"><form method="post" action="/sftp/keys/remove" class="inline" data-confirm="Remove key {{.Fingerprint}}?">
+      <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="key" value="{{.PublicKey}}">
+      <button type="submit" class="danger small">Remove</button></form></span>
+  </li>{{else}}<li class="muted">No keys.</li>{{end}}</ul>
+  <form method="post" action="/sftp/keys" class="stack">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+    <label>Public key <textarea name="key" rows="2" required></textarea></label>
+    <button type="submit">Add key</button>
+  </form>
+</section>
+<section>
+  <h2>Remove</h2>
+  <p class="muted">Removing the account ends its SFTP logins and drops its keys; the sites' files and their own SFTP accounts stay.</p>
+  <form method="post" action="/sftp/delete" class="inline" data-confirm="Remove SFTP account {{$d.Account}} and its keys?">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger">Remove account</button>
+  </form>
+</section>
+{{else}}
+<section>
+  <h2>Create</h2>
+  <p>The account will be <code>{{$d.Account}}</code>. Give it a password, a public key, or both.</p>
+  <form method="post" action="/sftp" class="stack">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+    <label>Password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+    <label>Public key <textarea name="key" rows="2"></textarea></label>
+    <button type="submit">Create account</button>
+  </form>
+</section>
+{{end}}
+{{end}}
