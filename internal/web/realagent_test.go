@@ -423,3 +423,39 @@ func TestDisablingAnOwnerSignsTheirUsersOut(t *testing.T) {
 	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(), `action="`+page+`/enable"`)
 	wantRedirect(t, b.do("POST", page+"/enable", url.Values{"next": {"/admin/owners"}}), "/admin/owners?flash=")
 }
+
+func TestRenamingAnOwnerAndTheirUser(t *testing.T) {
+	ctx := context.Background()
+	rh := newRealHarness(t)
+	rh.now = time.Now()
+	o, _ := rh.ownerWithVhost("Acme", "alice", "a.example.com")
+	rh.user("bob", store.RoleOwner, o.ID)
+	b := rh.adminBrowser()
+	page := "/admin/owners/" + itoa(o.ID)
+
+	wantRedirect(t, b.do("POST", page+"/name", url.Values{"name": {"Acme Ltd"}}), page+"?flash=")
+	if got, _ := rh.state.GetOwner(ctx, o.ID); got.Name != "Acme Ltd" {
+		t.Errorf("owner name = %q", got.Name)
+	}
+	wantRedirect(t, b.do("POST", page+"/name", url.Values{"name": {" "}}), page+"?error=")
+
+	alice := mustUser(t, rh.store, "alice")
+	path := page + "/users/" + itoa(alice.ID) + "/username"
+	wantRedirect(t, b.do("POST", path, url.Values{"username": {"bob"}}), page+"?error=")
+	wantRedirect(t, b.do("POST", path, url.Values{"username": {"Not Valid"}}), page+"?error=")
+	wantRedirect(t, b.do("POST", path, url.Values{"username": {"alice.smith"}}), page+"?flash=")
+	if u, err := rh.store.GetUser(ctx, alice.ID); err != nil || u.Username != "alice.smith" {
+		t.Errorf("user = %+v, %v", u, err)
+	}
+	notes, _ := rh.store.RecentNotifications(ctx, alice.ID, 5)
+	if len(notes) == 0 || notes[0].Kind != "username" || !strings.Contains(notes[0].Message, "alice.smith") {
+		t.Errorf("notifications = %+v", notes)
+	}
+	wantRedirect(t, rh.browser().login("alice.smith", ownerPassword), "/dashboard")
+
+	rh.ownerWithVhost("Other", "carol", "c.example.com")
+	carol := mustUser(t, rh.store, "carol")
+	if rec := b.do("POST", page+"/users/"+itoa(carol.ID)+"/username", url.Values{"username": {"x-carol"}}); rec.Code != http.StatusNotFound {
+		t.Errorf("renamed another owner's user: %d", rec.Code)
+	}
+}

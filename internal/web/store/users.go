@@ -152,6 +152,15 @@ func (s *Store) SetAdminLoginTOTP(ctx context.Context, id int64, on bool) error 
 	return affectedOne(res, err, fmt.Sprintf("admin user %d", id))
 }
 
+// SetUsername renames a user; sessions, identities and records refer to users by ID.
+func (s *Store) SetUsername(ctx context.Context, id int64, username string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET username = ? WHERE id = ?`, username, id)
+	if isConstraint(err) {
+		return fmt.Errorf("%w: user %q", ErrConflict, username)
+	}
+	return affectedOne(res, err, fmt.Sprintf("user %d", id))
+}
+
 // SetDisabled enables or disables a user.
 func (s *Store) SetDisabled(ctx context.Context, id int64, disabled bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE users SET disabled = ? WHERE id = ?`, disabled, id)
