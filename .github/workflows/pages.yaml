@@ -13,8 +13,8 @@ permissions: {}
 
 env:
   # How many releases the dnf repository keeps. Pages sites are limited to 1 GB, and each release
-  # adds about 11 MB of RPMs (§14.1); older RPMs stay on the Releases page.
-  KEEP_RELEASES: 22
+  # adds about 12 MB of RPMs (§14.1); older RPMs stay on the Releases page.
+  KEEP_RELEASES: 33
 
 jobs:
   build:
