@@ -492,8 +492,8 @@ func ReconcileOnVersionChange(ctx context.Context, store *state.Store, h *Host, 
 	return store.SetReconciledVersion(ctx, version)
 }
 
-// reconcileOwnerAccount restores the owner account's jail, keys and login slice, and its lock
-// while the owner is disabled. Like vhosts, it does not recreate the Linux user.
+// reconcileOwnerAccount restores the owner account's jail and its mounts, keys and login slice,
+// and its lock while the owner is disabled. Like vhosts, it does not recreate the Linux user.
 func reconcileOwnerAccount(ctx context.Context, store *state.Store, rc *reconciler, ownerID int64) error {
 	h := rc.h
 	name, _, err := validate.OwnerAccount(ownerID)
@@ -542,5 +542,5 @@ func reconcileOwnerAccount(ctx context.Context, store *state.Store, rc *reconcil
 			return h.applyFailed("locking "+name, err)
 		}
 	}
-	return nil
+	return syncOwnerJail(ctx, store, h, ownerID)
 }

@@ -64,6 +64,8 @@ type Host struct {
 	Version string
 	// Zone is the time zone backup plans' schedules are read in; nil means the server's.
 	Zone *time.Location
+	// IDMaps makes the ID-mapped mounts of owner jails; nil uses system.IDMapper.
+	IDMaps idMapper
 
 	// mu serializes host changes, so two operations never interleave edits and reloads of
 	// shared services such as the front Apache.
@@ -72,6 +74,20 @@ type Host struct {
 	activated map[string]string
 	// dumping holds the vhosts with an import or export running; guarded by mu.
 	dumping map[string]bool
+}
+
+// idMapper makes and removes ID-mapped mounts; tests replace it.
+type idMapper interface {
+	Mount(ctx context.Context, m system.IDMount) error
+	Unmount(target string) error
+	Reset() error
+}
+
+func (h *Host) idMaps() idMapper {
+	if h.IDMaps == nil {
+		return system.IDMapper{}
+	}
+	return h.IDMaps
 }
 
 func (h *Host) now() time.Time {

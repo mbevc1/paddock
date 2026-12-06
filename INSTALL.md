@@ -147,7 +147,7 @@ Run these as root on the server:
 | `paddock admin unlock -for DURATION NAME` | Let an admin run admin actions without a TOTP code for up to 24 hours, for example `-for 8h`. Anyone with the admin's password can act as that admin meanwhile. |
 | `paddock admin lock NAME` | End that window early; the next admin action asks for a TOTP code. |
 | `paddock admin reset-password NAME` | Set a new password for a panel user and end their sessions. |
-| `paddock owner-account create OWNER [--key FILE]` | Give the owner named OWNER an SFTP account, `o` plus the owner's ID in five digits, with the public keys in FILE. It is locked while the owner is disabled. Its jail stays empty for now: mounting the owner's vhosts in it comes in a later version. |
+| `paddock owner-account create OWNER [--key FILE]` | Give the owner named OWNER an SFTP account, `o` plus the owner's ID in five digits, with the public keys in FILE. It is locked while the owner is disabled. Its jail holds a folder per vhost of the owner, named after the vhost's primary domain, in which files appear owned by the account and are stored as the vhost's user. |
 | `paddock owner-account remove OWNER` | Remove the owner's SFTP account: its sessions end and its jail and keys are deleted. |
 | `paddock reconcile -all` | Re-render and re-apply every vhost from Paddock's state. |
 | `paddock backup …` | Back up and restore; see [Backups](#backups). |

@@ -31,8 +31,7 @@ type OwnerAccountView struct {
 	Keys    int    `json:"keys"`
 }
 
-// registerOwnerAccounts adds owner.account.create and owner.account.delete, for root. The jail
-// holds nothing until the ID-mapped mounts of the owner's vhosts arrive (§19.2).
+// registerOwnerAccounts adds owner.account.create and owner.account.delete, for root.
 func registerOwnerAccounts(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "owner.account.create", Class: agent.ClassRoot, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
@@ -63,7 +62,8 @@ func ownerNamed(ctx context.Context, store *state.Store, name string) (state.Own
 }
 
 // createOwnerAccount adds the owner's Linux user in paddock-sftp, locked when the owner is
-// disabled, its empty jail, keys and login slice. Every step is undone on failure.
+// disabled, its jail with the owner's vhosts mounted (§19.2), keys and login slice. Every step
+// is undone on failure.
 func createOwnerAccount(ctx context.Context, store *state.Store, h *Host, args OwnerAccountArgs) (OwnerAccountView, error) {
 	type key struct{ line, fp string }
 	keys := make([]key, 0, len(args.Keys))
@@ -169,6 +169,10 @@ func createOwnerAccount(ctx context.Context, store *state.Store, h *Host, args O
 	if err := step("reloading systemd", systemctl, "daemon-reload"); err != nil {
 		return fail(err)
 	}
+	undo.add(func(context.Context) error { return unmountOwnerJail(h, name) })
+	if err := syncOwnerJail(ctx, store, h, o.ID); err != nil {
+		return fail(err)
+	}
 	return OwnerAccountView{Owner: o.Name, OwnerID: o.ID, Account: name, UID: uid, Keys: len(lines)}, nil
 }
 
@@ -195,6 +199,9 @@ func deleteOwnerAccount(ctx context.Context, store *state.Store, h *Host, owner 
 		return h.applyFailed("locking "+name, err)
 	}
 	if err := endSessionsOf(ctx, h, uid, name); err != nil {
+		return err
+	}
+	if err := unmountOwnerJail(h, name); err != nil {
 		return err
 	}
 	if err := h.FS.RemoveTree(BaseJail, name); err != nil {
