@@ -65,3 +65,24 @@ document.querySelectorAll("form[data-autosubmit]").forEach(function (form) {
   "use strict";
   form.submit();
 });
+
+// Switch the theme at once and keep it in the cookie the server renders pages from; without
+// script the buttons post the choice instead.
+document.querySelectorAll(".theme-switch").forEach(function (form) {
+  "use strict";
+  var buttons = form.querySelectorAll("button[name=theme]");
+  buttons.forEach(function (button) {
+    button.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      var theme = button.value;
+      if (theme === "system") {
+        document.documentElement.removeAttribute("data-theme");
+        document.cookie = "theme=; Path=/; Max-Age=0; Secure; SameSite=Lax";
+      } else {
+        document.documentElement.setAttribute("data-theme", theme);
+        document.cookie = "theme=" + theme + "; Path=/; Max-Age=31536000; Secure; SameSite=Lax";
+      }
+      buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b === button)); });
+    });
+  });
+});
