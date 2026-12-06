@@ -418,10 +418,15 @@ func TestDisablingAnOwnerSignsTheirUsersOut(t *testing.T) {
 	wantRedirect(t, rh.browser().login("alice", ownerPassword), "/dashboard")
 
 	list := b.do("GET", "/admin/owners", nil).Body.String()
-	wantBody(t, list, `action="`+page+`/disable"`, `<input type="hidden" name="next" value="/admin/owners">`)
+	wantBody(t, list, `action="`+page+`/disable"`, `<input type="hidden" name="next" value="/admin/owners">`, `action="`+page+`/impersonate"`)
 	wantRedirect(t, b.do("POST", page+"/disable", url.Values{"next": {"/admin/owners"}}), "/admin/owners?flash=")
-	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(), `action="`+page+`/enable"`)
+	list = b.do("GET", "/admin/owners", nil).Body.String()
+	wantBody(t, list, `action="`+page+`/enable"`)
+	if strings.Contains(list, page+"/impersonate") {
+		t.Error("the list offers to act as a disabled owner")
+	}
 	wantRedirect(t, b.do("POST", page+"/enable", url.Values{"next": {"/admin/owners"}}), "/admin/owners?flash=")
+	wantRedirect(t, b.do("POST", page+"/impersonate", url.Values{}), "/dashboard")
 }
 
 func TestRenamingAnOwnerAndTheirUser(t *testing.T) {
