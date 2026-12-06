@@ -315,6 +315,10 @@ func createVhostAs(ctx context.Context, store *state.Store, h *Host, actor *api.
 		undo.run(ctx)
 		return "", err
 	}
+	// The vhost stands without its owner jail mount; the next sync or reconcile adds it.
+	if err := syncOwnerJail(ctx, store, h, sv.OwnerID); err != nil {
+		h.logger().Error("mounting a new vhost in its owner's jail failed", "vhost", sv.ID, "err", err)
+	}
 	return sv.ID, nil
 }
 
@@ -540,6 +544,9 @@ func (h *Host) stopUnit(ctx context.Context, unit string) error {
 
 func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, v render.Vhost) error {
 	id, uid := sv.ID, strconv.Itoa(sv.UID)
+	if err := unmountVhostFromOwnerJail(ctx, store, h, sv); err != nil {
+		return err
+	}
 	for _, unit := range []string{v.HTTPDUnit(), v.FPMUnit(), v.JailMountUnit()} {
 		if err := h.stopUnit(ctx, unit); err != nil {
 			return err

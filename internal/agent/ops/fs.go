@@ -160,19 +160,30 @@ func (f *HostFS) RemoveTree(base, rel string) error {
 
 // mountedBelow returns a mount point at or below hostPath, or "".
 func (f *HostFS) mountedBelow(hostPath string) (string, error) {
+	mounts, err := f.mountsBelow(hostPath)
+	if len(mounts) == 0 {
+		return "", err
+	}
+	return mounts[0], err
+}
+
+// mountsBelow returns the mount points at or below hostPath, with Root in front as the mount
+// table has it.
+func (f *HostFS) mountsBelow(hostPath string) ([]string, error) {
 	info := f.MountInfo
 	if info == "" {
 		info = "/proc/self/mountinfo"
 	}
 	file, err := os.Open(info) // #nosec G304 -- the mount table path is fixed or set by tests.
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer file.Close()
 	full := filepath.Join(f.Root, hostPath)
 	if f.Root == "" {
 		full = hostPath
 	}
+	var out []string
 	sc := bufio.NewScanner(file)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	for sc.Scan() {
@@ -182,10 +193,43 @@ func (f *HostFS) mountedBelow(hostPath string) (string, error) {
 		}
 		mp := unescapeMount(fields[4])
 		if mp == full || strings.HasPrefix(mp, full+"/") {
-			return mp, nil
+			out = append(out, mp)
 		}
 	}
-	return "", sc.Err()
+	return out, sc.Err()
+}
+
+// ListDirs returns the names of the directories directly in base/rel, not following symlinks;
+// a missing base/rel has none.
+func (f *HostFS) ListDirs(base, rel string) ([]string, error) {
+	if err := checkRel(rel); err != nil {
+		return nil, err
+	}
+	r, err := f.open(base)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	d, err := r.Open(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.Type().IsDir() {
+			out = append(out, e.Name())
+		}
+	}
+	return out, nil
 }
 
 // unescapeMount decodes the octal escapes (\040 for space) the kernel uses in mountinfo.

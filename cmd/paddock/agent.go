@@ -79,6 +79,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	}
 	log.Info("agent listening", "socket", *socket, "version", version)
 	go func() {
+		ops.RestoreOwnerJails(ctx, store, host, log)
 		if err := ops.ReconcileOnVersionChange(ctx, store, host, version); err != nil {
 			log.Error("reconciling for a new version failed", "err", err)
 		}

@@ -73,8 +73,8 @@ func describeOwnerAccount(v ops.OwnerAccountView) string {
 	if v.Keys == 1 {
 		keys = "1 key"
 	}
-	return fmt.Sprintf("Created SFTP account %s (UID %d) for owner %s with %s. Its jail, /srv/jail/%s, stays\n"+
-		"empty until the agent mounts the owner's vhosts in it, which a later version adds.",
+	return fmt.Sprintf("Created SFTP account %s (UID %d) for owner %s with %s. Its jail, /srv/jail/%s, holds\n"+
+		"a folder per vhost of the owner, named after the vhost's primary domain.",
 		v.Account, v.UID, v.Owner, keys, v.Account)
 }
 
