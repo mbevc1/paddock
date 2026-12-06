@@ -30,6 +30,14 @@ type Page struct {
 	Unlocked bool
 	// Theme is this browser's choice of system, light or dark.
 	Theme string
+	// Acting names the owner an admin acts as, for the banner.
+	Acting *ActingAs
+}
+
+// ActingAs is the owner an admin acts as; Name is empty when it could not be read.
+type ActingAs struct {
+	ID   int64
+	Name string
 }
 
 // Active reports whether the page belongs to the section at prefix, for the navigation.
@@ -171,6 +179,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 	}
 	p.Path = r.URL.Path
 	p.Theme = themeOf(r)
+	if p.Identity != nil && p.Identity.Impersonating() != 0 {
+		p.Acting = s.actingAs(r, p.Identity.Impersonating())
+	}
 	if use, ok := r.Context().Value(codeUseKey{}).(*codeUse); ok {
 		p.Unlocked = use.unlocked
 	}
@@ -211,4 +222,17 @@ func redirectFlash(w http.ResponseWriter, r *http.Request, path, flash string) {
 		target += sep + "flash=" + template.URLQueryEscaper(flash)
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// actingAs reads the owner's name from the agent on every page, so a rename shows at once.
+// The admin acts as the owner, not as one of its users, so no username is shown.
+func (s *Server) actingAs(r *http.Request, ownerID int64) *ActingAs {
+	a := &ActingAs{ID: ownerID}
+	var o ops.OwnerView
+	if err := s.agentCall(r, "owner.get", ops.OwnerIDArgs{OwnerID: ownerID}, &o); err == nil {
+		a.Name = o.Name
+	} else {
+		s.log.Warn("reading the owner for the acting banner failed", "owner", ownerID, "err", err)
+	}
+	return a
 }

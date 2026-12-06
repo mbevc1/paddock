@@ -39,7 +39,7 @@
 </header>
 {{if and .Identity (.Identity.Impersonating)}}
 <div class="banner">
-  Acting as owner {{.Identity.Impersonating}}. Every action is recorded under your name and theirs.
+  Acting as owner {{with .Acting}}{{with .Name}}<strong>{{.}}</strong> {{end}}[{{.ID}}]{{end}}. Every action is recorded under your name and theirs.
   {{if .Can "impersonate"}}
   <form method="post" action="/admin/impersonate/stop" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
