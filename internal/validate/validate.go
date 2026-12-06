@@ -29,6 +29,11 @@ const (
 	// SUB_UID_MAX and SUB_GID_MAX (600100000 by default), so useradd never hands out a
 	// subordinate ID range that could map vhost IDs in a user namespace.
 	VhostUIDBase = 1_000_000_000
+	// OwnerUIDBase plus the owner ID is the owner account's UID and GID (§19.1), above the
+	// vhost IDs and the subordinate ID pool alike.
+	OwnerUIDBase = 1_000_100_000
+	// MaxOwnerAccountID is the largest owner ID with an account; its name has five digits.
+	MaxOwnerAccountID = 99999
 	// MaxDatabaseName is the longest database name Paddock creates.
 	MaxDatabaseName = 32
 )
@@ -57,6 +62,15 @@ func VhostNumber(n int) (string, error) {
 		return "", invalid("vhost number %d out of range 1 to %d", n, MaxVhostNumber)
 	}
 	return fmt.Sprintf("v%05d", n), nil
+}
+
+// OwnerAccount returns the name and UID of an owner's SFTP account, such as o00003 and
+// 1000100003 for owner 3.
+func OwnerAccount(ownerID int64) (string, int, error) {
+	if ownerID < 1 || ownerID > MaxOwnerAccountID {
+		return "", 0, invalid("owner %d cannot have an account: accounts take owner IDs 1 to %d", ownerID, MaxOwnerAccountID)
+	}
+	return fmt.Sprintf("o%05d", ownerID), OwnerUIDBase + int(ownerID), nil
 }
 
 // OwnerID checks an owner ID. Owner IDs appear in slice names, so they must be positive.

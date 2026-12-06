@@ -147,6 +147,8 @@ Run these as root on the server:
 | `paddock admin unlock -for DURATION NAME` | Let an admin run admin actions without a TOTP code for up to 24 hours, for example `-for 8h`. Anyone with the admin's password can act as that admin meanwhile. |
 | `paddock admin lock NAME` | End that window early; the next admin action asks for a TOTP code. |
 | `paddock admin reset-password NAME` | Set a new password for a panel user and end their sessions. |
+| `paddock owner-account create OWNER [--key FILE]` | Give the owner named OWNER an SFTP account, `o` plus the owner's ID in five digits, with the public keys in FILE. It is locked while the owner is disabled. Its jail stays empty for now: mounting the owner's vhosts in it comes in a later version. |
+| `paddock owner-account remove OWNER` | Remove the owner's SFTP account: its sessions end and its jail and keys are deleted. |
 | `paddock reconcile -all` | Re-render and re-apply every vhost from Paddock's state. |
 | `paddock backup …` | Back up and restore; see [Backups](#backups). |
 | `paddock export VHOST` | Pack a vhost into one archive to move it to another server; see [Backups](#backups). |
@@ -160,7 +162,7 @@ Run these as root on the server:
 
 ## Troubleshooting
 
-**Subordinate ID ranges overlap vhost IDs.** Vhost users get UIDs and GIDs from 1000000001 to 1000065535, above the range `useradd` hands out for rootless containers, so this does not happen on a stock system. Bootstrap stops if a user was given a range overlapping those IDs by hand, or if `SUB_UID_MAX` or `SUB_GID_MAX` in `/etc/login.defs` was raised past 1000000000, because such a user could map vhost IDs inside a user namespace. Move the listed ranges below 1000000001 with `usermod --del-subuids`/`--add-subuids` (and the `subgids` equivalents), or lower the setting, then rerun bootstrap.
+**Subordinate ID ranges overlap Paddock's IDs.** Vhost users get UIDs and GIDs from 1000000001 to 1000065535 and owner accounts from 1000100001 to 1000199999, above the range `useradd` hands out for rootless containers, so this does not happen on a stock system. Bootstrap stops if a user was given a range overlapping those IDs by hand, or if `SUB_UID_MAX` or `SUB_GID_MAX` in `/etc/login.defs` was raised past 1000000000, because such a user could map those IDs inside a user namespace. Move the listed ranges below 1000000001 with `usermod --del-subuids`/`--add-subuids` (and the `subgids` equivalents), or lower the setting, then rerun bootstrap.
 
 **The existing Apache configuration is invalid.** Bootstrap runs `apachectl configtest` before changing anything and stops if it fails, for example on a site file that points at a deleted certificate. Fix or remove the file Apache names; it loads only `*.conf` files from `/etc/httpd/conf.d`, so renaming one to `.conf.disabled` turns it off. Then rerun bootstrap.
 

@@ -10,6 +10,7 @@ import (
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/system"
+	"github.com/mbevc1/paddock/internal/validate"
 )
 
 // setOwnerDisabled disables or enables an owner. Disabling records the flag first, so the
@@ -76,7 +77,27 @@ func lockOwnerAccess(ctx context.Context, store *state.Store, h *Host, ownerID i
 		}
 		failed = errors.Join(failed, lockVhostAccess(ctx, store, h, sv, locked))
 	}
-	return failed
+	return errors.Join(failed, lockOwnerAccount(ctx, store, h, ownerID, locked))
+}
+
+// lockOwnerAccount does for the owner's own SFTP account what lockVhostAccess does for a vhost's.
+func lockOwnerAccount(ctx context.Context, store *state.Store, h *Host, ownerID int64, locked bool) error {
+	if _, err := store.GetOwnerAccount(ctx, ownerID); errors.Is(err, state.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	name, uid, err := validate.OwnerAccount(ownerID)
+	if err != nil {
+		return err
+	}
+	if err := h.run(ctx, usermod, "-G", accessGroups(locked), name); err != nil {
+		return h.applyFailed("setting the lock of "+name, err)
+	}
+	if locked {
+		return endSessionsOf(ctx, h, uid, name)
+	}
+	return nil
 }
 
 func lockVhostAccess(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, locked bool) error {

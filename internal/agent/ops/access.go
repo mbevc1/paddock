@@ -370,8 +370,13 @@ func keyAddedEvent(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 // endSSHSessions ends the vhost user's SSH logins. Sessions run as the vhost UID like FPM and
 // Apache, so only sshd processes are ended.
 func endSSHSessions(ctx context.Context, h *Host, sv state.Vhost) error {
-	if err := h.run(ctx, pkill, "--uid", strconv.Itoa(sv.UID), "--exact", sshdProcs); err != nil && exitCode(err) != pkillNoMatch {
-		return h.applyFailed("ending SSH sessions of "+sv.ID, err)
+	return endSessionsOf(ctx, h, sv.UID, sv.ID)
+}
+
+// endSessionsOf ends the SSH logins of the account with this UID.
+func endSessionsOf(ctx context.Context, h *Host, uid int, account string) error {
+	if err := h.run(ctx, pkill, "--uid", strconv.Itoa(uid), "--exact", sshdProcs); err != nil && exitCode(err) != pkillNoMatch {
+		return h.applyFailed("ending SSH sessions of "+account, err)
 	}
 	return nil
 }

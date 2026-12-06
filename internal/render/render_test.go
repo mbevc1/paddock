@@ -399,3 +399,28 @@ func TestFPMPHPSettings(t *testing.T) {
 		t.Errorf("memory above the owner's limit: %v", err)
 	}
 }
+
+func TestOwnerAccountFiles(t *testing.T) {
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl laptop"
+	f, err := OwnerAuthorizedKeys(3, []string{key})
+	if err != nil || f.Path != "/etc/ssh/authorized_keys/o00003" || !strings.HasPrefix(string(f.Data), "ssh-ed25519 AAAAC3") {
+		t.Errorf("OwnerAuthorizedKeys = %+v, %v", f, err)
+	}
+	if _, err := OwnerAuthorizedKeys(100000, nil); !errors.Is(err, validate.ErrInvalid) {
+		t.Errorf("owner beyond the account range: %v", err)
+	}
+	if _, err := OwnerAuthorizedKeys(3, []string{"ssh-rsa AAAA"}); err == nil {
+		t.Error("accepted a malformed key")
+	}
+	l, err := NewLimits(3, 2048, 200, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err = OwnerUserSliceDropIn(l)
+	if err != nil || f.Path != "/etc/systemd/system/user-1000100003.slice.d/limits.conf" || !strings.Contains(string(f.Data), "MemoryMax=2G") {
+		t.Errorf("OwnerUserSliceDropIn = %s %q, %v", f.Path, f.Data, err)
+	}
+	if _, err := OwnerUserSliceDropIn(Limits{}); !errors.Is(err, ErrUnvalidated) {
+		t.Errorf("unvalidated limits: %v", err)
+	}
+}
