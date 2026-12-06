@@ -31,6 +31,7 @@ Fill in each row after running the script on a fresh VM (see `poc/README.md`). P
 | T0.10 PHP application | `10-php-app.sh` | not run | |
 | T0.11 Scale | `11-scale.sh` | not run | |
 | T0.12 Red team | `90-redteam.sh` | not run | |
+| T2.14 slice 1 ID-mapped owner jail | `12-idmap.sh` | PASS on web2, 2026-12-06 | AlmaLinux 9.9, kernel `5.14.0-741.29.1.el9_9`, OpenSSH 9.9p1, util-linux 2.37.4, selinux-policy 38.1.86. See below. |
 
 ## T0.11 measurements
 
@@ -41,6 +42,16 @@ Fill in each row after running the script on a fresh VM (see `poc/README.md`). P
 | Time to start all units | |
 | Boot to all units active | |
 | `systemctl daemon-reload` with all vhosts | |
+
+## T2.14 slice 1: ID-mapped owner jail
+
+Run on web2 (a Paddock server, not a fresh VM) with the standalone `poc/12-idmap.sh`; 9.4 was not tested.
+
+- Through an ID-mapped mount of each vhost's tree, owner account `o99999` listed only its two vhost folders over `internal-sftp`, read a vhost file, and uploaded, renamed and made folders in both. Every new file and folder belonged to the vhost user on disk, had the label policy expects (`restorecon -n` silent) and sat in the vhost's XFS project; the vhost user read the owner's upload; no SELinux denials.
+- `user.max_user_namespaces = 0` refused root; at 1 root created one namespace, and the limit was back at 0 after each window.
+- On this kernel a mount copies its map: the namespace was freed once its holder ended, so each window needs the limit at 1.
+- The first run failed the second mount with `ENOSPC`: the kernel frees a released namespace from a workqueue (`__put_user_ns` schedules `free_user_ns`, which drops the count), so a namespace dropped a moment before still counted. With a retry of up to 5 s the window succeeded after one refusal. §19.2 now has the agent retry the same way.
+- `useradd` created mail spools that `userdel` left behind (`Creating mailbox file: File exists` on the rerun); the script now removes them, and the agent has the same leak on vhost delete.
 
 ## Open design questions
 

@@ -77,7 +77,8 @@ cleanup() {
 	done
 	getent passwd "$OWNER" >/dev/null && userdel "$OWNER"
 	getent group "$OWNER" >/dev/null && groupdel "$OWNER"
-	rm -f "/etc/ssh/authorized_keys/$OWNER"
+	# useradd makes a mail spool that userdel leaves behind.
+	rm -f "/etc/ssh/authorized_keys/$OWNER" "/var/spool/mail/$V1" "/var/spool/mail/$V2" "/var/spool/mail/$OWNER"
 	sysctl -q -w "$NS_LIMIT=$OLD_LIMIT"
 	rm -rf "$TMP"
 }
