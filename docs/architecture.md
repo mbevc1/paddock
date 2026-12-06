@@ -12,12 +12,12 @@ This page is an overview. [`plan.md`](plan.md) is the specification and has the 
 | --- | --- | --- | --- |
 | Front Apache | `apache` | `:80`, `:443`; `127.0.0.1:81` for root only | Proxies only and reads no tenant files. The one user allowed to connect to backend ports. |
 | Backend Apache, `paddock-httpd@vNNNNN` | the vhost user | `127.64.X.Y:81` | systemd sandbox: sees only `/srv/www/vNNNNN` and its FPM socket, private `/tmp`, other processes hidden. |
-| PHP-FPM, `paddock-phpNN-fpm@vNNNNN` | the vhost user | `/run/paddock/fpm/vNNNNN/phpNN.sock`, `0600` | Same sandbox, in the owner's slice with CPU, memory and task caps. |
-| Cron job | the vhost user | nothing | A systemd timer and service with the vhost's sandbox. |
+| PHP-FPM, `paddock-phpNN-fpm@vNNNNN` | the vhost user | `/run/paddock/fpm/vNNNNN/phpNN.sock`, `0600` | Same sandbox, in the owner's slice with CPU, memory and task caps. With the vhost's Library setting on, it also sees the owner's library, read-only. |
+| Cron job | the vhost user | nothing | A systemd timer and service with the vhost's sandbox, the library included when the pool has it. |
 | Archive and backup helper, `paddock transfer` | the vhost user | nothing; a backup's stream goes to the agent | Run by the agent through `systemd-run` in the vhost's sandbox and owner slice, at nice 10 and idle IO. |
 | `paddock web` | `paddock` | `:8443` TLS, `:8080` redirect, ACME and phpMyAdmin sign-on sockets | No root. Keeps `web.db`; every host change goes to the agent. |
 | `paddock agent` | root | `/run/paddock/agent.sock`, `root:paddock`, `0660` | Accepts only root and the `paddock` user (`SO_PEERCRED`), and runs a fixed set of typed operations. |
-| sshd | root, then the access account | `:22` | `internal-sftp` chrooted in `/srv/jail/vNNNNN`; port forwarding only to MariaDB. A disabled owner's accounts are refused (`DenyGroups paddock-locked`). |
+| sshd | root, then the access account | `:22` | `internal-sftp` chrooted in `/srv/jail/vNNNNN` for a vhost's account or `/srv/jail/oNNNNN` for an owner's; port forwarding only to MariaDB. A disabled owner's accounts are refused (`DenyGroups paddock-locked`). |
 | phpMyAdmin | `paddock-pma` | `127.64.0.0:81` | The same sandboxed units as a vhost, read-only apart from its temp, session and log directories. |
 | MariaDB | `mysql` | `/var/lib/mysql/mysql.sock`, `127.0.0.1:3306` | Grants per vhost user; `unix_socket` checks the caller's UID. |
 
@@ -57,6 +57,12 @@ The web holds no root privileges and writes no host config. A compromised web pr
 | Map B's UID in a user namespace | `RestrictNamespaces=yes` in every tenant unit, and `user.max_user_namespaces = 0` |
 
 [Plan section 7.7](plan.md#77-isolation-guarantees) lists every case, and the integration suite tries each one.
+
+## Owner account and library
+
+An owner can have one SFTP account, `oNNNNN`, that reaches all of their vhosts. Its jail holds a folder per vhost, named after the primary domain, which is an ID-mapped mount of `/srv/www/vNNNNN`: the owner sees the files as their own, and what they write is stored as the vhost's user, with its SELinux label and XFS project. Creating the mounts needs a user namespace, so the agent raises `user.max_user_namespaces` from 0 only for the moment it makes one, and rebuilds the mounts at every start.
+
+The account can also hold a library at `lib/`: PHP code that several of the owner's vhosts share, stored in `/srv/www/lib/oNNNNN` with its own XFS project counted against the owner's disk limit. A vhost that turns its Library setting on sees it read-only at `/srv/lib/oNNNNN`, in its PHP pool and cron jobs only, so no site can change code the others run.
 
 ## Certificates
 
