@@ -25,7 +25,7 @@ func TestVhostLibrarySetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	self := OwnerAccountArgs{OwnerID: o.ID}
-	if v := runJob(t, web, "owner.library.enable", owner, self); v.Status != state.JobSucceeded {
+	if v := runJob(t, web, "owner.library.create", owner, self); v.Status != state.JobSucceeded {
 		t.Fatalf("library: %+v", v)
 	}
 	stranger := &api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: 999}
@@ -65,15 +65,15 @@ func TestVhostLibrarySetting(t *testing.T) {
 		t.Errorf("library readers = %q, %v", acct.LibraryReaders, err)
 	}
 
-	// Disabling the library turns the setting off before the folder goes.
-	if v := runJob(t, web, "owner.library.disable", owner, self); v.Status != state.JobSucceeded {
-		t.Fatalf("disable library: %+v", v)
+	// Removing the library turns the setting off before the folder goes.
+	if v := runJob(t, web, "owner.library.remove", owner, self); v.Status != state.JobSucceeded {
+		t.Fatalf("remove library: %+v", v)
 	}
 	if sv, err := e.store.GetVhost(ctx, 1); err != nil || sv.Library {
 		t.Errorf("vhost still reads the library: %+v, %v", sv, err)
 	}
 	if b, err := os.ReadFile(dropIn); err != nil || strings.Contains(string(b), "/srv/lib") {
-		t.Errorf("drop-in after disabling the library: %q, %v", b, err)
+		t.Errorf("drop-in after removing the library: %q, %v", b, err)
 	}
 }
 
@@ -86,7 +86,7 @@ func TestVhostLibrarySettingRollsBack(t *testing.T) {
 	if err := e.client(0).Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if v := runJob(t, web, "owner.library.enable", owner, OwnerAccountArgs{OwnerID: o.ID}); v.Status != state.JobSucceeded {
+	if v := runJob(t, web, "owner.library.create", owner, OwnerAccountArgs{OwnerID: o.ID}); v.Status != state.JobSucceeded {
 		t.Fatalf("library: %+v", v)
 	}
 	e.run.OnFunc(func(argv []string) bool {

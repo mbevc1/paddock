@@ -66,7 +66,7 @@
     <button type="submit" class="secondary">Turn on</button>
   </form>{{end}}
   {{else}}
-  <p class="muted">Share PHP code between your vhosts by enabling the library on the {{if $p.ActsAsOwner}}<a href="/sftp">SFTP page</a>{{else}}owner's SFTP page{{end}}.</p>
+  <p class="muted">Share PHP code between your vhosts by creating the library on the {{if $p.ActsAsOwner}}<a href="/sftp">SFTP page</a>{{else}}owner's SFTP page{{end}}.</p>
   {{end}}
   {{if .Available}}<p class="muted">Turning it on or off restarts the vhost's PHP, so requests in flight may fail.</p>{{end}}
   {{end}}

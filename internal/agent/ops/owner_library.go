@@ -15,28 +15,28 @@ import (
 // libraryBase holds the owners' libraries below BaseWWW, on the file system with project quotas.
 const libraryBase = "lib"
 
-// registerOwnerLibraries adds owner.library.enable and owner.library.disable (§19.3).
+// registerOwnerLibraries adds owner.library.create and owner.library.remove (§19.3).
 func registerOwnerLibraries(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "owner.library.enable", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.create", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err
 		}
-		return nil, enableOwnerLibrary(ctx, store, h, c.Actor, args.OwnerID)
+		return nil, createOwnerLibrary(ctx, store, h, c.Actor, args.OwnerID)
 	}})
-	r.Register(agent.Op{Name: "owner.library.disable", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.remove", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err
 		}
-		return nil, disableOwnerLibrary(ctx, store, h, c.Actor, args.OwnerID)
+		return nil, removeOwnerLibrary(ctx, store, h, c.Actor, args.OwnerID)
 	}})
 }
 
-// enableOwnerLibrary makes the owner's library folder, owned by the owner account, with its own
+// createOwnerLibrary makes the owner's library folder, owned by the owner account, with its own
 // XFS project limited to the owner's disk_mb, and mounts it at lib/ in the account's jail. Every
 // step is undone on failure. The owner account is the library's only writer, so it must exist.
-func enableOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, ownerID int64) error {
+func createOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, ownerID int64) error {
 	o, account, uid, err := accountOwner(ctx, store, actor, "", ownerID)
 	if err != nil {
 		return err
@@ -109,10 +109,10 @@ func enableOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor 
 	return nil
 }
 
-// disableOwnerLibrary turns the Library setting off on every vhost that reads the library,
+// removeOwnerLibrary turns the Library setting off on every vhost that reads the library,
 // takes it out of the owner's jail, archives it as vhost delete does a vhost's files, releases
 // its XFS project and removes it. A rerun finishes an interrupted disable.
-func disableOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, ownerID int64) error {
+func removeOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, ownerID int64) error {
 	o, account, _, err := accountOwner(ctx, store, actor, "", ownerID)
 	if err != nil {
 		return err

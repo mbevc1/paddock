@@ -95,18 +95,18 @@ func TestSFTPPageManagesTheOwnerAccount(t *testing.T) {
 		t.Errorf("owner.account.delete args = %s", seen["delete"])
 	}
 
-	if !strings.Contains(body, `<form method="post" action="/sftp/library/enable" class="inline">`) {
-		t.Error("the SFTP page does not offer to enable the library")
+	if !strings.Contains(body, `<form method="post" action="/sftp/library/create" class="inline">`) {
+		t.Error("the SFTP page does not offer to create the library")
 	}
-	for i, op := range []string{"owner.library.enable", "owner.library.disable"} {
+	for i, op := range []string{"owner.library.create", "owner.library.remove"} {
 		h.agent.on(op, func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
 			seen[op] = string(args)
 			return api.JobResult{JobID: "l" + string(rune('1'+i))}, nil
 		})
 	}
-	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{}), "/jobs/l1?next=%2Fsftp")
-	wantRedirect(t, b.do("POST", "/sftp/library/disable", url.Values{}), "/jobs/l2?next=%2Fsftp")
-	if seen["owner.library.enable"] != `{"owner_id":3}` || seen["owner.library.disable"] != `{"owner_id":3}` {
+	wantRedirect(t, b.do("POST", "/sftp/library/create", url.Values{}), "/jobs/l1?next=%2Fsftp")
+	wantRedirect(t, b.do("POST", "/sftp/library/remove", url.Values{}), "/jobs/l2?next=%2Fsftp")
+	if seen["owner.library.create"] != `{"owner_id":3}` || seen["owner.library.remove"] != `{"owner_id":3}` {
 		t.Errorf("library args = %q", seen)
 	}
 
@@ -155,12 +155,12 @@ func TestSFTPPageNeedsAnOwner(t *testing.T) {
 func TestSFTPPageShowsTheLibrary(t *testing.T) {
 	_, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}, Library: true})
 	body := b.do("GET", "/sftp", nil).Body.String()
-	for _, want := range []string{"<code>lib/</code> on this account", `action="/sftp/library/disable"`, "archived on the server for 7 days", "No vhost reads it yet"} {
+	for _, want := range []string{"<code>lib/</code> on this account", `action="/sftp/library/remove"`, "archived on the server for 7 days", "No vhost reads it yet"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SFTP page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, `action="/sftp/library/enable" `) {
+	if strings.Contains(body, `action="/sftp/library/create" `) {
 		t.Error("the page offers a second library")
 	}
 }
@@ -174,7 +174,7 @@ func TestVhostPageSetsTheLibrary(t *testing.T) {
 		})
 	}
 	detail(ops.VhostLibraryView{})
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `enabling the library on the <a href="/sftp">SFTP page</a>`) ||
+	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `creating the library on the <a href="/sftp">SFTP page</a>`) ||
 		strings.Contains(body, `action="/vhosts/v00006/library"`) {
 		t.Error("a vhost whose owner has no library does not point to the SFTP page")
 	}
@@ -206,7 +206,7 @@ func TestSFTPPageNamesTheLibraryReaders(t *testing.T) {
 	_, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{"a.example.com", "b.example.com"},
 		Library: true, LibraryReaders: []string{"a.example.com", "b.example.com"}})
 	body := b.do("GET", "/sftp", nil).Body.String()
-	for _, want := range []string{"Read by a.example.com, b.example.com.", "Disable the library? a.example.com, b.example.com stop reading it", "<code>/srv/lib/o00003/</code>"} {
+	for _, want := range []string{"Read by a.example.com, b.example.com.", "Remove the library? a.example.com, b.example.com stop reading it", "<code>/srv/lib/o00003/</code>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SFTP page lacks %q", want)
 		}
@@ -226,7 +226,7 @@ func TestOwnerPageManagesTheSFTPAccount(t *testing.T) {
 	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
 	body := b.do("GET", "/admin/owners/3", nil).Body.String()
 	for _, want := range []string{"<h2>SFTP account</h2>", "<code>sftp o00003@", `action="/admin/owners/3/sftp/password"`,
-		`action="/admin/owners/3/sftp/library/enable"`, `action="/admin/owners/3/sftp/delete"`, "several of the owner&#39;s vhosts"} {
+		`action="/admin/owners/3/sftp/library/create"`, `action="/admin/owners/3/sftp/delete"`, "several of the owner&#39;s vhosts"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("owner page lacks %q", want)
 		}
@@ -237,13 +237,13 @@ func TestOwnerPageManagesTheSFTPAccount(t *testing.T) {
 
 	var actor *api.Actor
 	var args string
-	h.agent.on("owner.library.enable", func(a *api.Actor, _ string, raw json.RawMessage) (any, error) {
+	h.agent.on("owner.library.create", func(a *api.Actor, _ string, raw json.RawMessage) (any, error) {
 		actor, args = a, string(raw)
 		return api.JobResult{JobID: "j7"}, nil
 	})
-	wantRedirect(t, b.do("POST", "/admin/owners/3/sftp/library/enable", url.Values{}), "/jobs/j7?next=%2Fadmin%2Fowners%2F3")
+	wantRedirect(t, b.do("POST", "/admin/owners/3/sftp/library/create", url.Values{}), "/jobs/j7?next=%2Fadmin%2Fowners%2F3")
 	if args != `{"owner_id":3}` || actor == nil || actor.Role != api.RoleAdmin {
-		t.Errorf("owner.library.enable: actor %+v, args %s", actor, args)
+		t.Errorf("owner.library.create: actor %+v, args %s", actor, args)
 	}
 	h.agent.on("owner.account.key.add", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
 		args = string(raw)

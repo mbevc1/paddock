@@ -21,8 +21,8 @@ func (s *Server) ownerAccountRoutes(rt *Router) {
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/password", Perm: r.perm, StepUp: true, Secret: true, Handler: s.setOwnerAccountPassword})
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/keys", Perm: r.perm, StepUp: true, Handler: s.addOwnerAccountKey})
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/keys/remove", Perm: r.perm, StepUp: true, Handler: s.removeOwnerAccountKey})
-		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/enable", Perm: r.perm, StepUp: true, Handler: s.enableOwnerLibrary})
-		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/disable", Perm: r.perm, StepUp: true, Handler: s.disableOwnerLibrary})
+		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/create", Perm: r.perm, StepUp: true, Handler: s.createOwnerLibrary})
+		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/remove", Perm: r.perm, StepUp: true, Handler: s.removeOwnerLibrary})
 	}
 }
 
@@ -103,12 +103,12 @@ func (s *Server) deleteOwnerAccount(w http.ResponseWriter, r *http.Request) {
 	s.ownerAccountJob(w, r, "owner.account.delete")
 }
 
-func (s *Server) enableOwnerLibrary(w http.ResponseWriter, r *http.Request) {
-	s.ownerAccountJob(w, r, "owner.library.enable")
+func (s *Server) createOwnerLibrary(w http.ResponseWriter, r *http.Request) {
+	s.ownerAccountJob(w, r, "owner.library.create")
 }
 
-func (s *Server) disableOwnerLibrary(w http.ResponseWriter, r *http.Request) {
-	s.ownerAccountJob(w, r, "owner.library.disable")
+func (s *Server) removeOwnerLibrary(w http.ResponseWriter, r *http.Request) {
+	s.ownerAccountJob(w, r, "owner.library.remove")
 }
 
 func (s *Server) ownerAccountJob(w http.ResponseWriter, r *http.Request, op string) {

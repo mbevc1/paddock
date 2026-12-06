@@ -56,7 +56,7 @@ func setVhostLibrary(ctx context.Context, store *state.Store, h *Host, actor *ap
 		if has, err := store.HasOwnerLibrary(ctx, sv.OwnerID); err != nil {
 			return err
 		} else if !has {
-			return api.Errorf(api.CodeConflict, "enable the library on the SFTP page first")
+			return api.Errorf(api.CodeConflict, "create the library on the SFTP page first")
 		}
 	}
 	return applyVhostLibraries(ctx, store, h, sv.OwnerID, []state.Vhost{sv}, args.Enabled)
