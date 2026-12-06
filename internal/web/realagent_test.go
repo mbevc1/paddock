@@ -267,7 +267,7 @@ func TestImpersonationRecordsBothIdentities(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("impersonated vhost page = %d", rec.Code)
 	}
-	wantBody(t, rec.Body.String(), "Acting as owner <strong>Acme</strong> &lt;alice&gt; ["+itoa(o.ID)+"].")
+	wantBody(t, rec.Body.String(), "Acting as owner <strong>Acme</strong> ["+itoa(o.ID)+"].")
 	if rec := b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"app"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("impersonated db.create = %d %.300s", rec.Code, rec.Body.String())
 	}

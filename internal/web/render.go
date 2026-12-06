@@ -34,11 +34,10 @@ type Page struct {
 	Acting *ActingAs
 }
 
-// ActingAs is the owner an admin acts as: its name and users, when they could be read.
+// ActingAs is the owner an admin acts as; Name is empty when it could not be read.
 type ActingAs struct {
-	ID    int64
-	Name  string
-	Users string
+	ID   int64
+	Name string
 }
 
 // Active reports whether the page belongs to the section at prefix, for the navigation.
@@ -225,8 +224,8 @@ func redirectFlash(w http.ResponseWriter, r *http.Request, path, flash string) {
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
-// actingAs reads the owner's name from the agent and its usernames here on every page, so a
-// rename shows at once; what cannot be read is left out and the ID stays.
+// actingAs reads the owner's name from the agent on every page, so a rename shows at once.
+// The admin acts as the owner, not as one of its users, so no username is shown.
 func (s *Server) actingAs(r *http.Request, ownerID int64) *ActingAs {
 	a := &ActingAs{ID: ownerID}
 	var o ops.OwnerView
@@ -234,13 +233,6 @@ func (s *Server) actingAs(r *http.Request, ownerID int64) *ActingAs {
 		a.Name = o.Name
 	} else {
 		s.log.Warn("reading the owner for the acting banner failed", "owner", ownerID, "err", err)
-	}
-	if users, err := s.store.ListUsers(r.Context(), ownerID); err == nil {
-		names := make([]string, len(users))
-		for i, u := range users {
-			names[i] = u.Username
-		}
-		a.Users = strings.Join(names, ", ")
 	}
 	return a
 }
