@@ -191,6 +191,15 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 		plans = append(plans, plan{sv: sv, v: v, refresh: refresh})
 	}
 
+	libraries, err := store.ListOwnerLibraries(ctx, ownerID)
+	if err != nil {
+		return res, err
+	}
+	for _, id := range libraries {
+		if err := reconcileOwnerLibrary(ctx, store, h, id); err != nil {
+			fail(fmt.Sprintf("library of owner %d", id), err)
+		}
+	}
 	accounts, err := store.ListOwnerAccounts(ctx, ownerID)
 	if err != nil {
 		return res, err

@@ -34,6 +34,9 @@ const (
 	OwnerUIDBase = 1_000_100_000
 	// MaxOwnerAccountID is the largest owner ID with an account; its name has five digits.
 	MaxOwnerAccountID = 99999
+	// LibraryProjectBase plus the owner ID is the XFS project of the owner's library (§19.3),
+	// above every vhost number.
+	LibraryProjectBase = 100_000
 	// MaxDatabaseName is the longest database name Paddock creates.
 	MaxDatabaseName = 32
 )
@@ -71,6 +74,16 @@ func OwnerAccount(ownerID int64) (string, int, error) {
 		return "", 0, invalid("owner %d cannot have an account: accounts take owner IDs 1 to %d", ownerID, MaxOwnerAccountID)
 	}
 	return fmt.Sprintf("o%05d", ownerID), OwnerUIDBase + int(ownerID), nil
+}
+
+// OwnerLibrary returns the folder of an owner's library below /srv/www and its XFS project,
+// such as lib/o00003 and 100003 for owner 3.
+func OwnerLibrary(ownerID int64) (string, int, error) {
+	account, _, err := OwnerAccount(ownerID)
+	if err != nil {
+		return "", 0, err
+	}
+	return "lib/" + account, LibraryProjectBase + int(ownerID), nil
 }
 
 // OwnerID checks an owner ID. Owner IDs appear in slice names, so they must be positive.

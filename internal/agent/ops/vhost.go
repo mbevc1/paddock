@@ -637,10 +637,15 @@ func ownFiles(v render.Vhost) []string {
 // archiveTree saves the vhost's files under the archive directory, releases its XFS project,
 // and removes the tree. A tree already gone means an earlier run got this far.
 func archiveTree(ctx context.Context, h *Host, sv state.Vhost) error {
-	id := sv.ID
-	exists, err := h.FS.Exists(BaseWWW, id)
+	return archiveProjectTree(ctx, h, sv.ID, sv.ID, sv.N)
+}
+
+// archiveProjectTree does archiveTree's work for the tree rel below BaseWWW, saved as
+// <name>-<time>.tar.gz, with XFS project project.
+func archiveProjectTree(ctx context.Context, h *Host, rel, name string, project int) error {
+	exists, err := h.FS.Exists(BaseWWW, rel)
 	if err != nil {
-		return h.applyFailed("inspecting "+BaseWWW+"/"+id, err)
+		return h.applyFailed("inspecting "+BaseWWW+"/"+rel, err)
 	}
 	if !exists {
 		return nil
@@ -648,20 +653,20 @@ func archiveTree(ctx context.Context, h *Host, sv state.Vhost) error {
 	if err := h.FS.EnsureBase(BaseArchive, 0o700); err != nil {
 		return h.applyFailed("creating the archive directory", err)
 	}
-	name := fmt.Sprintf("%s/%s-%s.tar.gz", BaseArchive, id, h.now().UTC().Format("20060102T150405Z"))
+	archive := fmt.Sprintf("%s/%s-%s.tar.gz", BaseArchive, name, h.now().UTC().Format("20060102T150405Z"))
 	if err := h.run(ctx, tar, "--create", "--gzip", "--numeric-owner", "--xattrs", "--selinux", "--acls",
-		"--file", name, "--directory", BaseWWW, id); err != nil {
-		return h.applyFailed("archiving "+id, err)
+		"--file", archive, "--directory", BaseWWW, rel); err != nil {
+		return h.applyFailed("archiving "+name, err)
 	}
-	project := strconv.Itoa(sv.N)
-	if err := h.run(ctx, xfsQuota, "-x", "-c", "limit -p bhard=0 "+project, BaseWWW); err != nil {
+	id := strconv.Itoa(project)
+	if err := h.run(ctx, xfsQuota, "-x", "-c", "limit -p bhard=0 "+id, BaseWWW); err != nil {
 		return h.applyFailed("clearing the disk limit", err)
 	}
-	if err := h.run(ctx, xfsQuota, "-x", "-c", "project -C -p "+BaseWWW+"/"+id+" "+project, BaseWWW); err != nil {
+	if err := h.run(ctx, xfsQuota, "-x", "-c", "project -C -p "+BaseWWW+"/"+rel+" "+id, BaseWWW); err != nil {
 		return h.applyFailed("releasing the XFS project", err)
 	}
-	if err := h.FS.RemoveTree(BaseWWW, id); err != nil {
-		return h.applyFailed("removing "+BaseWWW+"/"+id, err)
+	if err := h.FS.RemoveTree(BaseWWW, rel); err != nil {
+		return h.applyFailed("removing "+BaseWWW+"/"+rel, err)
 	}
 	return nil
 }

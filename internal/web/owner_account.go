@@ -16,6 +16,8 @@ func (s *Server) ownerAccountRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: sftpPath + "/password", Perm: PermAccess, StepUp: true, Secret: true, Handler: s.setOwnerAccountPassword})
 	rt.Handle(Route{Method: "POST", Pattern: sftpPath + "/keys", Perm: PermAccess, StepUp: true, Handler: s.addOwnerAccountKey})
 	rt.Handle(Route{Method: "POST", Pattern: sftpPath + "/keys/remove", Perm: PermAccess, StepUp: true, Handler: s.removeOwnerAccountKey})
+	rt.Handle(Route{Method: "POST", Pattern: sftpPath + "/library/enable", Perm: PermAccess, StepUp: true, Handler: s.enableOwnerLibrary})
+	rt.Handle(Route{Method: "POST", Pattern: sftpPath + "/library/disable", Perm: PermAccess, StepUp: true, Handler: s.disableOwnerLibrary})
 }
 
 // OwnerAccountData is what the SFTP page shows.
@@ -96,6 +98,20 @@ func (s *Server) removeOwnerAccountKey(w http.ResponseWriter, r *http.Request) {
 	}
 	args := ops.OwnerAccountKeyArgs{OwnerID: accountOwnerID(r), PublicKey: r.PostFormValue("key")}
 	s.ownerAccountAction(w, r, "owner.account.key.remove", args, "Key removed.")
+}
+
+func (s *Server) enableOwnerLibrary(w http.ResponseWriter, r *http.Request) {
+	if needsOwner(w, r) {
+		return
+	}
+	s.startJob(w, r, "owner.library.enable", ops.OwnerAccountArgs{OwnerID: accountOwnerID(r)}, sftpPath, sftpPath)
+}
+
+func (s *Server) disableOwnerLibrary(w http.ResponseWriter, r *http.Request) {
+	if needsOwner(w, r) {
+		return
+	}
+	s.startJob(w, r, "owner.library.disable", ops.OwnerAccountArgs{OwnerID: accountOwnerID(r)}, sftpPath, sftpPath)
 }
 
 func (s *Server) ownerAccountAction(w http.ResponseWriter, r *http.Request, op string, args any, flash string) {

@@ -49,6 +49,7 @@ type OwnerAccountDetail struct {
 	Exists  bool      `json:"exists"`
 	Keys    []KeyView `json:"keys"`
 	Folders []string  `json:"folders"`
+	Library bool      `json:"library"`
 }
 
 // registerOwnerAccounts adds the owner.account operations. Create and delete serve the root CLI
@@ -178,6 +179,9 @@ func getOwnerAccount(ctx context.Context, store *state.Store, actor *api.Actor, 
 		d.Folders = append(d.Folders, v.Primary())
 	}
 	slices.Sort(d.Folders)
+	if d.Library, err = store.HasOwnerLibrary(ctx, o.ID); err != nil {
+		return OwnerAccountDetail{}, err
+	}
 	return d, nil
 }
 

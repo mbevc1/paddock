@@ -60,6 +60,16 @@ func TestOwnerAccount(t *testing.T) {
 	}
 }
 
+func TestOwnerLibrary(t *testing.T) {
+	if dir, project, err := OwnerLibrary(3); err != nil || dir != "lib/o00003" || project != 100003 {
+		t.Errorf("OwnerLibrary(3) = %q, %d, %v", dir, project, err)
+	}
+	if _, project, err := OwnerLibrary(MaxOwnerAccountID); err != nil || project != 199999 {
+		t.Errorf("OwnerLibrary(max) = %d, %v", project, err)
+	}
+	assertInvalid(t, func() error { _, _, err := OwnerLibrary(0); return err }())
+}
+
 func TestOwnerID(t *testing.T) {
 	if err := OwnerID(3); err != nil {
 		t.Error(err)

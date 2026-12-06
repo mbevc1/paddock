@@ -18,9 +18,14 @@ import (
 // ownerJailMount matches the mount points of owner jails below BaseJail: o<owner>/<domain>.
 var ownerJailMount = regexp.MustCompile(`^o[0-9]{5}/[^/]+$`)
 
+// jailLibrary is the jail folder holding the owner's library; a domain has at least two labels,
+// so no vhost folder takes this name.
+const jailLibrary = "lib"
+
 // syncOwnerJail makes the owner's jail hold an ID-mapped mount of each active or suspended vhost
-// of the owner, named after its primary domain (§19.2), and removes the mounts and folders of
-// vhosts that left. It tries every vhost before reporting a failure. The caller holds h.mu.
+// of the owner, named after its primary domain (§19.2), and the owner's library at lib/, and
+// removes the mounts and folders of what left. It tries every entry before reporting a failure.
+// The caller holds h.mu.
 func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int64) error {
 	if _, err := store.GetOwnerAccount(ctx, ownerID); errors.Is(err, state.ErrNotFound) {
 		return nil
@@ -46,6 +51,10 @@ func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int
 		}
 		want[v.Primary()] = sv
 	}
+	library, err := store.HasOwnerLibrary(ctx, ownerID)
+	if err != nil {
+		return err
+	}
 	mounted, err := jailMounts(h, name)
 	if err != nil {
 		return err
@@ -53,6 +62,9 @@ func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int
 
 	var failed error
 	for domain := range mounted {
+		if domain == jailLibrary && library {
+			continue
+		}
 		if _, ok := want[domain]; !ok {
 			failed = errors.Join(failed, unmountJailEntry(h, name, domain))
 		}
@@ -62,6 +74,9 @@ func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int
 		return errors.Join(failed, err)
 	}
 	for _, domain := range entries {
+		if domain == jailLibrary && library {
+			continue
+		}
 		if _, ok := want[domain]; !ok && !mounted[domain] {
 			failed = errors.Join(failed, h.FS.RemoveTree(BaseJail, name+"/"+domain))
 		}
@@ -80,7 +95,25 @@ func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int
 			failed = errors.Join(failed, h.applyFailed(fmt.Sprintf("mounting %s in %s's jail", sv.ID, name), err))
 		}
 	}
+	if library && !mounted[jailLibrary] {
+		if err := bindJailLibrary(h, ownerID, name); err != nil {
+			failed = errors.Join(failed, h.applyFailed(fmt.Sprintf("mounting the library in %s's jail", name), err))
+		}
+	}
 	return failed
+}
+
+// bindJailLibrary mounts the owner's library at lib/ in the jail. The library belongs to the
+// owner account already, so it needs no ID map.
+func bindJailLibrary(h *Host, ownerID int64, account string) error {
+	dir, _, err := validate.OwnerLibrary(ownerID)
+	if err != nil {
+		return err
+	}
+	if err := h.FS.Mkdir(BaseJail, account+"/"+jailLibrary, 0o755, 0, 0); err != nil {
+		return err
+	}
+	return h.idMaps().Bind(h.FS.hostPath(path.Join(BaseWWW, dir)), h.FS.hostPath(path.Join(BaseJail, account, jailLibrary)))
 }
 
 func mountJailEntry(ctx context.Context, h *Host, account, domain string, sv state.Vhost, ownerUID int) error {
@@ -147,7 +180,7 @@ func ownerJailMountCount(h *Host) (int, error) {
 	}
 	n := 0
 	for _, mp := range mps {
-		if rest, ok := strings.CutPrefix(mp, prefix); ok && ownerJailMount.MatchString(rest) {
+		if rest, ok := strings.CutPrefix(mp, prefix); ok && ownerJailMount.MatchString(rest) && path.Base(rest) != jailLibrary {
 			n++
 		}
 	}

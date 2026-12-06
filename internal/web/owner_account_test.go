@@ -94,6 +94,21 @@ func TestSFTPPageManagesTheOwnerAccount(t *testing.T) {
 		t.Errorf("owner.account.delete args = %s", seen["delete"])
 	}
 
+	if !strings.Contains(body, `<form method="post" action="/sftp/library/enable" class="inline">`) {
+		t.Error("the SFTP page does not offer to enable the library")
+	}
+	for i, op := range []string{"owner.library.enable", "owner.library.disable"} {
+		h.agent.on(op, func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+			seen[op] = string(args)
+			return api.JobResult{JobID: "l" + string(rune('1'+i))}, nil
+		})
+	}
+	wantRedirect(t, b.do("POST", "/sftp/library/enable", url.Values{}), "/jobs/l1?next=%2Fsftp")
+	wantRedirect(t, b.do("POST", "/sftp/library/disable", url.Values{}), "/jobs/l2?next=%2Fsftp")
+	if seen["owner.library.enable"] != `{"owner_id":3}` || seen["owner.library.disable"] != `{"owner_id":3}` {
+		t.Errorf("library args = %q", seen)
+	}
+
 	h.agent.on("owner.account.key.add", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeConflict, "key SHA256:desk is already authorized")
 	})
@@ -133,5 +148,18 @@ func TestSFTPPageNeedsAnOwner(t *testing.T) {
 	}
 	if actor == nil || actor.OwnerID != 3 || actor.ImpersonatedBy == 0 {
 		t.Errorf("actor = %+v", actor)
+	}
+}
+
+func TestSFTPPageShowsTheLibrary(t *testing.T) {
+	_, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}, Library: true})
+	body := b.do("GET", "/sftp", nil).Body.String()
+	for _, want := range []string{"<code>lib/</code> on this account", `action="/sftp/library/disable"`, "archived on the server for 7 days"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("SFTP page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `action="/sftp/library/enable" `) {
+		t.Error("the page offers a second library")
 	}
 }

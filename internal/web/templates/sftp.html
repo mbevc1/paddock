@@ -40,8 +40,23 @@
   </form>
 </section>
 <section>
+  <h2>Library</h2>
+  {{if $d.Library}}
+  <p>Shared PHP code for your vhosts lives in <code>lib/</code> on this account. It counts toward your disk limit.</p>
+  <p class="muted">Vhosts cannot include it yet: a later version adds a setting on each vhost's page that lets its PHP read the library.</p>
+  <form method="post" action="/sftp/library/disable" class="inline" data-confirm="Disable the library? Its files are archived on the server for 7 days, then deleted; enabling it again starts empty.">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger">Disable library</button>
+  </form>
+  {{else}}
+  <p>A library holds PHP code that several of your vhosts can share, such as a framework or vendor folder. You write it through <code>lib/</code> on this account; vhosts will only read it, so one compromised site cannot change code the others run.</p>
+  <form method="post" action="/sftp/library/enable" class="inline">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary">Enable library</button>
+  </form>
+  {{end}}
+</section>
+<section>
   <h2>Remove</h2>
-  <p class="muted">Removing the account ends its SFTP logins and drops its keys; the sites' files and their own SFTP accounts stay.</p>
+  <p class="muted">Removing the account ends its SFTP logins and drops its keys; the sites' files, the library and the vhosts' own SFTP accounts stay.</p>
   <form method="post" action="/sftp/delete" class="inline" data-confirm="Remove SFTP account {{$d.Account}} and its keys?">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger">Remove account</button>
   </form>
