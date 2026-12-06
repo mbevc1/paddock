@@ -48,6 +48,9 @@ func (p Page) Active(prefix string) bool {
 // Can lets templates show only the actions the user may take: {{if .Can "vhost.manage"}}.
 func (p Page) Can(perm string) bool { return p.Identity.Can(Permission(perm)) }
 
+// ActsAsOwner reports whether the session works as an owner: an owner, or an admin acting as one.
+func (p Page) ActsAsOwner() bool { return p.Identity != nil && p.Identity.Actor().OwnerID != 0 }
+
 // CSRF returns the session's CSRF token for forms.
 func (p Page) CSRF() string {
 	if p.Identity == nil {

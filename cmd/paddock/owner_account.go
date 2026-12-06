@@ -54,14 +54,14 @@ func runOwnerAccount(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	defer client.Close()
 	if action == "remove" {
-		if err := client.Call(ctx, "owner.account.delete", nil, "", ops.OwnerAccountArgs{Owner: owner}, nil); err != nil {
+		if err := client.Await(ctx, "owner.account.delete", nil, "", ops.OwnerAccountArgs{Owner: owner}, nil); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintf(stdout, "Removed the SFTP account of owner %s.\n", owner)
 		return err
 	}
 	var v ops.OwnerAccountView
-	if err := client.Call(ctx, "owner.account.create", nil, "", ops.OwnerAccountArgs{Owner: owner, Keys: keys}, &v); err != nil {
+	if err := client.Await(ctx, "owner.account.create", nil, "", ops.OwnerAccountArgs{Owner: owner, Keys: keys}, &v); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(stdout, describeOwnerAccount(v))

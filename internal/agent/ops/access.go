@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"golang.org/x/crypto/ssh"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
-	"github.com/mbevc1/paddock/internal/system"
 	"github.com/mbevc1/paddock/internal/validate"
 )
 
@@ -244,9 +242,8 @@ func createAccess(ctx context.Context, store *state.Store, h *Host, actor *api.A
 		return fail(h.applyFailed("enabling login for "+sv.ID, err))
 	}
 	if args.Password != "" {
-		_, err := h.Run.Run(ctx, []string{chpasswd}, system.Opts{Stdin: strings.NewReader(sv.ID + ":" + args.Password + "\n")})
-		if err != nil {
-			return fail(h.applyFailed("setting the password of "+sv.ID, err))
+		if err := setPassword(ctx, h, sv.ID, args.Password); err != nil {
+			return fail(err)
 		}
 	}
 	return nil
@@ -270,10 +267,7 @@ func setAccessPassword(ctx context.Context, store *state.Store, h *Host, actor *
 	if err != nil {
 		return err
 	}
-	if _, err := h.Run.Run(ctx, []string{chpasswd}, system.Opts{Stdin: strings.NewReader(acct.Name + ":" + args.Password + "\n")}); err != nil {
-		return h.applyFailed("setting the password of "+acct.Name, err)
-	}
-	return nil
+	return setPassword(ctx, h, acct.Name, args.Password)
 }
 
 func deleteAccess(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, vhostID string) error {

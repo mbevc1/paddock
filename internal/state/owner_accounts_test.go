@@ -34,6 +34,15 @@ func TestOwnerAccounts(t *testing.T) {
 	if keys, err := s.ListOwnerAccountKeys(ctx, o.ID); err != nil || len(keys) != 1 || keys[0].Fingerprint != "SHA256:one" {
 		t.Errorf("keys = %+v, %v", keys, err)
 	}
+	if err := s.RemoveOwnerAccountKey(ctx, o.ID, "SHA256:two"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("removing a missing key: %v", err)
+	}
+	if err := s.AddOwnerAccountKey(ctx, o.ID, "ssh-ed25519 AAAA two", "SHA256:two"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveOwnerAccountKey(ctx, o.ID, "SHA256:two"); err != nil {
+		t.Fatal(err)
+	}
 	if all, err := s.ListOwnerAccounts(ctx, 0); err != nil || len(all) != 1 || all[0].OwnerID != o.ID {
 		t.Errorf("accounts = %+v, %v", all, err)
 	}

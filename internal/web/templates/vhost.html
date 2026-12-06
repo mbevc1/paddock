@@ -199,7 +199,7 @@
 
 <section>
   <h2>SFTP access</h2>
-  <p>Upload files over SFTP; SCP clients work too, since they speak SFTP. There is no shell access.</p>
+  <p>Upload files over SFTP; SCP clients work too, since they speak SFTP. There is no shell access.{{if .ActsAsOwner}} One <a href="/sftp">owner SFTP account</a> can also reach all your vhosts at once.{{end}}</p>
   {{with $v.Access}}{{$host := $p.Data.SSHHost}}
   <div class="connect">
     <p>Account <code>{{.Account}}</code>, server <code>{{$host}}</code>, port 22. The site is the <code>{{$v.Primary}}/</code> folder; files go into <code>{{$v.Primary}}/public/</code>, the web root.</p>

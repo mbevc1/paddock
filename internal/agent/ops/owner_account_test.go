@@ -12,6 +12,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/system"
 )
 
 var wantOwnerAccountCreate = []string{
@@ -38,7 +39,7 @@ func TestOwnerAccountCreateAndDelete(t *testing.T) {
 	key := newSSHKey(t, "laptop")
 
 	var v OwnerAccountView
-	if err := root.Call(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme", Keys: []string{key}}, &v); err != nil {
+	if err := root.Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme", Keys: []string{key}}, &v); err != nil {
 		t.Fatal(err)
 	}
 	if v.Account != "o00001" || v.UID != 1000100001 || v.Keys != 1 || v.OwnerID != o.ID {
@@ -56,10 +57,10 @@ func TestOwnerAccountCreateAndDelete(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(e.root, "srv/jail/o00001")); err != nil || !fi.IsDir() {
 		t.Errorf("jail: %v", err)
 	}
-	wantCode(t, root.Call(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil), api.CodeConflict)
-	wantCode(t, root.Call(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "nobody"}, nil), api.CodeNotFound)
-	wantCode(t, root.Call(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme", Keys: []string{"ssh-rsa AAAA"}}, nil), api.CodeInvalidArgument)
-	wantCode(t, e.client(990).Call(ctx, "owner.account.create", &api.Actor{UserID: 1, Role: api.RoleAdmin}, "", OwnerAccountArgs{Owner: "acme"}, nil), api.CodeForbidden)
+	wantCode(t, root.Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil), api.CodeConflict)
+	wantCode(t, root.Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "nobody"}, nil), api.CodeNotFound)
+	wantCode(t, root.Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme", Keys: []string{"ssh-rsa AAAA"}}, nil), api.CodeInvalidArgument)
+	wantJobError(t, runJob(t, e.client(webUID), "owner.account.create", &api.Actor{UserID: 1, Role: api.RoleAdmin}, OwnerAccountArgs{Owner: "acme", Keys: []string{key}}), api.CodeInvalidArgument)
 
 	admin := adminSession(t, e, root)
 	web := e.client(webUID)
@@ -67,7 +68,7 @@ func TestOwnerAccountCreateAndDelete(t *testing.T) {
 
 	spool := writeMailSpool(t, e, "o00001")
 	mark := len(e.run.Calls())
-	if err := root.Call(ctx, "owner.account.delete", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
+	if err := root.Await(ctx, "owner.account.delete", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -89,7 +90,7 @@ func TestOwnerAccountCreateAndDelete(t *testing.T) {
 	if _, err := e.store.GetOwnerAccount(ctx, o.ID); !errors.Is(err, state.ErrNotFound) {
 		t.Errorf("account still in state: %v", err)
 	}
-	wantCode(t, root.Call(ctx, "owner.account.delete", nil, "", OwnerAccountArgs{Owner: "acme"}, nil), api.CodeNotFound)
+	wantCode(t, root.Await(ctx, "owner.account.delete", nil, "", OwnerAccountArgs{Owner: "acme"}, nil), api.CodeNotFound)
 }
 
 func TestOwnerAccountCreateRollsBack(t *testing.T) {
@@ -99,7 +100,7 @@ func TestOwnerAccountCreateRollsBack(t *testing.T) {
 			e, o := ownerAccountEnv(t)
 			before := regularFiles(t, e.root)
 			e.run.OnFunc(func(argv []string) bool { return strings.Join(argv, " ") == failing }).Fail("boom").Times(1)
-			wantCode(t, e.client(0).Call(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme", Keys: []string{newSSHKey(t, "k")}}, nil), api.CodeApplyFailed)
+			wantCode(t, e.client(0).Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme", Keys: []string{newSSHKey(t, "k")}}, nil), api.CodeApplyFailed)
 			if got := regularFiles(t, e.root); !slices.Equal(got, before) {
 				t.Errorf("files after rollback:\n got %q\nwant %q", got, before)
 			}
@@ -132,7 +133,7 @@ func TestOwnerAccountFollowsTheOwnersLock(t *testing.T) {
 	if err := e.store.SetOwnerDisabled(ctx, o.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.client(0).Call(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
+	if err := e.client(0).Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(e.run.Commands(), "/usr/sbin/useradd -u 1000100001 -g 1000100001 -G paddock-sftp,paddock-locked -M -d /srv/jail/o00001 -s /sbin/nologin -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 o00001") {
@@ -165,4 +166,77 @@ func TestOwnerAccountFollowsTheOwnersLock(t *testing.T) {
 		!slices.Contains(got, "/usr/bin/pkill --uid 1000100001 --exact sshd|sshd-session") {
 		t.Errorf("disable did not lock the account and end its sessions: %q", got)
 	}
+}
+
+func TestOwnerAccountFromThePanel(t *testing.T) {
+	ctx := context.Background()
+	e, o := ownerAccountEnv(t)
+	web := e.client(webUID)
+	owner := &api.Actor{UserID: 7, Role: api.RoleOwner, OwnerID: o.ID}
+	stranger := &api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: 999}
+	self := OwnerAccountArgs{OwnerID: o.ID}
+
+	var d OwnerAccountDetail
+	if err := web.Call(ctx, "owner.account.get", owner, "", self, &d); err != nil || d.Exists || d.Account != "o00001" {
+		t.Fatalf("before create: %+v, %v", d, err)
+	}
+	wantCode(t, web.Call(ctx, "owner.account.get", stranger, "", self, nil), api.CodeForbidden)
+	wantCode(t, web.Call(ctx, "owner.account.get", owner, "", OwnerAccountArgs{Owner: "acme"}, nil), api.CodeInvalidArgument)
+	wantJobError(t, runJob(t, web, "owner.account.create", owner, self), api.CodeInvalidArgument)
+	wantJobError(t, runJob(t, web, "owner.account.create", owner, OwnerAccountArgs{OwnerID: o.ID, Password: "short"}), api.CodeInvalidArgument)
+	wantJobError(t, runJob(t, web, "owner.account.create", stranger, OwnerAccountArgs{OwnerID: o.ID, Password: "a long enough password"}), api.CodeForbidden)
+
+	mark := len(e.run.Calls())
+	if v := runJob(t, web, "owner.account.create", owner, OwnerAccountArgs{OwnerID: o.ID, Password: "a long enough password"}); v.Status != state.JobSucceeded {
+		t.Fatalf("create: %+v", v)
+	}
+	if !slices.ContainsFunc(e.run.Calls()[mark:], func(c system.Call) bool {
+		return slices.Equal(c.Argv, []string{chpasswd}) && string(c.Stdin) == "o00001:a long enough password\n"
+	}) {
+		t.Errorf("no chpasswd with the password on stdin: %q", e.run.Commands()[mark:])
+	}
+
+	mark = len(e.run.Calls())
+	if err := web.Call(ctx, "owner.account.password", owner, "", OwnerAccountArgs{OwnerID: o.ID, Password: "another long password"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if calls := e.run.Calls()[mark:]; len(calls) != 1 || string(calls[0].Stdin) != "o00001:another long password\n" {
+		t.Errorf("password calls = %+v", calls)
+	}
+	wantCode(t, web.Call(ctx, "owner.account.password", stranger, "", OwnerAccountArgs{OwnerID: o.ID, Password: "another long password"}, nil), api.CodeForbidden)
+
+	key := newSSHKey(t, "laptop")
+	var added AccessKeyResult
+	if err := web.Call(ctx, "owner.account.key.add", owner, "", OwnerAccountKeyArgs{OwnerID: o.ID, PublicKey: key}, &added); err != nil {
+		t.Fatal(err)
+	}
+	keysFile := filepath.Join(e.root, "etc/ssh/authorized_keys/o00001")
+	if b, err := os.ReadFile(keysFile); err != nil || string(b) != key+"\n" {
+		t.Errorf("authorized_keys = %q, %v", b, err)
+	}
+	wantCode(t, web.Call(ctx, "owner.account.key.add", owner, "", OwnerAccountKeyArgs{OwnerID: o.ID, PublicKey: key}, nil), api.CodeConflict)
+	events, err := e.store.ListEvents(ctx, 0, 100)
+	if err != nil || !slices.ContainsFunc(events, func(ev state.Event) bool {
+		return ev.Kind == state.EventSSHKeyAdded && ev.Message == "SSH key "+added.Fingerprint+" added to o00001"
+	}) {
+		t.Errorf("no key-added event: %+v, %v", events, err)
+	}
+	if err := web.Call(ctx, "owner.account.get", owner, "", self, &d); err != nil || !d.Exists || len(d.Keys) != 1 || d.Keys[0].Fingerprint != added.Fingerprint {
+		t.Errorf("after key add: %+v, %v", d, err)
+	}
+	if err := web.Call(ctx, "owner.account.key.remove", owner, "", OwnerAccountKeyArgs{OwnerID: o.ID, PublicKey: key}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(keysFile); err != nil || len(b) != 0 {
+		t.Errorf("authorized_keys after remove = %q, %v", b, err)
+	}
+	wantCode(t, web.Call(ctx, "owner.account.key.remove", owner, "", OwnerAccountKeyArgs{OwnerID: o.ID, PublicKey: key}, nil), api.CodeNotFound)
+
+	if v := runJob(t, web, "owner.account.delete", owner, self); v.Status != state.JobSucceeded {
+		t.Fatalf("delete: %+v", v)
+	}
+	if err := web.Call(ctx, "owner.account.get", owner, "", self, &d); err != nil || d.Exists {
+		t.Errorf("after delete: %+v, %v", d, err)
+	}
+	wantCode(t, web.Call(ctx, "owner.account.password", owner, "", OwnerAccountArgs{OwnerID: o.ID, Password: "another long password"}, nil), api.CodeNotFound)
 }
