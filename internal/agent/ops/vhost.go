@@ -342,7 +342,12 @@ func applyVhost(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, v 
 		"-s", "/sbin/nologin", "-K", "SUB_UID_COUNT=0", "-K", "SUB_GID_COUNT=0", id); err != nil {
 		return err
 	}
-	undo.add(func(ctx context.Context) error { return h.run(ctx, userdel, id) })
+	undo.add(func(ctx context.Context) error {
+		if err := h.run(ctx, userdel, id); err != nil {
+			return err
+		}
+		return h.FS.RemoveTree(BaseMailSpool, id)
+	})
 
 	if err := h.FS.Mkdir(BaseWWW, id, 0o700, sv.UID, sv.UID); err != nil {
 		return h.applyFailed("creating "+BaseWWW+"/"+id, err)
@@ -596,6 +601,9 @@ func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 	}
 	if err := h.run(ctx, userdel, id); err != nil && exitCode(err) != userdelNoSuchUser {
 		return h.applyFailed("removing user "+id, err)
+	}
+	if err := h.FS.RemoveTree(BaseMailSpool, id); err != nil {
+		return h.applyFailed("removing the mail spool of "+id, err)
 	}
 	if err := h.run(ctx, groupdel, id); err != nil && exitCode(err) != groupdelNoSuchGrp {
 		return h.applyFailed("removing group "+id, err)

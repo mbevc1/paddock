@@ -202,6 +202,31 @@ func TestVhostCreateRollsBackEveryStep(t *testing.T) {
 	}
 }
 
+// writeMailSpool stands in for the spool useradd makes for id and returns its path.
+func writeMailSpool(t *testing.T, e *env, id string) string {
+	t.Helper()
+	dir := filepath.Join(e.root, BaseMailSpool)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	spool := filepath.Join(dir, id)
+	if err := os.WriteFile(spool, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return spool
+}
+
+func TestVhostCreateRollbackRemovesTheMailSpool(t *testing.T) {
+	e, web, owner, o := vhostEnv(t)
+	spool := writeMailSpool(t, e, "v00001")
+	failing := "/usr/sbin/restorecon -RF /srv/www/v00001"
+	e.run.OnFunc(func(argv []string) bool { return strings.Join(argv, " ") == failing }).Fail("boom").Times(1)
+	wantJobError(t, runJob(t, web, "vhost.create", owner, createArgs(o)), api.CodeApplyFailed)
+	if _, err := os.Lstat(spool); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("mail spool left after rollback: %v", err)
+	}
+}
+
 // userdel also removes the vhost's private group, so the rollback's groupdel finds none.
 func TestVhostCreateRollbackAcceptsAGroupUserdelRemoved(t *testing.T) {
 	e, web, owner, o := vhostEnv(t)
@@ -316,8 +341,12 @@ func TestVhostDelete(t *testing.T) {
 		t.Fatal("refused deletes ran commands")
 	}
 
+	spool := writeMailSpool(t, e, "v00001")
 	if v := runJob(t, web, "vhost.delete", owner, VhostDeleteArgs{VhostID: "v00001", Confirm: "shop.example.com"}); v.Status != state.JobSucceeded {
 		t.Fatalf("delete: %+v", v)
+	}
+	if _, err := os.Lstat(spool); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("mail spool left: %v", err)
 	}
 	if got := e.run.Commands()[created:]; !slices.Equal(got, wantDeleteCommands) {
 		t.Errorf("commands:\n got %q\nwant %q", got, wantDeleteCommands)
