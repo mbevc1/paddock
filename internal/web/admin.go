@@ -26,6 +26,8 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/owners/{id}", Perm: PermOwners, Handler: s.ownerPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/limits", Perm: PermOwners, Handler: s.setLimits})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/totp", Perm: PermOwners, Handler: s.requireTOTP})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/name", Perm: PermOwners, Handler: s.renameOwner})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/username", Perm: PermOwners, StepUp: true, Handler: s.renameUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.resetUserPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/disable", Perm: PermOwners, Handler: s.disableOwner})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/enable", Perm: PermOwners, Handler: s.enableOwner})
@@ -299,6 +301,56 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Reset = &PasswordReset{Username: u.Username, Password: password}
 	s.render(w, r, http.StatusOK, "owner.html", Page{Title: d.Owner.Name, Data: d})
+}
+
+func (s *Server) renameOwner(w http.ResponseWriter, r *http.Request) {
+	oid, ok := pathID(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if err := s.adminCall(r, "owner.update", ops.OwnerUpdateArgs{OwnerID: oid, Name: name}, nil); err != nil {
+		s.agentFailed(w, r, ownerPath(oid), err)
+		return
+	}
+	redirectFlash(w, r, ownerPath(oid), "Owner renamed to "+name+".")
+}
+
+// renameUser changes an owner user's sign-in name and tells them. Their password, second
+// factor and sessions stay, since everything else refers to the user by ID.
+func (s *Server) renameUser(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	oid, ok := pathID(r)
+	uid, err := strconv.ParseInt(r.PathValue("uid"), 10, 64)
+	if !ok || err != nil || uid <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	u, err := s.store.GetUser(ctx, uid)
+	if err != nil || u.Role != store.RoleOwner || u.OwnerID != oid {
+		http.NotFound(w, r)
+		return
+	}
+	username := strings.TrimSpace(r.PostFormValue("username"))
+	if err := validate.Username(username); err != nil {
+		redirectError(w, r, ownerPath(oid), err.Error())
+		return
+	}
+	if username == u.Username {
+		redirectFlash(w, r, ownerPath(oid), "The username is unchanged.")
+		return
+	}
+	if err := s.store.SetUsername(ctx, u.ID, username); errors.Is(err, store.ErrConflict) {
+		redirectError(w, r, ownerPath(oid), "That username is taken.")
+		return
+	} else if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.log.Info("username changed by an admin", "admin", identityFrom(r).User.Username, "from", u.Username, "to", username)
+	s.notifyUser(ctx, u.ID, "username", "An admin changed your username from "+u.Username+" to "+username+". Sign in with "+username+" from now on.")
+	redirectFlash(w, r, ownerPath(oid), "Renamed "+u.Username+" to "+username+".")
 }
 
 // requestReset reports whether the admin asked the user to choose a new password at the next
