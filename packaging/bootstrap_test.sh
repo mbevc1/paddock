@@ -94,9 +94,11 @@ ispconfig:231072:65536
 below:999934465:65536
 covering:999934465:65537
 inside:1000000100:10
-above:1000065536:65536
+between:1000070000:10
+owners:1000150000:10
+above:1000200000:65536
 EOF
-[[ $(subid_overlaps "$WORK/subuid" | tr '\n' ' ') == "covering:999934465:65537 inside:1000000100:10 " ]] ||
+[[ $(subid_overlaps "$WORK/subuid" | tr '\n' ' ') == "covering:999934465:65537 inside:1000000100:10 between:1000070000:10 owners:1000150000:10 " ]] ||
 	fail "subid_overlaps = $(subid_overlaps "$WORK/subuid")"
 [[ -z $(subid_overlaps "$WORK/missing") ]] || fail "subid_overlaps on a missing file"
 

@@ -45,6 +45,21 @@ func TestVhostNumber(t *testing.T) {
 	}
 }
 
+func TestOwnerAccount(t *testing.T) {
+	name, uid, err := OwnerAccount(3)
+	if err != nil || name != "o00003" || uid != 1000100003 {
+		t.Errorf("OwnerAccount(3) = %q, %d, %v", name, uid, err)
+	}
+	if name, uid, err := OwnerAccount(MaxOwnerAccountID); err != nil || name != "o99999" || uid != 1000199999 {
+		t.Errorf("OwnerAccount(max) = %q, %d, %v", name, uid, err)
+	}
+	for _, id := range []int64{0, -1, MaxOwnerAccountID + 1} {
+		if _, _, err := OwnerAccount(id); !errors.Is(err, ErrInvalid) {
+			t.Errorf("OwnerAccount(%d) = %v", id, err)
+		}
+	}
+}
+
 func TestOwnerID(t *testing.T) {
 	if err := OwnerID(3); err != nil {
 		t.Error(err)

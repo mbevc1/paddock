@@ -11,6 +11,7 @@ import (
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/validate"
 )
 
 // ReconcileResult reports what a reconcile changed and what it could not fix.
@@ -188,6 +189,16 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 		frontChanges = append(frontChanges, rc.changed[frontStart:]...)
 		refresh.restartFPM = refresh.restartFPM || fpmUnitChanged[sv.PHPVersion]
 		plans = append(plans, plan{sv: sv, v: v, refresh: refresh})
+	}
+
+	accounts, err := store.ListOwnerAccounts(ctx, ownerID)
+	if err != nil {
+		return res, err
+	}
+	for _, a := range accounts {
+		if err := reconcileOwnerAccount(ctx, store, rc, a.OwnerID); err != nil {
+			fail(fmt.Sprintf("SFTP account of owner %d", a.OwnerID), err)
+		}
 	}
 
 	if len(rc.changed) > 0 {
@@ -479,4 +490,57 @@ func ReconcileOnVersionChange(ctx context.Context, store *state.Store, h *Host, 
 	h.logger().Info("reconciled for a new version", "version", version, "previous", last,
 		"vhosts", res.Vhosts, "changed", len(res.Changed), "problems", len(res.Errors))
 	return store.SetReconciledVersion(ctx, version)
+}
+
+// reconcileOwnerAccount restores the owner account's jail, keys and login slice, and its lock
+// while the owner is disabled. Like vhosts, it does not recreate the Linux user.
+func reconcileOwnerAccount(ctx context.Context, store *state.Store, rc *reconciler, ownerID int64) error {
+	h := rc.h
+	name, _, err := validate.OwnerAccount(ownerID)
+	if err != nil {
+		return err
+	}
+	if err := h.FS.Mkdir(BaseJail, name, 0o755, 0, 0); err != nil {
+		return err
+	}
+	keys, err := store.ListOwnerAccountKeys(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+	lines := make([]string, len(keys))
+	for i, k := range keys {
+		lines[i] = k.PublicKey
+	}
+	ak, err := render.OwnerAuthorizedKeys(ownerID, lines)
+	if err != nil {
+		return err
+	}
+	if _, err := rc.write(ak); err != nil {
+		return err
+	}
+	limits, err := store.GetLimits(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+	l, err := render.NewLimits(ownerID, limits.MemoryMaxMB, limits.CPUQuotaPct, limits.TasksMax)
+	if err != nil {
+		return err
+	}
+	slice, err := render.OwnerUserSliceDropIn(l)
+	if err != nil {
+		return err
+	}
+	if _, err := rc.write(slice); err != nil {
+		return err
+	}
+	owner, err := store.GetOwner(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+	if owner.Disabled {
+		if err := h.run(ctx, usermod, "-G", accessGroups(true), name); err != nil {
+			return h.applyFailed("locking "+name, err)
+		}
+	}
+	return nil
 }

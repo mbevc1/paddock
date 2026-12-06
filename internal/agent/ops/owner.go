@@ -123,7 +123,7 @@ func displayName(name string) error {
 }
 
 // RegisterOwners adds owner.create, owner.update, owner.delete, owner.disable, owner.enable,
-// and owner.limits.set.
+// owner.limits.set, and the owner account ops.
 //
 // A limit change reaches the owner's running vhosts at once: see applyOwnerLimits.
 func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
@@ -171,6 +171,11 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		if err := checkOwnerID(args.OwnerID); err != nil {
 			return nil, err
 		}
+		if _, err := store.GetOwnerAccount(ctx, args.OwnerID); err == nil {
+			return nil, api.Errorf(api.CodeConflict, "owner %d still has an SFTP account; remove it with paddock owner-account remove", args.OwnerID)
+		} else if !errors.Is(err, state.ErrNotFound) {
+			return nil, err
+		}
 		err = store.DeleteOwner(ctx, args.OwnerID)
 		if errors.Is(err, state.ErrConflict) {
 			return nil, api.Errorf(api.CodeConflict, "owner %d still has vhosts", args.OwnerID)
@@ -187,6 +192,8 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, setOwnerDisabled(ctx, store, h, args.OwnerID, disabled)
 		}})
 	}
+
+	registerOwnerAccounts(r, store, h)
 
 	r.Register(agent.Op{Name: "owner.limits.set", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerLimitsArgs](c)

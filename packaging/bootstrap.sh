@@ -29,9 +29,10 @@ readonly PANEL_CERT=/var/lib/paddock/web/panel.crt
 readonly APACHE_PORTS=(80 81 443)
 # paddock-web alone listens on these.
 readonly PANEL_PORTS=(8080 8443)
-# Vhost UIDs and GIDs are 1000000000 + N for N up to 65535, above the subordinate ID pool.
+# Vhost UIDs and GIDs are 1000000000 + N for N up to 65535, and owner accounts' 1000100000 + N
+# for N up to 99999, all above the subordinate ID pool.
 readonly VHOST_ID_MIN=1000000001
-readonly VHOST_ID_MAX=1000065535
+readonly PADDOCK_ID_MAX=1000199999
 readonly LOGIN_DEFS=/etc/login.defs
 # shadow-utils' SUB_UID_MAX and SUB_GID_MAX when login.defs does not set them.
 readonly SUBID_MAX_DEFAULT=600100000
@@ -167,17 +168,18 @@ check_host() {
 	[[ $(getenforce) == Enforcing ]] || die "SELinux must be enforcing"
 }
 
-# subid_overlaps prints the entries of a subuid or subgid file whose range meets the vhost IDs.
+# subid_overlaps prints the entries of a subuid or subgid file whose range meets the vhost or
+# owner account IDs.
 subid_overlaps() {
 	[[ -f $1 ]] || return 0
-	awk -F: -v lo="$VHOST_ID_MIN" -v hi="$VHOST_ID_MAX" 'NF == 3 && $2 <= hi && $2 + $3 > lo' "$1"
+	awk -F: -v lo="$VHOST_ID_MIN" -v hi="$PADDOCK_ID_MAX" 'NF == 3 && $2 <= hi && $2 + $3 > lo' "$1"
 }
 
 # login_def prints KEY's value from a login.defs file, or nothing when it is not set.
 login_def() { awk -v k="$2" '$1 == k { v = $2 } END { print v }' "$1"; }
 
-# fence_subids refuses subordinate ID ranges that would let their holder map vhost IDs in a user
-# namespace, now or for users added later.
+# fence_subids refuses subordinate ID ranges that would let their holder map vhost or owner
+# account IDs in a user namespace, now or for users added later.
 fence_subids() {
 	step "checking subordinate ID ranges"
 	local overlaps
@@ -186,7 +188,7 @@ fence_subids() {
 		subid_overlaps /etc/subgid
 	} | sort -u)
 	if [[ -n $overlaps ]]; then
-		die "these subordinate ID ranges overlap vhost IDs $VHOST_ID_MIN-$VHOST_ID_MAX:
+		die "these subordinate ID ranges overlap Paddock's IDs $VHOST_ID_MIN-$PADDOCK_ID_MAX:
 $overlaps
 Move each below $VHOST_ID_MIN with usermod --del-subuids/--del-subgids and
 --add-subuids/--add-subgids, then rerun bootstrap."
@@ -197,7 +199,7 @@ Move each below $VHOST_ID_MIN with usermod --del-subuids/--del-subgids and
 		value=${value:-$SUBID_MAX_DEFAULT}
 		if [[ ! $value =~ ^[0-9]+$ ]] || ((value >= VHOST_ID_MIN)); then
 			die "$key in $LOGIN_DEFS is $value, so useradd could give a new user subordinate IDs
-overlapping vhost IDs from $VHOST_ID_MIN. Set it below $VHOST_ID_MIN and rerun bootstrap."
+overlapping Paddock's IDs from $VHOST_ID_MIN. Set it below $VHOST_ID_MIN and rerun bootstrap."
 		fi
 	done
 }

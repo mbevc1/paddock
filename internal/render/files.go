@@ -191,6 +191,31 @@ func AuthorizedKeys(v Vhost, keys []string) (File, error) {
 	if err := v.valid(); err != nil {
 		return File{}, err
 	}
+	return authorizedKeys(v.id, keys)
+}
+
+// OwnerAuthorizedKeys renders the authorized keys of an owner's SFTP account (§19.1).
+func OwnerAuthorizedKeys(ownerID int64, keys []string) (File, error) {
+	name, _, err := validate.OwnerAccount(ownerID)
+	if err != nil {
+		return File{}, err
+	}
+	return authorizedKeys(name, keys)
+}
+
+// OwnerUserSliceDropIn renders the limits drop-in for the owner account's login slice.
+func OwnerUserSliceDropIn(l Limits) (File, error) {
+	if err := l.valid(); err != nil {
+		return File{}, err
+	}
+	_, uid, err := validate.OwnerAccount(l.ownerID)
+	if err != nil {
+		return File{}, err
+	}
+	return file(fmt.Sprintf("/etc/systemd/system/user-%d.slice.d/limits.conf", uid), "slice.tmpl", l.data())
+}
+
+func authorizedKeys(account string, keys []string) (File, error) {
 	var b strings.Builder
 	for _, k := range keys {
 		canon, err := validate.SSHPublicKey(k)
@@ -200,7 +225,7 @@ func AuthorizedKeys(v Vhost, keys []string) (File, error) {
 		b.WriteString(canon)
 		b.WriteByte('\n')
 	}
-	return File{Path: "/etc/ssh/authorized_keys/" + v.id, Data: []byte(b.String()), Mode: fileMode}, nil
+	return File{Path: "/etc/ssh/authorized_keys/" + account, Data: []byte(b.String()), Mode: fileMode}, nil
 }
 
 // Tmpfiles renders the tmpfiles.d entry that recreates the vhost's FPM socket directory at
