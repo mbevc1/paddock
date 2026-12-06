@@ -165,6 +165,20 @@ PY
 
 limit_is_zero() { test "$(sysctl -n "$NS_LIMIT")" = 0; }
 
+# new_ns_retry LIMIT MAP: new_ns, retried for up to 5 s. The kernel frees a released namespace
+# from a workqueue, so it counts against the limit for a moment after its last user goes.
+new_ns_retry() {
+	local i
+	for ((i = 1; i <= 20; i++)); do
+		if new_ns "$1" "$2" >/dev/null; then
+			[[ $i -gt 1 ]] && info "the window refused $((i - 1)) time(s) before a released namespace was freed"
+			return 0
+		fi
+		sleep 0.25
+	done
+	new_ns "$1" "$2"
+}
+
 KERNEL=$(uname -r)
 info "kernel $KERNEL; $(rpm -q openssh-server util-linux selinux-policy python3 | tr '\n' ' ')"
 info "$NS_LIMIT was $OLD_LIMIT"
@@ -220,7 +234,7 @@ copies=no
 [[ $KERNEL == 5.14.0-* && $build =~ ^[0-9]+$ && $build -ge 570 ]] && copies=yes
 info "by its release, this kernel copies the map into the mount: $copies"
 
-if new_ns 1 "$U1 $OUID 1" && idmap_mount "$WWW/$V1" "$OJAIL/$V1.test" "/proc/$NS_PID/ns/user"; then
+if new_ns_retry 1 "$U1 $OUID 1" && idmap_mount "$WWW/$V1" "$OJAIL/$V1.test" "/proc/$NS_PID/ns/user"; then
 	pass "ID-mapped mount of $V1"
 else
 	fail "ID-mapped mount of $V1"
@@ -245,7 +259,7 @@ else
 fi
 limit=1
 [[ $held == yes ]] && limit=2
-if new_ns "$limit" "$U2 $OUID 1" && idmap_mount "$WWW/$V2" "$OJAIL/$V2.test" "/proc/$NS_PID/ns/user"; then
+if new_ns_retry "$limit" "$U2 $OUID 1" && idmap_mount "$WWW/$V2" "$OJAIL/$V2.test" "/proc/$NS_PID/ns/user"; then
 	pass "ID-mapped mount of $V2 with the limit at $limit"
 else
 	fail "ID-mapped mount of $V2 with the limit at $limit"
