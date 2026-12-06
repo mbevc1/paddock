@@ -394,8 +394,9 @@ func (s *Server) setOwnerDisabled(w http.ResponseWriter, r *http.Request, disabl
 	if disabled {
 		op, done = "owner.disable", "Owner disabled: their users are signed out and their SFTP accounts are locked. Their vhosts keep serving."
 	}
+	back := formNext(r, ownerPath(oid))
 	if err := s.adminCall(r, op, ops.OwnerIDArgs{OwnerID: oid}, nil); err != nil {
-		s.agentFailed(w, r, ownerPath(oid), err)
+		s.agentFailed(w, r, back, err)
 		return
 	}
 	users, err := s.store.ListUsers(ctx, oid)
@@ -415,7 +416,7 @@ func (s *Server) setOwnerDisabled(w http.ResponseWriter, r *http.Request, disabl
 			}
 		}
 	}
-	redirectFlash(w, r, ownerPath(oid), done)
+	redirectFlash(w, r, back, done)
 }
 
 func (s *Server) deleteOwner(w http.ResponseWriter, r *http.Request) {

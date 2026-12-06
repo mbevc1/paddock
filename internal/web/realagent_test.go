@@ -416,4 +416,10 @@ func TestDisablingAnOwnerSignsTheirUsersOut(t *testing.T) {
 	wantRedirect(t, b.do("POST", page+"/enable", url.Values{}), page+"?flash=")
 	rh.now = rh.now.Add(time.Minute) // past the sign-in backoff of the refused attempt
 	wantRedirect(t, rh.browser().login("alice", ownerPassword), "/dashboard")
+
+	list := b.do("GET", "/admin/owners", nil).Body.String()
+	wantBody(t, list, `action="`+page+`/disable"`, `<input type="hidden" name="next" value="/admin/owners">`)
+	wantRedirect(t, b.do("POST", page+"/disable", url.Values{"next": {"/admin/owners"}}), "/admin/owners?flash=")
+	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(), `action="`+page+`/enable"`)
+	wantRedirect(t, b.do("POST", page+"/enable", url.Values{"next": {"/admin/owners"}}), "/admin/owners?flash=")
 }
