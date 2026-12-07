@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strconv"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
 )
@@ -31,11 +33,13 @@ func registerOwnerLibraries(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return nil, removeOwnerLibrary(ctx, store, h, c.Actor, args.OwnerID)
 	}})
+	registerLibraryTransfer(r, store, h)
 }
 
-// createOwnerLibrary makes the owner's library folder, owned by the owner account, with its own
-// XFS project limited to the owner's disk_mb, and mounts it at lib/ in the account's jail. Every
-// step is undone on failure. The owner account is the library's only writer, so it must exist.
+// createOwnerLibrary makes the owner's library folder and the transfer folder beside it, owned by
+// the owner account, in one XFS project limited to the owner's disk_mb, and mounts them at lib/
+// and lib-transfer/ in the account's jail. Every step is undone on failure. The owner account is
+// the library's only writer, so it must exist.
 func createOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, ownerID int64) error {
 	o, account, uid, err := accountOwner(ctx, store, actor, "", ownerID)
 	if err != nil {
@@ -82,24 +86,29 @@ func createOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor 
 	if err := h.FS.Mkdir(BaseWWW, libraryBase, 0o711, 0, 0); err != nil {
 		return fail(h.applyFailed("creating "+BaseWWW+"/"+libraryBase, err))
 	}
-	if err := h.FS.Mkdir(BaseWWW, dir, 0o755, uid, uid); err != nil {
-		return fail(h.applyFailed("creating "+BaseWWW+"/"+dir, err))
-	}
-	undo.add(func(context.Context) error { return h.FS.RemoveTree(BaseWWW, dir) })
 	id := strconv.Itoa(project)
-	if err := step("assigning XFS project", xfsQuota, "-x", "-c", "project -s -p "+BaseWWW+"/"+dir+" "+id, BaseWWW); err != nil {
-		return fail(err)
+	for _, f := range []struct {
+		rel  string
+		mode fs.FileMode
+	}{{dir, 0o755}, {dir + render.LibraryTransferSuffix, 0o700}} {
+		if err := h.FS.Mkdir(BaseWWW, f.rel, f.mode, uid, uid); err != nil {
+			return fail(h.applyFailed("creating "+BaseWWW+"/"+f.rel, err))
+		}
+		undo.add(func(context.Context) error { return h.FS.RemoveTree(BaseWWW, f.rel) })
+		if err := step("assigning XFS project", xfsQuota, "-x", "-c", "project -s -p "+BaseWWW+"/"+f.rel+" "+id, BaseWWW); err != nil {
+			return fail(err)
+		}
+		undo.add(func(ctx context.Context) error {
+			return h.run(ctx, xfsQuota, "-x", "-c", "project -C -p "+BaseWWW+"/"+f.rel+" "+id, BaseWWW)
+		})
 	}
-	undo.add(func(ctx context.Context) error {
-		return h.run(ctx, xfsQuota, "-x", "-c", "project -C -p "+BaseWWW+"/"+dir+" "+id, BaseWWW)
-	})
 	if err := step("setting disk limit", xfsQuota, "-x", "-c", fmt.Sprintf("limit -p bhard=%dm %s", limits.DiskMB, id), BaseWWW); err != nil {
 		return fail(err)
 	}
 	undo.add(func(ctx context.Context) error {
 		return h.run(ctx, xfsQuota, "-x", "-c", "limit -p bhard=0 "+id, BaseWWW)
 	})
-	if err := step("labeling the library", restorecon, "-RF", BaseWWW+"/"+dir); err != nil {
+	if err := step("labeling the library", restorecon, "-RF", BaseWWW+"/"+dir, BaseWWW+"/"+dir+render.LibraryTransferSuffix); err != nil {
 		return fail(err)
 	}
 	undo.add(func(context.Context) error { return unmountLibraryFromJail(h, account) })
@@ -111,7 +120,8 @@ func createOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor 
 
 // removeOwnerLibrary turns the Library setting off on every vhost that reads the library,
 // takes it out of the owner's jail, archives it as vhost delete does a vhost's files, releases
-// its XFS project and removes it. A rerun finishes an interrupted disable.
+// its XFS project and removes it with its transfer folder and the archives there. A rerun
+// finishes an interrupted removal.
 func removeOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, ownerID int64) error {
 	o, account, _, err := accountOwner(ctx, store, actor, "", ownerID)
 	if err != nil {
@@ -143,16 +153,33 @@ func removeOwnerLibrary(ctx context.Context, store *state.Store, h *Host, actor 
 	if err := archiveProjectTree(ctx, h, dir, libraryBase+"-"+account, project); err != nil {
 		return err
 	}
+	transfer := dir + render.LibraryTransferSuffix
+	if exists, err := h.FS.Exists(BaseWWW, transfer); err != nil {
+		return h.applyFailed("inspecting "+BaseWWW+"/"+transfer, err)
+	} else if exists {
+		if err := h.run(ctx, xfsQuota, "-x", "-c", "project -C -p "+BaseWWW+"/"+transfer+" "+strconv.Itoa(project), BaseWWW); err != nil {
+			return h.applyFailed("releasing the XFS project", err)
+		}
+		if err := h.FS.RemoveTree(BaseWWW, transfer); err != nil {
+			return h.applyFailed("removing "+BaseWWW+"/"+transfer, err)
+		}
+	}
 	return store.DeleteOwnerLibrary(ctx, o.ID)
 }
 
-// unmountLibraryFromJail detaches lib/ from the account's jail, if it is mounted there.
+// unmountLibraryFromJail detaches lib/ and lib-transfer/ from the account's jail, where mounted.
 func unmountLibraryFromJail(h *Host, account string) error {
 	mounted, err := jailMounts(h, account)
-	if err != nil || !mounted[jailLibrary] {
+	if err != nil {
 		return err
 	}
-	return unmountJailEntry(h, account, jailLibrary)
+	var failed error
+	for _, entry := range []string{jailLibrary, jailLibraryTransfer} {
+		if mounted[entry] {
+			failed = errors.Join(failed, unmountJailEntry(h, account, entry))
+		}
+	}
+	return failed
 }
 
 // reconcileOwnerLibrary restores the library folder's owner and mode and, unless the owner is
@@ -171,6 +198,23 @@ func reconcileOwnerLibrary(ctx context.Context, store *state.Store, h *Host, own
 	}
 	if err := h.FS.Mkdir(BaseWWW, dir, 0o755, uid, uid); err != nil {
 		return err
+	}
+	// Libraries made before the transfer folder existed get it here.
+	transfer := dir + render.LibraryTransferSuffix
+	had, err := h.FS.Exists(BaseWWW, transfer)
+	if err != nil {
+		return err
+	}
+	if err := h.FS.Mkdir(BaseWWW, transfer, 0o700, uid, uid); err != nil {
+		return err
+	}
+	if !had {
+		if err := h.run(ctx, xfsQuota, "-x", "-c", "project -s -p "+BaseWWW+"/"+transfer+" "+strconv.Itoa(project), BaseWWW); err != nil {
+			return err
+		}
+		if err := h.run(ctx, restorecon, "-RF", BaseWWW+"/"+transfer); err != nil {
+			return err
+		}
 	}
 	if err := h.FS.EnsureBase(BaseLibView, 0o755); err != nil {
 		return err

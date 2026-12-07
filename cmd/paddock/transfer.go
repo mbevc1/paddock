@@ -35,6 +35,7 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	fs := newFlags("transfer "+args[0], "paddock transfer "+args[0]+" [flags]", about, stderr)
 	dir := fs.String("dir", "", "the vhost directory")
+	roots := fs.String("roots", strings.Join(transfer.Roots, ","), "extract and export: comma-separated folders of -dir a target may be in")
 	var res transfer.Result
 	var run func(*os.Root) error
 	// stream marks a run whose stdout is the archive itself, so it prints no result.
@@ -56,14 +57,14 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 				}
 				defer func() { _ = root.Remove(name) }()
 			}
-			res, err = transfer.Extract(root, name, *target, transfer.Options{Replace: *replace, Unwrap: *unwrap}, lim)
+			res, err = transfer.Extract(root, name, *target, transfer.Options{Replace: *replace, Unwrap: *unwrap, Roots: strings.Split(*roots, ",")}, lim)
 			return err
 		}
 	case "export":
 		out := fs.String("out", "", "the new archive, relative to -dir")
 		include := fs.String("include", "public", "comma-separated folders to pack")
 		run = func(root *os.Root) (err error) {
-			res, err = transfer.Create(root, strings.Split(*include, ","), *out)
+			res, err = transfer.CreateIn(root, strings.Split(*roots, ","), strings.Split(*include, ","), *out)
 			return err
 		}
 	case "tar":

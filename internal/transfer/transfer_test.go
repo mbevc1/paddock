@@ -500,3 +500,34 @@ func TestCreateRoundTrip(t *testing.T) {
 		t.Errorf("link after the round trip = %q, %v", l, err)
 	}
 }
+
+func TestExtractIntoOtherRoots(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{"o00003", "transfer"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	writeTar(t, dir, "lib.tar.gz", true, file("vendor/autoload.php", "<?php"))
+	opt := Options{Roots: []string{"o00003"}}
+	if _, err := Extract(root, "transfer/lib.tar.gz", "public", opt, DefaultLimits); !errors.Is(err, ErrUnsafe) {
+		t.Errorf("extract outside the given roots: %v", err)
+	}
+	if _, err := Extract(root, "transfer/lib.tar.gz", "o00003", opt, DefaultLimits); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "o00003/vendor/autoload.php")); err != nil || string(b) != "<?php" {
+		t.Errorf("extracted file = %q, %v", b, err)
+	}
+	if _, err := CreateIn(root, []string{"o00003"}, []string{"o00003"}, "transfer/out.tar.gz"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(root, []string{"o00003"}, "transfer/bad.tar.gz"); !errors.Is(err, ErrUnsafe) {
+		t.Errorf("Create packed a folder outside the vhost roots: %v", err)
+	}
+}

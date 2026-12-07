@@ -61,13 +61,37 @@ func SandboxProperties(v Vhost) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return properties(b), nil
+}
+
+// LibraryTransferSuffix names the folder beside an owner's library that its archives are
+// uploaded to and exported into, out of the vhosts' read-only view of the library.
+const LibraryTransferSuffix = "-transfer"
+
+// LibrarySandboxProperties returns the sandbox of a one-off command on the owner's library, as
+// systemd-run --property values: it sees the library and its transfer folder alone.
+func LibrarySandboxProperties(ownerID int64) ([]string, error) {
+	dir, _, err := validate.OwnerLibrary(ownerID)
+	if err != nil {
+		return nil, err
+	}
+	lib := "/srv/www/" + dir
+	b, err := execute("library-sandbox.tmpl", map[string]any{"OwnerID": ownerID, "Library": lib, "Transfer": lib + LibraryTransferSuffix})
+	if err != nil {
+		return nil, err
+	}
+	return properties(b), nil
+}
+
+// properties turns a rendered [Service] section into systemd-run --property values.
+func properties(b []byte) []string {
 	var out []string
 	for _, line := range strings.Split(string(b), "\n") {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "[") {
 			out = append(out, line)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // OwnerSlice renders an owner's slice unit.

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/system"
 	"github.com/mbevc1/paddock/internal/validate"
@@ -18,9 +19,24 @@ import (
 // ownerJailMount matches the mount points of owner jails below BaseJail: o<owner>/<domain>.
 var ownerJailMount = regexp.MustCompile(`^o[0-9]{5}/[^/]+$`)
 
-// jailLibrary is the jail folder holding the owner's library; a domain has at least two labels,
-// so no vhost folder takes this name.
-const jailLibrary = "lib"
+// jailLibrary and jailLibraryTransfer are the jail folders holding the owner's library and the
+// archives uploaded for it; a domain has at least two labels, so no vhost folder takes them.
+const (
+	jailLibrary         = "lib"
+	jailLibraryTransfer = "lib-transfer"
+)
+
+// libraryFolders maps the jail folders of an owner's library to their folders below BaseWWW.
+func libraryFolders(ownerID int64) (map[string]string, error) {
+	dir, _, err := validate.OwnerLibrary(ownerID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{jailLibrary: dir, jailLibraryTransfer: dir + render.LibraryTransferSuffix}, nil
+}
+
+// isLibraryEntry reports whether a jail folder belongs to the library rather than a vhost.
+func isLibraryEntry(name string) bool { return name == jailLibrary || name == jailLibraryTransfer }
 
 // syncOwnerJail makes the owner's jail hold an ID-mapped mount of each active or suspended vhost
 // of the owner, named after its primary domain (§19.2), and the owner's library at lib/, and
@@ -62,7 +78,7 @@ func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int
 
 	var failed error
 	for domain := range mounted {
-		if domain == jailLibrary && library {
+		if isLibraryEntry(domain) && library {
 			continue
 		}
 		if _, ok := want[domain]; !ok {
@@ -74,7 +90,7 @@ func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int
 		return errors.Join(failed, err)
 	}
 	for _, domain := range entries {
-		if domain == jailLibrary && library {
+		if isLibraryEntry(domain) && library {
 			continue
 		}
 		if _, ok := want[domain]; !ok && !mounted[domain] {
@@ -95,25 +111,30 @@ func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int
 			failed = errors.Join(failed, h.applyFailed(fmt.Sprintf("mounting %s in %s's jail", sv.ID, name), err))
 		}
 	}
-	if library && !mounted[jailLibrary] {
-		if err := bindJailLibrary(h, ownerID, name); err != nil {
-			failed = errors.Join(failed, h.applyFailed(fmt.Sprintf("mounting the library in %s's jail", name), err))
+	if library {
+		folders, err := libraryFolders(ownerID)
+		if err != nil {
+			return errors.Join(failed, err)
+		}
+		for _, entry := range []string{jailLibrary, jailLibraryTransfer} {
+			if mounted[entry] {
+				continue
+			}
+			if err := bindJailLibrary(h, name, entry, folders[entry]); err != nil {
+				failed = errors.Join(failed, h.applyFailed(fmt.Sprintf("mounting %s/ in %s's jail", entry, name), err))
+			}
 		}
 	}
 	return failed
 }
 
-// bindJailLibrary mounts the owner's library at lib/ in the jail. The library belongs to the
-// owner account already, so it needs no ID map.
-func bindJailLibrary(h *Host, ownerID int64, account string) error {
-	dir, _, err := validate.OwnerLibrary(ownerID)
-	if err != nil {
+// bindJailLibrary mounts a library folder at entry in the jail. The library belongs to the owner
+// account already, so it needs no ID map.
+func bindJailLibrary(h *Host, account, entry, dir string) error {
+	if err := h.FS.Mkdir(BaseJail, account+"/"+entry, 0o755, 0, 0); err != nil {
 		return err
 	}
-	if err := h.FS.Mkdir(BaseJail, account+"/"+jailLibrary, 0o755, 0, 0); err != nil {
-		return err
-	}
-	return h.idMaps().Bind(h.FS.hostPath(path.Join(BaseWWW, dir)), h.FS.hostPath(path.Join(BaseJail, account, jailLibrary)))
+	return h.idMaps().Bind(h.FS.hostPath(path.Join(BaseWWW, dir)), h.FS.hostPath(path.Join(BaseJail, account, entry)))
 }
 
 func mountJailEntry(ctx context.Context, h *Host, account, domain string, sv state.Vhost, ownerUID int) error {
@@ -180,7 +201,7 @@ func ownerJailMountCount(h *Host) (int, error) {
 	}
 	n := 0
 	for _, mp := range mps {
-		if rest, ok := strings.CutPrefix(mp, prefix); ok && ownerJailMount.MatchString(rest) && path.Base(rest) != jailLibrary {
+		if rest, ok := strings.CutPrefix(mp, prefix); ok && ownerJailMount.MatchString(rest) && !isLibraryEntry(path.Base(rest)) {
 			n++
 		}
 	}

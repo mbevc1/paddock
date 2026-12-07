@@ -16,6 +16,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -57,6 +58,8 @@ type Options struct {
 	// Unwrap unpacks the contents of the one folder an archive holds, such as wordpress/,
 	// rather than the folder itself. An archive with anything else at its top is unpacked as is.
 	Unwrap bool
+	// Roots are the folders a target may be in; nil means Roots.
+	Roots []string
 }
 
 // Roots are the top-level folders of a vhost an archive may be extracted into or exported from.
@@ -64,14 +67,13 @@ var Roots = []string{"public", "private"}
 
 // CheckTarget checks a folder relative to the vhost directory, such as "public" or
 // "private/app": one of Roots, optionally with subfolders.
-func CheckTarget(target string) error {
+func CheckTarget(target string) error { return CheckTargetIn(Roots, target) }
+
+// CheckTargetIn checks a folder as CheckTarget does, against roots.
+func CheckTargetIn(roots []string, target string) error {
 	segs := strings.Split(target, "/")
-	ok := false
-	for _, r := range Roots {
-		ok = ok || segs[0] == r
-	}
-	if !ok {
-		return fmt.Errorf("%w: target %q must be public or private, or a folder inside them", ErrUnsafe, target)
+	if !slices.Contains(roots, segs[0]) {
+		return fmt.Errorf("%w: target %q must be %s, or a folder inside them", ErrUnsafe, target, strings.Join(roots, " or "))
 	}
 	for _, s := range segs[1:] {
 		if !safeSegment(s) {
@@ -322,7 +324,11 @@ func strip(name, wrapper string) string {
 // staging folder beside the target, which then takes the target's place. Otherwise the archive
 // is merged in, overwriting files with the same path.
 func Extract(root *os.Root, archive, target string, opt Options, lim Limits) (Result, error) {
-	if err := CheckTarget(target); err != nil {
+	roots := opt.Roots
+	if roots == nil {
+		roots = Roots
+	}
+	if err := CheckTargetIn(roots, target); err != nil {
 		return Result{}, err
 	}
 	f, err := root.Open(archive)
@@ -497,8 +503,13 @@ func writeFile(dest *os.Root, name string, e entry, budget int64) (int64, error)
 // Create packs the folders include, relative to the vhost directory root, into a new tar.gz
 // at out. Links are stored as links; sockets and other special files are left out.
 func Create(root *os.Root, include []string, out string) (Result, error) {
+	return CreateIn(root, Roots, include, out)
+}
+
+// CreateIn packs the include folders, each in roots, into out as Create does.
+func CreateIn(root *os.Root, roots, include []string, out string) (Result, error) {
 	for _, inc := range include {
-		if err := CheckTarget(inc); err != nil {
+		if err := CheckTargetIn(roots, inc); err != nil {
 			return Result{}, err
 		}
 	}
