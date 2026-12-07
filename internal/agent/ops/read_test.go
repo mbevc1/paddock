@@ -69,6 +69,20 @@ func TestReadOperations(t *testing.T) {
 	if err := web.Call(ctx, "audit.list", admin, "", AuditListArgs{Limit: 5}, &audit); err != nil || len(audit) != 5 {
 		t.Errorf("audit.list = %d entries, %v", len(audit), err)
 	}
+	find := AuditFilterArgs{Query: "OWNER.LIST", UserID: admin.UserID, Result: state.AuditOK}
+	var count AuditCount
+	if err := web.Call(ctx, "audit.count", admin, "", find, &count); err != nil || count.Total != 1 {
+		t.Errorf("filtered audit.count = %+v, %v", count, err)
+	}
+	// The audit.count entry holds the search text, so it matches too.
+	if err := web.Call(ctx, "audit.list", admin, "", AuditListArgs{AuditFilterArgs: find}, &audit); err != nil || len(audit) != 2 ||
+		audit[0].Op != "audit.count" || audit[1].Op != "owner.list" {
+		t.Errorf("filtered audit.list = %+v, %v", audit, err)
+	}
+	for _, bad := range []AuditFilterArgs{{Query: strings.Repeat("x", 201)}, {UserID: -1}, {Root: true, UserID: 1}, {Result: "maybe"}} {
+		wantCode(t, web.Call(ctx, "audit.count", admin, "", bad, nil), api.CodeInvalidArgument)
+		wantCode(t, web.Call(ctx, "audit.list", admin, "", AuditListArgs{AuditFilterArgs: bad}, nil), api.CodeInvalidArgument)
+	}
 
 	impersonated := &api.Actor{UserID: admin.UserID, Role: api.RoleOwner, OwnerID: owner.OwnerID, ImpersonatedBy: admin.UserID}
 	if err := web.Call(ctx, "vhost.list", impersonated, "", VhostListArgs{}, &list); err != nil || len(list) != 1 {

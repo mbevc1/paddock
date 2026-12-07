@@ -142,6 +142,11 @@ button.danger, .danger button { background: var(--err); border-color: var(--err)
 button.warn { background: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn-fg); }
 button.go { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
 nav.pager { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .75rem 0; }
+nav.pager .steps { display: inline-flex; gap: .35rem; }
+nav.pager .step { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--card); color: var(--accent); line-height: 0; }
+nav.pager a.step:hover { background: var(--accent-soft); }
+nav.pager .step[aria-disabled=true] { color: var(--muted); opacity: .45; }
+nav.pager .step svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 button.small, .button.small, input.small { padding: .15rem .6rem; font-size: .88rem; }
 /* Paired toggles such as Suspend and Resume take one width, so the buttons beside them line up row to row. */
 button.small.warn, button.small.go { min-width: 6em; }
@@ -199,6 +204,10 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
   td code.id { white-space: nowrap; }
 }
 
+.audit-filter { grid-template-columns: minmax(14rem, 2fr) repeat(2, minmax(9rem, 1fr)) auto; max-width: 60rem; margin-bottom: .5rem; }
+.audit-filter > .buttons { grid-column: auto; }
+.page-jump { margin: 0; align-items: center; }
+.page-jump input[type=number] { width: 4.5rem; }
 .narrow-only { display: none; }
 
 @media (max-width: 40rem) {
@@ -219,6 +228,19 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
   td.row-actions > button[hidden] { display: none; }
   table.settings th, table.settings td { display: block; width: auto; }
   table.settings th { border-bottom: 0; padding-bottom: .25rem; }
+  nav.pager { gap: .5rem; }
+  nav.pager > .muted { flex-basis: 100%; }
+  .page-jump { gap: .35rem; }
+  .page-jump input[type=number] { width: 3.5rem; }
+  .audit-filter { grid-template-columns: 1fr 1fr; }
+  .audit-filter > label:first-child, .audit-filter > .buttons { grid-column: 1 / -1; }
+  table.audit thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.audit tbody { display: block; }
+  table.audit tr { display: grid; grid-template-columns: 1fr auto; gap: .2rem .75rem; padding: .6rem .75rem; border-bottom: 1px solid var(--line); }
+  table.audit tr:last-child { border-bottom: 0; }
+  section.flush table.audit td { display: block; padding: 0; border: 0; }
+  table.audit td:nth-child(2), table.audit td:nth-child(3) { grid-column: 1 / -1; }
+  table.audit td:nth-child(4) { grid-row: 1; grid-column: 2; }
 }
 code.key { word-break: normal; overflow-wrap: normal; }
 img.qr { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: .35rem; }

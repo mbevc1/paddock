@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -2206,19 +2207,92 @@ func TestAuditLogPages(t *testing.T) {
 		return []state.AuditEntry{{ID: int64(120 - a.Offset), Op: "vhost.create", Actor: "{}", Args: "{}", Result: "ok"}}, nil
 	})
 	body := b.do("GET", "/admin/audit", nil).Body.String()
-	wantBody(t, body, "Page 1 of 3 · 120 entries", `<a href="/admin/audit?page=2" rel="next">Older</a>`, `<a href="/admin/audit?page=3">Oldest</a>`,
-		`<span class="muted">Newer</span>`)
+	wantBody(t, body, `<input class="small" type="number" name="page" min="1" max="5" value="1" aria-label="Page number"> of 5</label>`,
+		`<span class="muted">120 entries</span>`, `<a class="step" href="/admin/audit?page=2" rel="next" title="Older">`, `<a class="step" href="/admin/audit?page=5" title="Oldest">`,
+		`<span class="step" aria-disabled="true" title="Newer">`)
 	body = b.do("GET", "/admin/audit?page=2", nil).Body.String()
-	wantBody(t, body, "Page 2 of 3", `<a href="/admin/audit?page=1" rel="prev">Newer</a>`, `<a href="/admin/audit?page=3" rel="next">Older</a>`)
+	wantBody(t, body, `value="2" aria-label="Page number"`, `<a class="step" href="/admin/audit" rel="prev" title="Newer">`, `<a class="step" href="/admin/audit?page=3" rel="next" title="Older">`)
 	body = b.do("GET", "/admin/audit?page=99", nil).Body.String()
-	wantBody(t, body, "Page 3 of 3", `<span class="muted">Oldest</span>`)
+	wantBody(t, body, `value="5" aria-label="Page number"`, `<span class="step" aria-disabled="true" title="Oldest">`)
 	b.do("GET", "/admin/audit?page=-4", nil)
-	if want := []int{0, 50, 100, 0}; !slices.Equal(offsets, want) {
+	if want := []int{0, 25, 100, 0}; !slices.Equal(offsets, want) {
 		t.Errorf("offsets = %v, want %v", offsets, want)
 	}
 
 	h.agent.on("audit.count", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.AuditCount{Total: 3}, nil })
 	if body := b.do("GET", "/admin/audit", nil).Body.String(); strings.Contains(body, `class="pager"`) {
 		t.Error("a single page shows the pager")
+	}
+}
+
+func TestAuditLogFilter(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	alice := h.user("alice", store.RoleOwner, 3)
+	var counted []ops.AuditFilterArgs
+	var listed []ops.AuditListArgs
+	h.agent.on("audit.count", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		var f ops.AuditFilterArgs
+		counted = append(counted, f)
+		return ops.AuditCount{Total: 60}, json.Unmarshal(raw, &counted[len(counted)-1])
+	})
+	h.agent.on("audit.list", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		listed = append(listed, ops.AuditListArgs{})
+		return []state.AuditEntry{}, json.Unmarshal(raw, &listed[len(listed)-1])
+	})
+	user := strconv.FormatInt(alice.ID, 10)
+	body := b.do("GET", "/admin/audit?q=+shop.example.com+&user="+user+"&result=failed&page=2", nil).Body.String()
+	want := ops.AuditFilterArgs{Query: "shop.example.com", UserID: alice.ID, Result: "failed"}
+	if len(counted) != 1 || counted[0] != want || len(listed) != 1 || listed[0].AuditFilterArgs != want || listed[0].Offset != 25 {
+		t.Errorf("count %+v, list %+v; want filter %+v at offset 25", counted, listed, want)
+	}
+	wantBody(t, body, `<input type="search" name="q" value="shop.example.com"`, `<option value="`+user+`" selected>alice</option>`,
+		`<option value="failed" selected>Failed</option>`, `<a class="button secondary" href="/admin/audit">Clear</a>`, "No entries match.",
+		`<a class="step" href="/admin/audit?page=3&amp;q=shop.example.com&amp;result=failed&amp;user=`+user+`" rel="next" title="Older">`,
+		`<a class="step" href="/admin/audit?q=shop.example.com&amp;result=failed&amp;user=`+user+`" rel="prev" title="Newer">`,
+		`<option value="root">root</option>`, `>root-admin (admin)</option>`,
+		`<input type="hidden" name="q" value="shop.example.com"><input type="hidden" name="user" value="`+user+`"><input type="hidden" name="result" value="failed">`)
+
+	counted = nil
+	b.do("GET", "/admin/audit?user=root&result=maybe", nil)
+	if len(counted) != 1 || counted[0] != (ops.AuditFilterArgs{Root: true}) {
+		t.Errorf("root and an unknown result = %+v", counted)
+	}
+	counted = nil
+	b.do("GET", "/admin/audit?user=-3", nil)
+	if len(counted) != 1 || counted[0] != (ops.AuditFilterArgs{}) {
+		t.Errorf("a bad user = %+v", counted)
+	}
+}
+
+func TestAuditLogRows(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	alice := h.user("alice", store.RoleOwner, 3)
+	admin, err := h.store.GetUserByName(context.Background(), "root-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := func(n int64) string { return strconv.FormatInt(n, 10) }
+	h.agent.on("audit.count", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.AuditCount{Total: 5}, nil })
+	h.agent.on("audit.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []state.AuditEntry{
+			{Op: "db.create", Actor: `{"caller_uid":990,"user_id":` + id(alice.ID) + `,"role":"owner","owner_id":3}`,
+				Args: `{"vhost_id":"v00001","suffix":"app","replace":true}`, Result: "job 0123456789abcdef0123456789abcdef: apply_failed"},
+			{Op: "vhost.create", Actor: `{"caller_uid":990,"user_id":` + id(admin.ID) + `,"role":"owner","owner_id":3,"impersonated_by":` + id(admin.ID) + `}`,
+				Args: `{}`, Result: "ok"},
+			{Op: "owner.create", Actor: `{"caller_uid":0}`, Args: `{"name":"Acme Ltd","limits":{"disk_mb":10240,"php":{"versions":["8.3","8.4"]}}}`, Result: "conflict"},
+			{Op: "vhost.list", Actor: `{"caller_uid":990,"user_id":99}`, Args: `{}`, Result: "ok"},
+			{Op: "notify.poll", Actor: `{"caller_uid":990}`, Args: `{}`, Result: "ok"},
+		}, nil
+	})
+	body := b.do("GET", "/admin/audit", nil).Body.String()
+	wantBody(t, body,
+		`<td>db.create<br><small><a class="muted" href="/admin/audit?user=`+id(alice.ID)+`" title="Entries by alice">alice</a></small></td>`,
+		`<td class="wrap"><code>replace=true</code> <code>suffix=app</code> <code>vhost_id=v00001</code> </td>`,
+		`<span title="job 0123456789abcdef0123456789abcdef">job </span><span class="badge failed">apply_failed</span>`,
+		`<a class="muted" href="/admin/audit?user=`+id(admin.ID)+`" title="Entries by root-admin as Acme Ltd [3]">root-admin as Acme Ltd [3]</a>`,
+		`<span class="badge active">ok</span>`, `<a class="muted" href="/admin/audit?user=root" title="Entries by root">root</a>`, `<code>limits.disk_mb=10240</code> <code>limits.php.versions=8.3, 8.4</code> <code>name=Acme Ltd</code>`, `<span class="badge failed">conflict</span>`,
+		`>user 99</a>`, `<span class="muted">panel</span>`)
+	if strings.Contains(body, "caller_uid") {
+		t.Error("the page shows the raw actor")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
@@ -99,9 +100,33 @@ type VhostListArgs struct {
 	OwnerID int64 `json:"owner_id,omitempty"`
 }
 
-// AuditListArgs page through the audit log, newest first: entries older than Before, if set,
-// skipping Offset of them.
+// AuditFilterArgs narrow audit.list and audit.count as state.AuditFilter does.
+type AuditFilterArgs struct {
+	Query  string `json:"query,omitempty"`
+	UserID int64  `json:"user_id,omitempty"`
+	Root   bool   `json:"root,omitempty"`
+	Result string `json:"result,omitempty"`
+}
+
+// maxAuditQuery is the longest audit search text, in bytes.
+const maxAuditQuery = 200
+
+func (a AuditFilterArgs) filter() (state.AuditFilter, error) {
+	switch {
+	case len(a.Query) > maxAuditQuery || !utf8.ValidString(a.Query):
+		return state.AuditFilter{}, api.Errorf(api.CodeInvalidArgument, "the search text must be valid UTF-8 of at most %d bytes", maxAuditQuery)
+	case a.UserID < 0 || (a.Root && a.UserID != 0):
+		return state.AuditFilter{}, api.Errorf(api.CodeInvalidArgument, "choose one user or root")
+	case a.Result != "" && a.Result != state.AuditOK && a.Result != state.AuditFailed:
+		return state.AuditFilter{}, api.Errorf(api.CodeInvalidArgument, "result must be %s or %s", state.AuditOK, state.AuditFailed)
+	}
+	return state.AuditFilter{Text: a.Query, UserID: a.UserID, Root: a.Root, Result: a.Result}, nil
+}
+
+// AuditListArgs page through the audit entries that match the filter, newest first: entries
+// older than Before, if set, skipping Offset of them.
 type AuditListArgs struct {
+	AuditFilterArgs
 	Before int64 `json:"before,omitempty"`
 	Offset int   `json:"offset,omitempty"`
 	Limit  int   `json:"limit,omitempty"`
@@ -283,8 +308,16 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return out, nil
 	}})
 
-	r.Register(agent.Op{Name: "audit.count", Class: agent.ClassAdmin, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
-		n, err := store.CountAudit(ctx)
+	r.Register(agent.Op{Name: "audit.count", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[AuditFilterArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		f, err := args.filter()
+		if err != nil {
+			return nil, err
+		}
+		n, err := store.CountAuditMatching(ctx, f)
 		return AuditCount{Total: n}, err
 	}})
 	r.Register(agent.Op{Name: "audit.list", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
@@ -299,7 +332,11 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		if args.Offset < 0 {
 			return nil, api.Errorf(api.CodeInvalidArgument, "offset must not be negative")
 		}
-		entries, err := store.ListAudit(ctx, args.Before, args.Offset, limit)
+		f, err := args.filter()
+		if err != nil {
+			return nil, err
+		}
+		entries, err := store.FindAudit(ctx, f, args.Before, args.Offset, limit)
 		if entries == nil {
 			entries = []state.AuditEntry{}
 		}

@@ -839,26 +839,3 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, "status.html", Page{Title: "Server status", Data: d})
 }
-
-// auditPageSize is how many audit entries one page shows.
-const auditPageSize = 50
-
-// AuditData is one page of the audit log, newest first: page Page of Pages, out of Total entries.
-type AuditData struct {
-	Entries            []state.AuditEntry
-	Page, Pages, Total int
-}
-
-func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
-	var count ops.AuditCount
-	if !s.adminRead(w, r, "audit.count", struct{}{}, &count) {
-		return
-	}
-	d := AuditData{Total: count.Total, Pages: max(1, (count.Total+auditPageSize-1)/auditPageSize)}
-	d.Page, _ = strconv.Atoi(r.URL.Query().Get("page"))
-	d.Page = min(max(d.Page, 1), d.Pages)
-	if !s.adminRead(w, r, "audit.list", ops.AuditListArgs{Offset: (d.Page - 1) * auditPageSize, Limit: auditPageSize}, &d.Entries) {
-		return
-	}
-	s.render(w, r, http.StatusOK, "audit.html", Page{Title: "Audit log", Data: d})
-}
