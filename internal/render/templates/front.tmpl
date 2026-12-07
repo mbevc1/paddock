@@ -1,15 +1,24 @@
-{{if eq .TLS "acme"}}{{if .Suspended}}<MDomain {{join .Domains " "}}>
+{{if eq .TLS "acme"}}<MDomain {{join .Domains " "}}>
+    MDRequireHttps {{if .Redirect}}off{{else}}permanent{{end}}
+{{- if .Suspended}}
     MDRenewMode manual
+{{- end}}
 </MDomain>
-{{- else}}MDomain {{join .Domains " "}}{{end}}
-MDRequireHttps permanent
 
 {{end}}<VirtualHost *:80>
     ServerName {{.Primary}}
 {{- if .Aliases}}
     ServerAlias {{join .Aliases " "}}
 {{- end}}
-{{- if eq .TLS "upload"}}
+{{- if .Redirect}}
+{{- if .Suspended}}
+    RedirectMatch 503 ^/(?!\.paddock-errors/)
+{{- else if .Redirect.KeepPath}}
+    RedirectMatch {{.Redirect.Code}} ^/(?!\.well-known/acme-challenge/)(.*)$ "{{.Redirect.URL}}$1"
+{{- else}}
+    RedirectMatch {{.Redirect.Code}} ^/(?!\.well-known/acme-challenge/) "{{.Redirect.URL}}"
+{{- end}}
+{{- else if eq .TLS "upload"}}
     Redirect permanent / https://{{.Primary}}/
 {{- end}}
 </VirtualHost>
@@ -27,6 +36,7 @@ MDRequireHttps permanent
 {{- if .Suspended}}
     RedirectMatch 503 ^/(?!\.paddock-errors/)
 {{- else if .Redirect}}
+    Header always set Strict-Transport-Security "max-age=15768000"
 {{- if .Redirect.KeepPath}}
     Redirect {{.Redirect.Code}} / "{{.Redirect.URL}}"
 {{- else}}

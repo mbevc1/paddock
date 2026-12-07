@@ -1,6 +1,7 @@
 # path: /etc/httpd/conf.d/paddock-v00012.conf
-MDomain shop.example.com www.shop.example.com
-MDRequireHttps permanent
+<MDomain shop.example.com www.shop.example.com>
+    MDRequireHttps permanent
+</MDomain>
 
 <VirtualHost *:80>
     ServerName shop.example.com
