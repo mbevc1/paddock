@@ -218,7 +218,7 @@ func TestAdminTOTPGate(t *testing.T) {
 		}
 	})
 
-	entries, err := e.store.ListAudit(ctx, 0, 100)
+	entries, err := e.store.ListAudit(ctx, 0, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}

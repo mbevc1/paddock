@@ -1,9 +1,19 @@
-{{define "content"}}
+{{define "content"}}{{$d := .Data}}
 <h1>Audit log</h1>
+{{template "audit-pager" $d}}
+<section class="flush">
 <table>
   <thead><tr><th>Time</th><th>Actor</th><th>Operation</th><th>Arguments</th><th>Result</th></tr></thead>
-  <tbody>{{range .Data.Entries}}<tr><td>{{time .Time}}</td><td><code>{{.Actor}}</code></td><td>{{.Op}}</td><td><code>{{.Args}}</code></td><td>{{.Result}}</td></tr>
+  <tbody>{{range $d.Entries}}<tr><td>{{time .Time}}</td><td><code>{{.Actor}}</code></td><td>{{.Op}}</td><td><code>{{.Args}}</code></td><td>{{.Result}}</td></tr>
   {{else}}<tr><td colspan="5">No entries.</td></tr>{{end}}</tbody>
 </table>
-{{with .Data.Older}}<p><a href="/admin/audit?before={{.}}">Older entries</a></p>{{end}}
+</section>
+{{template "audit-pager" $d}}
 {{end}}
+{{define "audit-pager"}}{{if gt .Pages 1}}
+<nav class="pager" aria-label="Audit log pages">
+  {{if gt .Page 1}}<a href="/admin/audit">Newest</a> <a href="/admin/audit?page={{sub .Page 1}}" rel="prev">Newer</a>{{else}}<span class="muted">Newest</span> <span class="muted">Newer</span>{{end}}
+  <span>Page {{.Page}} of {{.Pages}} · {{.Total}} entries</span>
+  {{if lt .Page .Pages}}<a href="/admin/audit?page={{add .Page 1}}" rel="next">Older</a> <a href="/admin/audit?page={{.Pages}}">Oldest</a>{{else}}<span class="muted">Older</span> <span class="muted">Oldest</span>{{end}}
+</nav>
+{{end}}{{end}}

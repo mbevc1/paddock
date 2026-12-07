@@ -141,6 +141,7 @@ button.secondary:hover, .button.secondary:hover { background: var(--accent-soft)
 button.danger, .danger button { background: var(--err); border-color: var(--err); color: var(--err-fg); }
 button.warn { background: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn-fg); }
 button.go { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
+nav.pager { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .75rem 0; }
 button.small, .button.small, input.small { padding: .15rem .6rem; font-size: .88rem; }
 /* Paired toggles such as Suspend and Resume take one width, so the buttons beside them line up row to row. */
 button.small.warn, button.small.go { min-width: 6em; }

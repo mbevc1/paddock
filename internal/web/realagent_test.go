@@ -232,7 +232,7 @@ func TestAdminActionWithoutTOTPFailsAtTheAgent(t *testing.T) {
 	if owners, _ := rh.state.ListOwners(context.Background()); len(owners) != 0 {
 		t.Fatal("owner created without a code")
 	}
-	entries, err := rh.state.ListAudit(context.Background(), 0, 1)
+	entries, err := rh.state.ListAudit(context.Background(), 0, 0, 1)
 	if err != nil || entries[0].Op != "owner.create" || entries[0].Result != string(api.CodeTOTPRequired) {
 		t.Errorf("the agent did not refuse: %+v, %v", entries, err)
 	}
@@ -271,7 +271,7 @@ func TestImpersonationRecordsBothIdentities(t *testing.T) {
 	if rec := b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"app"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("impersonated db.create = %d %.300s", rec.Code, rec.Body.String())
 	}
-	entries, err := rh.state.ListAudit(ctx, 0, 1)
+	entries, err := rh.state.ListAudit(ctx, 0, 0, 1)
 	want := `"user_id":` + itoa(rh.admin.ID) + `,"role":"owner","owner_id":` + itoa(o.ID) + `,"impersonated_by":` + itoa(rh.admin.ID)
 	if err != nil || entries[0].Op != "db.create" || !strings.Contains(entries[0].Actor, want) {
 		t.Errorf("audit actor = %+v, want %s", entries, want)

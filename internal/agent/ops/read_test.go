@@ -74,7 +74,7 @@ func TestReadOperations(t *testing.T) {
 	if err := web.Call(ctx, "vhost.list", impersonated, "", VhostListArgs{}, &list); err != nil || len(list) != 1 {
 		t.Errorf("impersonated list = %+v, %v", list, err)
 	}
-	entries, err := e.store.ListAudit(ctx, 0, 1)
+	entries, err := e.store.ListAudit(ctx, 0, 0, 1)
 	if err != nil || !strings.Contains(entries[0].Actor, `"impersonated_by":1`) {
 		t.Errorf("audit actor = %+v, %v", entries, err)
 	}

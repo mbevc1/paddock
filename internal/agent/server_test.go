@@ -273,7 +273,7 @@ func TestAuditContent(t *testing.T) {
 		t.Errorf("internal detail leaked: %q", resp.Error.Message)
 	}
 
-	entries, err := h.store.ListAudit(context.Background(), 0, 10)
+	entries, err := h.store.ListAudit(context.Background(), 0, 0, 10)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("audit = %+v, %v", entries, err)
 	}

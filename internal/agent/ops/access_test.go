@@ -194,7 +194,7 @@ func TestAccessPassword(t *testing.T) {
 	wantCode(t, set(owner, "short"), api.CodeInvalidArgument)
 	wantCode(t, set(owner, "has:a colon in it"), api.CodeInvalidArgument)
 	wantCode(t, set(&api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: 999}, "a new long password"), api.CodeNotFound)
-	entries, err := e.store.ListAudit(ctx, 0, 100)
+	entries, err := e.store.ListAudit(ctx, 0, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
