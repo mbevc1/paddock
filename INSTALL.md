@@ -95,7 +95,19 @@ Each sign-in uses a MariaDB account with that vhost's databases only, which the 
 sudo dnf upgrade paddock
 ```
 
-The upgrade restarts `paddock-agent` and `paddock-web`, and database migrations run at start. To apply changed host configuration from a new release, rerun the bootstrap script of that release.
+The upgrade restarts `paddock-agent` and `paddock-web`, and database migrations run at start.
+
+The package does not update host configuration such as the Apache, SSH and MariaDB files; the bootstrap script does. To apply what a new release changes there, fetch that release's script, check it and rerun it with the arguments you installed with. A copy kept from an earlier install runs the checks and steps of the release it came from, which may refuse what a newer release created, so fetch it again each time:
+
+```bash
+BASE=https://github.com/mbevc1/paddock/releases/latest/download
+curl -fsSLO $BASE/bootstrap.sh
+curl -fsSLO $BASE/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+sudo bash bootstrap.sh --hostname panel.example.com --email ops@example.com --www-device /dev/vdb --format
+```
+
+Rerunning it keeps the existing data: `--format` only formats an empty device, nothing is formatted or mounted while `/srv/www` is mounted, and with an admin in place it prints no new credentials. For a particular release, set `BASE` to its download URL as under Install.
 
 ## Uninstall
 
