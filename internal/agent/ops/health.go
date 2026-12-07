@@ -74,7 +74,7 @@ func serverHealth(ctx context.Context, store *state.Store, h *Host) ([]VhostHeal
 				}
 			}
 		}
-		if sv.Status == state.VhostActive {
+		if sv.Status == state.VhostActive && !sv.IsRedirect() {
 			v, err := renderedVhost(ctx, store, sv)
 			if err != nil {
 				return nil, err

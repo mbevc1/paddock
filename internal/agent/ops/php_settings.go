@@ -51,7 +51,7 @@ func registerPHPSettings(r *agent.Registry, store *state.Store, h *Host) {
 // setPHPSettings rewrites the vhost's FPM pool with new PHP limits, checks it, and reloads a
 // running master, which lets requests in flight finish. A failure restores the old pool.
 func setPHPSettings(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostPHPSettingsArgs) error {
-	sv, err := loadVhost(ctx, store, actor, args.VhostID)
+	sv, err := loadSite(ctx, store, actor, args.VhostID)
 	if err != nil {
 		return err
 	}

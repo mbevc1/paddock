@@ -166,7 +166,7 @@ func CertPaths(v Vhost) (chain, key string) {
 
 // Front renders the vhost's front Apache config.
 func Front(v Vhost, opts FrontOptions) (File, error) {
-	if err := v.valid(); err != nil {
+	if err := v.built(); err != nil {
 		return File{}, err
 	}
 	if opts.TLS != TLSACME && opts.TLS != TLSUpload {
@@ -176,6 +176,10 @@ func Front(v Vhost, opts FrontOptions) (File, error) {
 	data["TLS"] = string(opts.TLS)
 	data["Suspended"] = opts.Suspended
 	data["CertFile"], data["KeyFile"] = CertPaths(v)
+	data["Redirect"] = nil
+	if r := v.redirect; r != nil {
+		data["Redirect"] = map[string]any{"URL": r.url, "Code": r.code, "KeepPath": r.keepPath}
+	}
 	return file("/etc/httpd/conf.d/paddock-"+v.id+".conf", "front.tmpl", data)
 }
 

@@ -171,7 +171,7 @@ func getOwnerAccount(ctx context.Context, store *state.Store, actor *api.Actor, 
 		return OwnerAccountDetail{}, err
 	}
 	for _, sv := range vhosts {
-		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
+		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended || sv.IsRedirect() {
 			continue
 		}
 		v, err := renderedVhost(ctx, store, sv)

@@ -206,6 +206,9 @@ func ownerUsage(ctx context.Context, store *state.Store, ownerID int64, m measur
 	}
 	u := OwnerUsage{OwnerID: ownerID, LimitBytes: int64(limits.DiskMB) << 20, Vhosts: []VhostUsage{}}
 	for _, v := range vhosts {
+		if v.IsRedirect() {
+			continue
+		}
 		vu := VhostUsage{VhostID: v.ID, DiskBytes: m.disk[v.N], DBBytes: m.db[v.ID]}
 		u.Vhosts = append(u.Vhosts, vu)
 		u.TotalBytes += vu.DiskBytes + vu.DBBytes

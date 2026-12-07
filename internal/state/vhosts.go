@@ -45,7 +45,20 @@ type Vhost struct {
 	SuspendedBy string
 	// Library says whether the vhost's PHP reads its owner's library.
 	Library bool
+	// Redirect is set on a redirect vhost, which has no PHP, files or Linux user.
+	Redirect *Redirect
 }
+
+// Redirect is where a redirect vhost sends its visitors.
+type Redirect struct {
+	URL  string
+	Code int
+	// KeepPath appends the requested path to URL; otherwise every request goes to URL itself.
+	KeepPath bool
+}
+
+// IsRedirect reports a redirect vhost.
+func (v Vhost) IsRedirect() bool { return v.Redirect != nil }
 
 // Who suspended a vhost.
 const (
@@ -75,7 +88,12 @@ type Domain struct {
 // status "creating" with its primary domain and aliases. It fails with *LimitError when the
 // owner is at max_vhosts.
 func (s *Store) CreateVhost(ctx context.Context, ownerID int64, php, primary string, aliases []string) (Vhost, error) {
-	return s.insertVhost(ctx, 0, ownerID, php, primary, aliases)
+	return s.insertVhost(ctx, 0, ownerID, php, nil, primary, aliases)
+}
+
+// CreateRedirectVhost records a redirect vhost as CreateVhost records a site.
+func (s *Store) CreateRedirectVhost(ctx context.Context, ownerID int64, r Redirect, primary string, aliases []string) (Vhost, error) {
+	return s.insertVhost(ctx, 0, ownerID, "", &r, primary, aliases)
 }
 
 // ImportVhost records an imported vhost as CreateVhost does, but under the number n it had on
@@ -84,11 +102,12 @@ func (s *Store) ImportVhost(ctx context.Context, n int, ownerID int64, php, prim
 	if _, err := validate.VhostNumber(n); err != nil {
 		return Vhost{}, err
 	}
-	return s.insertVhost(ctx, n, ownerID, php, primary, aliases)
+	return s.insertVhost(ctx, n, ownerID, php, nil, primary, aliases)
 }
 
-// insertVhost records a vhost under number n, or the next unused one when n is 0.
-func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php, primary string, aliases []string) (Vhost, error) {
+// insertVhost records a site, or a redirect vhost when r is set, under number n, or the next
+// unused one when n is 0.
+func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php string, r *Redirect, primary string, aliases []string) (Vhost, error) {
 	var v Vhost
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := checkQuota(ctx, tx, ownerID, ResourceVhosts); err != nil {
@@ -118,8 +137,17 @@ func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php, prim
 			return ErrVhostNumbersExhausted
 		}
 		now := s.timestamp()
-		_, err = tx.ExecContext(ctx, `INSERT INTO vhosts (n, id, owner_id, uid, php_version, status, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, n, id, ownerID, UIDBase+n, php, VhostCreating, now)
+		if r == nil {
+			_, err = tx.ExecContext(ctx, `INSERT INTO vhosts (n, id, owner_id, uid, php_version, status, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`, n, id, ownerID, UIDBase+n, php, VhostCreating, now)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO vhosts (n, id, owner_id, uid, status, created_at, kind,
+				redirect_url, redirect_code, redirect_keep_path) VALUES (?, ?, ?, ?, ?, ?, 'redirect', ?, ?, ?)`,
+				n, id, ownerID, UIDBase+n, VhostCreating, now, r.URL, r.Code, r.KeepPath)
+		}
+		if isConstraint(err) && r != nil {
+			return fmt.Errorf("%w: unknown owner %d or bad redirect", ErrConflict, ownerID)
+		}
 		if isConstraint(err) {
 			return fmt.Errorf("%w: unknown owner %d or PHP version %s", ErrConflict, ownerID, php)
 		}
@@ -131,7 +159,7 @@ func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php, prim
 		}
 		created, err := parseTime(now)
 		v = Vhost{N: n, ID: id, OwnerID: ownerID, UID: UIDBase + n, PHPVersion: php, Status: VhostCreating, CreatedAt: created,
-			PHP: DefaultPHPSettings()}
+			PHP: DefaultPHPSettings(), Redirect: r}
 		return err
 	})
 	return v, err
@@ -195,17 +223,23 @@ func (s *Store) Domains(ctx context.Context, n int) ([]Domain, error) {
 }
 
 const vhostColumns = `n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s,
-	suspended_by, library`
+	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path`
 
 func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var v Vhost
-	var created string
-	var suspendedBy sql.NullString
-	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &v.PHPVersion, &v.Status, &created,
-		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library); err != nil {
+	var created, kind string
+	var php, suspendedBy, redirectURL sql.NullString
+	var redirectCode sql.NullInt64
+	var keepPath bool
+	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &php, &v.Status, &created,
+		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library,
+		&kind, &redirectURL, &redirectCode, &keepPath); err != nil {
 		return Vhost{}, err
 	}
-	v.SuspendedBy = suspendedBy.String
+	v.PHPVersion, v.SuspendedBy = php.String, suspendedBy.String
+	if kind == "redirect" {
+		v.Redirect = &Redirect{URL: redirectURL.String, Code: int(redirectCode.Int64), KeepPath: keepPath}
+	}
 	var err error
 	v.CreatedAt, err = parseTime(created)
 	return v, err
@@ -297,6 +331,16 @@ func (s *Store) SetVhostPHPSettings(ctx context.Context, n int, p PHPSettings) e
 func (s *Store) SetVhostLibrary(ctx context.Context, n int, on bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET library = ? WHERE n = ?`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("vhost %d", n))
+}
+
+// SetVhostRedirect changes where a redirect vhost sends its visitors.
+func (s *Store) SetVhostRedirect(ctx context.Context, n int, r Redirect) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET redirect_url = ?, redirect_code = ?, redirect_keep_path = ?
+		WHERE n = ? AND kind = 'redirect'`, r.URL, r.Code, r.KeepPath, n)
+	if isConstraint(err) {
+		return fmt.Errorf("%w: redirect code %d", ErrConflict, r.Code)
+	}
+	return affectedOne(res, err, fmt.Sprintf("redirect vhost %d", n))
 }
 
 // DeleteVhost removes a vhost and, by cascade, its domains, databases, accounts, and

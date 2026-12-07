@@ -82,7 +82,7 @@ func lockedVhost(ctx context.Context, store *state.Store, h *Host, n int) (state
 // switchPHP moves a vhost to another PHP version per §8: the new FPM starts on the same
 // socket path before the old one stops, so requests keep being served.
 func switchPHP(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostPHPSwitchArgs) error {
-	sv, err := loadVhost(ctx, store, actor, args.VhostID)
+	sv, err := loadSite(ctx, store, actor, args.VhostID)
 	if err != nil {
 		return err
 	}
@@ -265,6 +265,9 @@ func suspendVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 	default:
 		return api.Errorf(api.CodeConflict, "vhost %s is %s", sv.ID, sv.Status)
 	}
+	if sv.IsRedirect() {
+		return setRedirectSuspended(ctx, store, h, sv, by)
+	}
 	v, err := renderedVhost(ctx, store, sv)
 	if err != nil {
 		return err
@@ -329,6 +332,9 @@ func resumeVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhos
 		}
 	default:
 		return api.Errorf(api.CodeConflict, "vhost %s is %s", sv.ID, sv.Status)
+	}
+	if sv.IsRedirect() {
+		return setRedirectSuspended(ctx, store, h, sv, "")
 	}
 	v, err := renderedVhost(ctx, store, sv)
 	if err != nil {

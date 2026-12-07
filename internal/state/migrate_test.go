@@ -91,3 +91,51 @@ func TestSFTPOnlyMigrationRefusesShellAccounts(t *testing.T) {
 		t.Fatal("a refused migration was recorded as applied")
 	}
 }
+
+const seedBeforeRedirects = `
+INSERT INTO owners (id, name, created_at) VALUES (1, 'acme', 't');
+INSERT INTO limits VALUES (1, 5, 10240, 10, 10, 5, 1, '', 2048, 200, 512, 10, 20);
+INSERT INTO php_versions VALUES ('8.3', '2026-11-19T00:00:00Z');
+INSERT INTO vhosts (n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, suspended_by, library)
+	VALUES (1, 'v00001', 1, 1000000001, '8.3', 'suspended', '2026-11-19T00:00:00Z', 256, 'owner', 1);
+INSERT INTO vhosts (n, id, owner_id, uid, php_version, status, created_at) VALUES (3, 'v00003', 1, 1000000003, '8.3', 'active', '2026-11-19T00:00:00Z');
+INSERT INTO domains VALUES ('a.example.com', 1, 1);
+INSERT INTO databases VALUES ('v00001_app', 1, '2026-11-19T00:00:00Z');
+INSERT INTO certs (vhost_n, source, updated_at) VALUES (1, 'acme', '2026-11-19T00:00:00Z');
+DELETE FROM vhosts WHERE n = 3;
+`
+
+// The rebuild keeps every vhost, the rows that reference it, and the numbers used before.
+func TestRedirectMigrationKeepsVhosts(t *testing.T) {
+	ctx := context.Background()
+	path := stateAt(t, 17, seedBeforeRedirects)
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	v, err := s.GetVhost(ctx, 1)
+	if err != nil || v.PHPVersion != "8.3" || v.PHP.MemoryLimitMB != 256 || v.SuspendedBy != SuspendedByOwner ||
+		!v.Library || v.IsRedirect() {
+		t.Errorf("vhost after the migration = %+v, %v", v, err)
+	}
+	if d, err := s.Domains(ctx, 1); err != nil || len(d) != 1 {
+		t.Errorf("domains after the migration = %v, %v", d, err)
+	}
+	if dbs, err := s.ListDatabases(ctx, 1); err != nil || len(dbs) != 1 {
+		t.Errorf("databases after the migration = %v, %v", dbs, err)
+	}
+	if _, err := s.GetCert(ctx, 1); err != nil {
+		t.Errorf("certificate after the migration: %v", err)
+	}
+	next, err := s.CreateVhost(ctx, 1, "8.3", "b.example.com", nil)
+	if err != nil || next.N != 4 {
+		t.Errorf("next vhost = %+v, %v; want number 4", next, err)
+	}
+	if err := s.DeleteVhost(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := s.Domains(ctx, 1); err != nil || len(d) != 0 {
+		t.Errorf("domains still cascade on delete: %v, %v", d, err)
+	}
+}

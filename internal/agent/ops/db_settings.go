@@ -136,6 +136,9 @@ func ownerConnections(ctx context.Context, store *state.Store) (int64, string, e
 		}
 		var users int64
 		for _, sv := range vhosts {
+			if sv.IsRedirect() {
+				continue
+			}
 			extra, err := store.ListDBUsers(ctx, sv.N)
 			if err != nil {
 				return 0, "", err

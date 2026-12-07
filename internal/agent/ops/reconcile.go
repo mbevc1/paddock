@@ -166,7 +166,13 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 			continue
 		}
 		res.Vhosts++
-		v, refresh, err := reconcileVhostFiles(ctx, store, rc, sv)
+		var v render.Vhost
+		var refresh unitRefresh
+		if sv.IsRedirect() {
+			v, err = renderedVhost(ctx, store, sv)
+		} else {
+			v, refresh, err = reconcileVhostFiles(ctx, store, rc, sv)
+		}
 		if err != nil {
 			fail("vhost "+sv.ID, err)
 			continue
@@ -187,6 +193,9 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 			continue
 		}
 		frontChanges = append(frontChanges, rc.changed[frontStart:]...)
+		if sv.IsRedirect() {
+			continue
+		}
 		refresh.restartFPM = refresh.restartFPM || fpmUnitChanged[sv.PHPVersion]
 		plans = append(plans, plan{sv: sv, v: v, refresh: refresh})
 	}

@@ -181,9 +181,13 @@ func planFromArgs(ctx context.Context, store *state.Store, a BackupPlanArgs) (st
 			if err != nil {
 				return state.BackupPlan{}, invalidArg(err)
 			}
-			if _, err := store.GetVhost(ctx, n); errors.Is(err, state.ErrNotFound) {
+			sv, err := store.GetVhost(ctx, n)
+			if errors.Is(err, state.ErrNotFound) {
 				return state.BackupPlan{}, api.Errorf(api.CodeNotFound, "vhost %s not found", id)
 			} else if err != nil {
+				return state.BackupPlan{}, err
+			}
+			if err := requireSite(sv); err != nil {
 				return state.BackupPlan{}, err
 			}
 			p.Targets = append(p.Targets, int64(n))

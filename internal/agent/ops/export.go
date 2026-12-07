@@ -63,6 +63,9 @@ func exportVhost(ctx context.Context, store *state.Store, h *Host, args ExportAr
 	if err != nil {
 		return ExportView{}, err
 	}
+	if err := requireSite(sv); err != nil {
+		return ExportView{}, err
+	}
 	name := args.Backup
 	if name == "" {
 		b, err := BackupVhost(ctx, store, h, sv.ID, 0, manualKeep, BackupContents{Files: true, Databases: true})

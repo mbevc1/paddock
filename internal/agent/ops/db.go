@@ -93,10 +93,10 @@ func registerDatabases(r *agent.Registry, store *state.Store, h *Host) {
 	}})
 }
 
-// usableVhost loads a vhost the actor may change and takes the host lock; the caller must
+// usableVhost loads a site the actor may change and takes the host lock; the caller must
 // unlock. Vhosts being created or deleted are refused.
 func usableVhost(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, vhostID string) (state.Vhost, error) {
-	sv, err := loadVhost(ctx, store, actor, vhostID)
+	sv, err := loadSite(ctx, store, actor, vhostID)
 	if err != nil {
 		return state.Vhost{}, err
 	}

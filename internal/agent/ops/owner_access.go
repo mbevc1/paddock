@@ -72,7 +72,7 @@ func lockOwnerAccess(ctx context.Context, store *state.Store, h *Host, ownerID i
 	}
 	var failed error
 	for _, sv := range vhosts {
-		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
+		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended || sv.IsRedirect() {
 			continue
 		}
 		failed = errors.Join(failed, lockVhostAccess(ctx, store, h, sv, locked))

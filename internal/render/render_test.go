@@ -99,6 +99,18 @@ func goldenFiles(t *testing.T) map[string]File {
 		t.Fatal(err)
 	}
 	files["library-cron-service"] = libCron[0]
+
+	keep, err := NewRedirectVhost(13, 3, "old.example.com", []string{"www.old.example.com"}, "https://new.example.com/blog/", 301, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact, err := NewRedirectVhost(14, 3, "promo.example.com", nil, "https://shop.example.com/sale?src=promo", 302, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["front-redirect-keep-path"] = must(Front(keep, FrontOptions{TLS: TLSACME}))
+	files["front-redirect-exact"] = must(Front(exact, FrontOptions{TLS: TLSUpload}))
+	files["front-redirect-suspended"] = must(Front(keep, FrontOptions{TLS: TLSACME, Suspended: true}))
 	if string(libDropIns[0].Data) != string(dropIns[0].Data) {
 		t.Error("the library reached the backend Apache's sandbox")
 	}
@@ -187,6 +199,48 @@ func TestMatchesSpecification(t *testing.T) {
 		if !found {
 			t.Errorf("%s matches no code block in docs/plan.md section 7:\n%s", name, got)
 		}
+	}
+}
+
+func TestRedirectVhost(t *testing.T) {
+	r, err := NewRedirectVhost(13, 3, "old.example.com", nil, "https://new.example.com/", 301, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.IsRedirect() {
+		t.Error("IsRedirect = false")
+	}
+	site := map[string]func() error{
+		"BackendHTTPD":   func() error { _, err := BackendHTTPD(r); return err },
+		"FPM":            func() error { _, err := FPM(r); return err },
+		"SandboxDropIns": func() error { _, err := SandboxDropIns(r); return err },
+		"Tmpfiles":       func() error { _, err := Tmpfiles(r); return err },
+		"JailMount":      func() error { _, err := JailMount(r); return err },
+		"AuthorizedKeys": func() error { _, err := AuthorizedKeys(r, nil); return err },
+	}
+	for name, f := range site {
+		if err := f(); !errors.Is(err, validate.ErrInvalid) {
+			t.Errorf("%s(redirect) = %v; want ErrInvalid", name, err)
+		}
+	}
+	for _, tc := range []struct {
+		target   string
+		code     int
+		keepPath bool
+	}{
+		{"https://new.example.com", 301, true},
+		{"https://new.example.com/blog", 301, true},
+		{"https://new.example.com/?q=1", 301, true},
+		{"https://new.example.com/$1", 301, false},
+		{"https://new.example.com/", 307, false},
+		{"", 301, false},
+	} {
+		if _, err := NewRedirectVhost(13, 3, "old.example.com", nil, tc.target, tc.code, tc.keepPath); !errors.Is(err, validate.ErrInvalid) {
+			t.Errorf("NewRedirectVhost(%q, %d, %v) = %v; want ErrInvalid", tc.target, tc.code, tc.keepPath, err)
+		}
+	}
+	if _, err := NewRedirectVhost(13, 3, "old.example.com", []string{"old.example.com"}, "https://new.example.com/", 301, true); !errors.Is(err, validate.ErrInvalid) {
+		t.Errorf("repeated domain = %v", err)
 	}
 }
 
