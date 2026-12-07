@@ -314,8 +314,9 @@ env[DB_USER] = v00012
 `/etc/httpd/conf.d/paddock-v00012.conf`:
 
 ```apache
-MDomain shop.example.com www.shop.example.com
-MDRequireHttps permanent
+<MDomain shop.example.com www.shop.example.com>
+    MDRequireHttps permanent
+</MDomain>
 
 <VirtualHost *:80>
     ServerName shop.example.com
@@ -846,7 +847,7 @@ A redirect vhost answers every request for its domains with a redirect to one UR
 - **Target:** an absolute `https://` or `http://` URL to a host name, not an IP address, of at most 2048 bytes, stored in canonical form: lowercase ASCII host, non-ASCII characters percent-encoded. It may not name one of the vhost's own domains, which would loop. Characters that mean something in Apache's config (`$`, `\`, quotes, spaces, control characters) are refused, not escaped.
 - **Status:** 301 (permanent, which browsers cache) or 302 (temporary), per vhost.
 - **Path:** with Keep path, `old.example.com/blog/x` goes to `<target>blog/x` (`Redirect <code> / "<target>"`), and the target, which then has no query or fragment, always ends in `/`; otherwise every request goes to the target itself (`RedirectMatch <code> ^ "<target>"`).
-- **Port 80:** as a site's, so ACME challenges keep working: mod_md, or with an uploaded certificate a plain redirect, sends visitors to HTTPS on the same name, and the redirect to the target happens on 443.
+- **Port 80:** the redirect to the target happens there already (`RedirectMatch` on every path but `/.well-known/acme-challenge/`, which mod_md answers), with `MDRequireHttps off` in the vhost's `<MDomain>` block. A first hop to HTTPS on the same name would add a round trip and no protection, since a plain-HTTP visitor's first response is unencrypted either way. The redirect on 443 sends `Strict-Transport-Security` with `Header always`: mod_md's own HSTS header reaches only pages Apache serves itself, not redirects or proxied responses.
 - **Like a site:** certificates (ACME or uploaded), aliases, disable, suspend (503), reconcile and delete work as for a site; delete removes the front config and the uploaded certificate files.
 - **Limits:** a redirect vhost takes a vhost number and counts against `max_vhosts`; it uses no disk.
 - **State:** `vhosts.kind` is `redirect`, with `redirect_url`, `redirect_code` and `redirect_keep_path`, and no `php_version`. Migration 18 rebuilds `vhosts` to make `php_version` nullable, with foreign keys off so the rows that reference vhosts stay, and checks the keys before it commits.

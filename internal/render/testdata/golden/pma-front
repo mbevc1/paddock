@@ -1,6 +1,7 @@
 # path: /etc/httpd/conf.d/paddock-phpmyadmin.conf
-MDomain db.panel.example.com
-MDRequireHttps permanent
+<MDomain db.panel.example.com>
+    MDRequireHttps permanent
+</MDomain>
 
 <VirtualHost *:80>
     ServerName db.panel.example.com

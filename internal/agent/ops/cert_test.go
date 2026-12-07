@@ -351,7 +351,7 @@ func TestSuspendedVhostKeepsItsCertificateUnrenewed(t *testing.T) {
 	if v := runJob(t, web, "vhost.suspend", admin, VhostIDArgs{VhostID: "v00001"}); v.Status != state.JobSucceeded {
 		t.Fatal(v)
 	}
-	if front := frontConfig(t, e); !strings.Contains(front, "<MDomain shop.example.com www.shop.example.com>\n    MDRenewMode manual\n</MDomain>") {
+	if front := frontConfig(t, e); !strings.Contains(front, "<MDomain shop.example.com www.shop.example.com>\n    MDRequireHttps permanent\n    MDRenewMode manual\n</MDomain>") {
 		t.Errorf("suspended front still renews its certificate:\n%s", front)
 	}
 	chain, key := testCert(t, e.now, "shop.example.com", "www.shop.example.com")
@@ -361,7 +361,7 @@ func TestSuspendedVhostKeepsItsCertificateUnrenewed(t *testing.T) {
 	if v := runJob(t, web, "vhost.resume", admin, VhostIDArgs{VhostID: "v00001"}); v.Status != state.JobSucceeded {
 		t.Fatal(v)
 	}
-	if front := frontConfig(t, e); strings.Contains(front, "MDRenewMode") || !strings.Contains(front, "MDomain shop.example.com www.shop.example.com\n") {
+	if front := frontConfig(t, e); strings.Contains(front, "MDRenewMode") || !strings.Contains(front, "<MDomain shop.example.com www.shop.example.com>\n") {
 		t.Errorf("resumed front does not renew its certificate:\n%s", front)
 	}
 }

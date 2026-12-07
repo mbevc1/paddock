@@ -1,12 +1,13 @@
 # path: /etc/httpd/conf.d/paddock-v00013.conf
 <MDomain old.example.com www.old.example.com>
+    MDRequireHttps off
     MDRenewMode manual
 </MDomain>
-MDRequireHttps permanent
 
 <VirtualHost *:80>
     ServerName old.example.com
     ServerAlias www.old.example.com
+    RedirectMatch 503 ^/(?!\.paddock-errors/)
 </VirtualHost>
 
 <VirtualHost *:443>

@@ -1,15 +1,18 @@
 # path: /etc/httpd/conf.d/paddock-v00013.conf
-MDomain old.example.com www.old.example.com
-MDRequireHttps permanent
+<MDomain old.example.com www.old.example.com>
+    MDRequireHttps off
+</MDomain>
 
 <VirtualHost *:80>
     ServerName old.example.com
     ServerAlias www.old.example.com
+    RedirectMatch 301 ^/(?!\.well-known/acme-challenge/)(.*)$ "https://new.example.com/blog/$1"
 </VirtualHost>
 
 <VirtualHost *:443>
     ServerName old.example.com
     ServerAlias www.old.example.com
     SSLEngine on
+    Header always set Strict-Transport-Security "max-age=15768000"
     Redirect 301 / "https://new.example.com/blog/"
 </VirtualHost>

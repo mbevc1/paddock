@@ -1,7 +1,7 @@
 # path: /etc/httpd/conf.d/paddock-v00014.conf
 <VirtualHost *:80>
     ServerName promo.example.com
-    Redirect permanent / https://promo.example.com/
+    RedirectMatch 302 ^/(?!\.well-known/acme-challenge/) "https://shop.example.com/sale?src=promo"
 </VirtualHost>
 
 <VirtualHost *:443>
@@ -9,5 +9,6 @@
     SSLEngine on
     SSLCertificateFile /etc/pki/paddock/v00014.crt
     SSLCertificateKeyFile /etc/pki/paddock/v00014.key
+    Header always set Strict-Transport-Security "max-age=15768000"
     RedirectMatch 302 ^ "https://shop.example.com/sale?src=promo"
 </VirtualHost>
