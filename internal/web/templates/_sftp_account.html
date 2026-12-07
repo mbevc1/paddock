@@ -37,6 +37,25 @@
 {{if $d.Library}}
 <p>Shared PHP code for {{$whose}} vhosts lives in <code>lib/</code> on this account. It counts toward {{$whose}} disk limit.</p>
 <p>{{with $d.LibraryReaders}}Read by {{join . ", "}}.{{else}}No vhost reads it yet: turn on Library in a vhost's PHP section.{{end}} Vhosts read it at <code>/srv/lib/{{$d.Account}}/</code>.</p>
+<h4>Library files</h4>
+<p class="muted">Upload a <code>.zip</code>, <code>.tar.gz</code>, <code>.tgz</code>, <code>.tar.bz2</code> or <code>.tar</code> over SFTP into <code>lib-transfer/</code> and extract it into the library here; exports are written there too. Vhosts never see <code>lib-transfer/</code>. Both run as <code>{{$d.Account}}</code>, so they reach only the library. Replace needs a folder inside the library.</p>
+<ul class="items">{{range $d.LibraryArchives}}<li><code>{{.Name}}</code> <span class="muted">{{size .Size}} · {{time .ModTime}}</span>
+  <span class="actions"><form method="post" action="{{$b}}/library/archives/download" class="inline">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}">{{template "confirm-field" $p}}<button type="submit" class="secondary small">Download</button></form>
+  <form method="post" action="{{$b}}/library/archives/delete" class="inline" data-confirm="Delete {{.Name}}? It cannot be recovered.">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}">{{template "confirm-field" $p}}<button type="submit" class="danger small">Delete</button></form></span></li>
+{{else}}<li class="muted">No archives in <code>lib-transfer/</code>.</li>{{end}}</ul>
+{{with $d.LibraryArchives}}<form method="post" action="{{$b}}/library/extract" class="inline" data-confirm="Extract this archive into the library? Files with the same path are overwritten; with Replace ticked, everything in the folder is deleted first. Vhosts that read the library see the change at once.">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+  <label>Archive <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>
+  <label>into lib/ <input name="target" placeholder="folder, empty for lib/ itself" pattern="[^/.][^/]*(/[^/.][^/]*)*" size="20"></label>
+  <label class="check"><input type="checkbox" name="replace"> Replace</label>
+  <label class="check"><input type="checkbox" name="unwrap" checked> Unwrap a lone folder</label>
+  {{template "confirm-field" $p}}<button type="submit">Extract</button>
+</form>{{end}}
+<form method="post" action="{{$b}}/library/export" class="inline">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary">Export the library</button>
+</form>
 <form method="post" action="{{$b}}/library/remove" class="inline" data-confirm="Remove the library?{{with $d.LibraryReaders}} {{join . ", "}} stop reading it, and their code that includes it fails.{{end}} Its files are archived on the server for 7 days, then deleted; creating it again starts empty.">
   <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="danger">Remove library</button>
 </form>

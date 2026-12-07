@@ -23,6 +23,10 @@ func (s *Server) ownerAccountRoutes(rt *Router) {
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/keys/remove", Perm: r.perm, StepUp: true, Handler: s.removeOwnerAccountKey})
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/create", Perm: r.perm, StepUp: true, Handler: s.createOwnerLibrary})
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/remove", Perm: r.perm, StepUp: true, Handler: s.removeOwnerLibrary})
+		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/extract", Perm: r.perm, StepUp: true, Handler: s.extractIntoLibrary})
+		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/export", Perm: r.perm, Handler: s.exportLibrary})
+		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/archives/download", Perm: r.perm, StepUp: true, Handler: s.downloadLibraryArchive})
+		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/archives/delete", Perm: r.perm, StepUp: true, Handler: s.deleteLibraryArchive})
 	}
 }
 
@@ -31,6 +35,8 @@ type OwnerAccountData struct {
 	ops.OwnerAccountDetail
 	Host     string
 	HostKeys []ops.HostKeyView
+	// LibraryArchives are the archives in the library's transfer folder.
+	LibraryArchives []ops.DumpFile
 }
 
 // SFTPSection is the SFTP account section of a page: Base is where its forms post, and Own
@@ -69,6 +75,11 @@ func (s *Server) ownerAccountData(r *http.Request, oid int64) (OwnerAccountData,
 	if d.Exists {
 		if err := s.agentCall(r, "host.ssh.keys", struct{}{}, &d.HostKeys); err != nil {
 			s.log.Warn("reading SSH host keys failed", "err", err)
+		}
+	}
+	if d.Library {
+		if err := s.agentCall(r, "owner.library.archives.list", ops.OwnerAccountArgs{OwnerID: oid}, &d.LibraryArchives); err != nil {
+			s.log.Warn("listing the library's archives failed", "owner", oid, "err", err)
 		}
 	}
 	return d, nil
@@ -151,4 +162,43 @@ func (s *Server) ownerAccountAction(w http.ResponseWriter, r *http.Request, back
 		return
 	}
 	redirectFlash(w, r, back, flash)
+}
+
+func (s *Server) extractIntoLibrary(w http.ResponseWriter, r *http.Request) {
+	oid, back, ok := sftpTarget(w, r)
+	if !ok {
+		return
+	}
+	args := ops.LibraryExtractArgs{OwnerID: oid, File: r.PostFormValue("file"),
+		Target:  strings.Trim(strings.TrimSpace(r.PostFormValue("target")), "/"),
+		Replace: r.PostFormValue("replace") != "", Unwrap: r.PostFormValue("unwrap") != ""}
+	s.startJob(w, r, "owner.library.extract", args, back, back)
+}
+
+func (s *Server) exportLibrary(w http.ResponseWriter, r *http.Request) {
+	s.ownerAccountJob(w, r, "owner.library.export")
+}
+
+func (s *Server) downloadLibraryArchive(w http.ResponseWriter, r *http.Request) {
+	oid, back, ok := sftpTarget(w, r)
+	if !ok {
+		return
+	}
+	var meta ops.DumpFile
+	f, err := s.agent.CallFile(r.Context(), "owner.library.archives.open", identityFrom(r).Actor(), "",
+		ops.LibraryFileArgs{OwnerID: oid, File: r.PostFormValue("file")}, &meta)
+	if err != nil {
+		s.agentFailed(w, r, back, err)
+		return
+	}
+	defer f.Close()
+	serveDownload(w, r, meta, f)
+}
+
+func (s *Server) deleteLibraryArchive(w http.ResponseWriter, r *http.Request) {
+	oid, back, ok := sftpTarget(w, r)
+	if !ok {
+		return
+	}
+	s.ownerAccountAction(w, r, back, "owner.library.archives.delete", ops.LibraryFileArgs{OwnerID: oid, File: r.PostFormValue("file")}, "Archive deleted.")
 }

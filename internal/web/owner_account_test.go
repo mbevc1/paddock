@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -283,7 +284,64 @@ func TestOwnerSFTPRoutesMatchForAdmins(t *testing.T) {
 			t.Errorf("admin route for %s = %+v, want it with %s, step-up %v, secret %v", key, a.Pattern, PermOwners, r.StepUp, r.Secret)
 		}
 	}
-	if n != 7 {
-		t.Errorf("found %d owner SFTP routes, want 7", n)
+	if n != 11 {
+		t.Errorf("found %d owner SFTP routes, want 11", n)
+	}
+}
+
+func TestSFTPPageManagesLibraryFiles(t *testing.T) {
+	h, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}, Library: true, LibraryReaders: []string{}})
+	h.agent.on("owner.library.archives.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.DumpFile{{Name: "vendor.zip", Size: 2048}}, nil
+	})
+	body := b.do("GET", "/sftp", nil).Body.String()
+	wantBody(t, body, "<h4>Library files</h4>", "<code>vendor.zip</code>", `action="/sftp/library/extract"`, `<option>vendor.zip</option>`,
+		`action="/sftp/library/export"`, `action="/sftp/library/archives/download"`, `action="/sftp/library/archives/delete"`)
+
+	seen := map[string]string{}
+	for _, op := range []string{"owner.library.extract", "owner.library.export"} {
+		h.agent.on(op, func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+			seen[op] = string(args)
+			return api.JobResult{JobID: "x1"}, nil
+		})
+	}
+	h.agent.on("owner.library.archives.delete", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+		seen["delete"] = string(args)
+		return nil, nil
+	})
+	wantRedirect(t, b.do("POST", "/sftp/library/extract", url.Values{"file": {"vendor.zip"}, "target": {" /acme/ "}, "unwrap": {"on"}}), "/jobs/x1?next=%2Fsftp")
+	wantRedirect(t, b.do("POST", "/sftp/library/export", url.Values{}), "/jobs/x1?next=%2Fsftp")
+	wantRedirect(t, b.do("POST", "/sftp/library/archives/delete", url.Values{"file": {"vendor.zip"}}), "/sftp?flash=Archive+deleted.")
+	for k, want := range map[string]string{
+		"owner.library.extract": `{"owner_id":3,"file":"vendor.zip","target":"acme","replace":false,"unwrap":true}`,
+		"owner.library.export":  `{"owner_id":3}`,
+		"delete":                `{"owner_id":3,"file":"vendor.zip"}`,
+	} {
+		if seen[k] != want {
+			t.Errorf("%s args = %s, want %s", k, seen[k], want)
+		}
+	}
+
+	f, err := os.CreateTemp(t.TempDir(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("PK"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	var asked string
+	h.agent.onFile("owner.library.archives.open", func(args json.RawMessage) (*os.File, any, error) {
+		asked = string(args)
+		return f, ops.DumpFile{Name: "vendor.zip", Size: 2}, nil
+	})
+	rec := b.do("POST", "/sftp/library/archives/download", url.Values{"file": {"vendor.zip"}})
+	if rec.Code != http.StatusOK || rec.Body.String() != "PK" || !strings.Contains(rec.Header().Get("Content-Disposition"), `filename=vendor.zip`) {
+		t.Errorf("download = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Disposition"))
+	}
+	if asked != `{"owner_id":3,"file":"vendor.zip"}` {
+		t.Errorf("open args = %s", asked)
 	}
 }
