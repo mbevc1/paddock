@@ -2169,3 +2169,26 @@ func TestOwnersPageShowsMFA(t *testing.T) {
 	}
 	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(), `<span class="badge failed" title="MFA set for 0 of 1 users">no MFA</span>`)
 }
+
+func TestOwnersShowTheirLastSignIn(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
+	})
+	h.agent.on("owner.account.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerAccountDetail{Account: "o00003"}, nil
+	})
+	h.user("alice", store.RoleOwner, 3)
+	h.user("bob", store.RoleOwner, 3)
+	h.user("carol", store.RoleOwner, 4)
+	h.browser().login("alice", ownerPassword)
+	when := h.now.UTC().Format("2006-01-02 15:04 UTC")
+
+	body := b.do("GET", "/admin/owners", nil).Body.String()
+	wantBody(t, body, `<th class="wide-only">Last sign-in</th>`, `<span title="alice from 192.0.2.10">`+when+`</span>`)
+	if strings.Count(body, `<span class="muted">never</span>`) != 1 {
+		t.Error("the owner whose users never signed in is not shown as never")
+	}
+	wantBody(t, b.do("GET", "/admin/owners/3", nil).Body.String(),
+		"last sign-in "+when+" from 192.0.2.10", "never signed in")
+}
