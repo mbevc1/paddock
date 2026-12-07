@@ -157,7 +157,7 @@ func TestRedirectVhostDisableAndDelete(t *testing.T) {
 	if got := e.run.Commands()[mark:]; !slices.Equal(got, frontOnly) {
 		t.Errorf("disable commands = %q", got)
 	}
-	if front := frontConfig(t, e); !strings.Contains(front, "Redirect 503 /") || strings.Contains(front, "new.example.com") {
+	if front := frontConfig(t, e); !strings.Contains(front, "RedirectMatch 503 ^/(?!\\.paddock-errors/)") || strings.Contains(front, "new.example.com") {
 		t.Errorf("disabled front:\n%s", front)
 	}
 	if sv := vhostState(t, e); sv.Status != state.VhostSuspended || sv.SuspendedBy != state.SuspendedByOwner {

@@ -86,7 +86,7 @@ func TestCertUpload(t *testing.T) {
 	if v := runJob(t, web, "vhost.suspend", admin, VhostIDArgs{VhostID: "v00001"}); v.Status != state.JobSucceeded {
 		t.Fatal(v)
 	}
-	if front := frontConfig(t, e); !strings.Contains(front, "SSLCertificateFile") || !strings.Contains(front, "Redirect 503") {
+	if front := frontConfig(t, e); !strings.Contains(front, "SSLCertificateFile") || !strings.Contains(front, "RedirectMatch 503") {
 		t.Errorf("suspended front lost the uploaded certificate:\n%s", front)
 	}
 

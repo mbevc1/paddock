@@ -13,5 +13,5 @@ MDRequireHttps permanent
     ServerName old.example.com
     ServerAlias www.old.example.com
     SSLEngine on
-    Redirect 503 /
+    RedirectMatch 503 ^/(?!\.paddock-errors/)
 </VirtualHost>

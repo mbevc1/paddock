@@ -328,6 +328,7 @@ MDRequireHttps permanent
     SSLEngine on
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto https
+    ProxyPass        /.paddock-errors/ !
     ProxyPass        / http://127.64.0.12:81/ timeout=310
     ProxyPassReverse / http://127.64.0.12:81/
 </VirtualHost>
@@ -336,6 +337,10 @@ MDRequireHttps permanent
 Request timeouts nest so the innermost layer ends a slow request first: PHP-FPM stops a script after 300 s of wall-clock time (`request_terminate_timeout`; PHP's own `max_execution_time` counts only CPU time), the backend waits 305 s for FPM (`ProxyTimeout`), and the front waits 310 s for the backend (`timeout=` on `ProxyPass`). A visitor whose request runs out of time gets a 504 only once PHP has already stopped, never while it keeps running.
 
 Global front settings in `/etc/httpd/conf.d/paddock-00-global.conf`: `MDContactEmail`, `AllowOverride None` everywhere, no `DocumentRoot` under `/srv/www`, `mod_status` disabled. Uploaded custom certificates replace `MDomain` with `SSLCertificateFile` and `SSLCertificateKeyFile` stored under `/etc/pki/paddock/`.
+
+Error pages: Apache answers some requests itself, and those get a plain page from `/usr/share/paddock/errors/`, served at `/.paddock-errors/` on every front vhost and never proxied to a backend. They are 503 for a disabled or suspended vhost (`RedirectMatch 503 ^/(?!\.paddock-errors/)` replaces the proxy) and for a backend that refuses connections, 502 for one that answers badly or too slowly, and 504. A site's own error responses pass through unchanged. The pages name no product and load nothing from elsewhere.
+
+Unknown names: Apache answers a name no vhost serves, or a request by IP address, with the first virtual host for that address and port, which would be the panel's port 80 redirect or the first tenant's site. `/etc/httpd/conf.d/paddock-00-default.conf` loads first and answers both ports with a 404 page instead, on 443 with mod_ssl's self-signed `localhost` certificate, so browsers warn before they show it.
 
 Panel hostname on port 80:
 
