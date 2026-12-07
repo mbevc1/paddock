@@ -22,10 +22,11 @@ import (
 // ExportDir holds exports below the backup location.
 const ExportDir = "exports"
 
-// ExportArgs name a vhost and, with Backup, one of its full backups to pack instead of a new
-// backup made by hand.
+// ExportArgs name a vhost, or with Library the owner whose library to export, and, with
+// Backup, one of its full backups to pack instead of a new backup made by hand.
 type ExportArgs struct {
-	VhostID string `json:"vhost_id"`
+	VhostID string `json:"vhost_id,omitempty"`
+	Library string `json:"library,omitempty"`
 	Backup  string `json:"backup,omitempty"`
 }
 
@@ -37,6 +38,8 @@ type ExportView struct {
 	Files     int      `json:"files"`
 	Databases []string `json:"databases"`
 	Bytes     int64    `json:"bytes"`
+	// ReadsLibrary is the owner account whose library the vhost reads, which moves on its own.
+	ReadsLibrary string `json:"reads_library,omitempty"`
 }
 
 // registerExport adds vhost.export, which only root calls: an export holds password hashes and
@@ -46,6 +49,12 @@ func registerExport(r *agent.Registry, store *state.Store, h *Host) {
 		args, err := agent.DecodeArgs[ExportArgs](c)
 		if err != nil {
 			return nil, err
+		}
+		if args.Library != "" {
+			if args.VhostID != "" {
+				return nil, api.Errorf(api.CodeInvalidArgument, "export a vhost or a library, not both")
+			}
+			return exportLibraryArchive(ctx, store, h, args)
 		}
 		return exportVhost(ctx, store, h, args)
 	}})
@@ -105,13 +114,64 @@ func exportVhost(ctx context.Context, store *state.Store, h *Host, args ExportAr
 	if err != nil {
 		return ExportView{}, err
 	}
-	files := 0
-	for _, f := range m.Files {
+	files := countFiles(m.Files)
+	return ExportView{VhostID: sv.ID, File: file, Backup: sv.ID + "/" + name, Files: files, Databases: m.Databases, Bytes: written,
+		ReadsLibrary: vs.ReadsLibrary}, nil
+}
+
+// exportLibraryArchive packs a backup of an owner's library, a new one by hand unless args
+// names one, into the exports folder, for paddock import on another server (§19.4).
+func exportLibraryArchive(ctx context.Context, store *state.Store, h *Host, args ExportArgs) (ExportView, error) {
+	o, err := ownerNamed(ctx, store, args.Library)
+	if err != nil {
+		return ExportView{}, err
+	}
+	lib, err := libraryFor(ctx, store, nil, o.ID)
+	if err != nil {
+		return ExportView{}, err
+	}
+	name := args.Backup
+	if name == "" {
+		b, err := BackupLibrary(ctx, store, h, o.ID, 0, manualKeep)
+		if err != nil {
+			return ExportView{}, err
+		}
+		name = path.Base(b.Folder)
+	}
+	broot, err := openLibraryBackup(ctx, store, h, lib, name)
+	if err != nil {
+		return ExportView{}, err
+	}
+	defer broot.Close()
+	body, err := json.Marshal(state.LibrarySettings{Library: lib.folder, Owner: o.Name})
+	if err != nil {
+		return ExportView{}, err
+	}
+	settings, err := store.GetBackupSettings(ctx)
+	if err != nil {
+		return ExportView{}, err
+	}
+	written, file, err := writeExport(h, settings, libraryItemPrefix+lib.folder+"-"+name+".tar.gz", broot, body)
+	if err != nil {
+		return ExportView{}, err
+	}
+	m, err := transfer.ReadManifest(broot, ".")
+	if err != nil {
+		return ExportView{}, backupErr(h, name, err)
+	}
+	item, _ := libraryItemName(o.ID)
+	return ExportView{VhostID: item, File: file, Backup: lib.folder + "/" + name, Files: countFiles(m.Files), Databases: []string{}, Bytes: written}, nil
+}
+
+// countFiles counts the regular files among a manifest's entries.
+func countFiles(entries []transfer.FileEntry) int {
+	n := 0
+	for _, f := range entries {
 		if f.Type == transfer.EntryFile {
-			files++
+			n++
 		}
 	}
-	return ExportView{VhostID: sv.ID, File: file, Backup: sv.ID + "/" + name, Files: files, Databases: m.Databases, Bytes: written}, nil
+	return n
 }
 
 // readBackupSettings reads the settings.json a backup recorded.

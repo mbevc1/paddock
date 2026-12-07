@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -44,6 +45,7 @@ func UnpackExport(r io.Reader, root *os.Root, dir string, lim Limits) (Manifest,
 	)
 	stage := wantSettings
 	var settings []byte
+	var library string
 	var dumps []string
 	var dumpBytes int64
 	err = walkTar(gz, func(e entry) error {
@@ -63,6 +65,17 @@ func UnpackExport(r io.Reader, root *os.Root, dir string, lim Limits) (Manifest,
 			}
 			settings = b
 			stage = inFiles
+			// A library's export holds its files below its folder, which its settings name.
+			var kind struct {
+				Library string `json:"library"`
+			}
+			if json.Unmarshal(b, &kind) == nil && kind.Library != "" {
+				if !isOwnerAccount(kind.Library) {
+					return unsafef("the export names library %q", kind.Library)
+				}
+				library = kind.Library
+				s.roots = []string{library}
+			}
 			return writeNew(root, path.Join(dir, SettingsName), b)
 		case e.name == ManifestName:
 			if e.kind != kindFile {
@@ -115,6 +128,9 @@ func UnpackExport(r io.Reader, root *os.Root, dir string, lim Limits) (Manifest,
 	}
 	if m.Kind != KindFull {
 		return Manifest{}, nil, unsafef("a %s export cannot be imported on its own", m.Kind)
+	}
+	if m.Library != library {
+		return Manifest{}, nil, unsafef("the settings name library %q, the manifest %q", library, m.Library)
 	}
 	if err := sameEntries(m.Files, s.res.Entries); err != nil {
 		return Manifest{}, nil, err
