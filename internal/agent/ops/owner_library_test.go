@@ -35,8 +35,9 @@ func TestOwnerLibrary(t *testing.T) {
 	}
 	want := []string{
 		"/usr/sbin/xfs_quota -x -c project -s -p /srv/www/lib/o00001 100001 /srv/www",
+		"/usr/sbin/xfs_quota -x -c project -s -p /srv/www/lib/o00001-transfer 100001 /srv/www",
 		"/usr/sbin/xfs_quota -x -c limit -p bhard=10240m 100001 /srv/www",
-		"/usr/sbin/restorecon -RF /srv/www/lib/o00001",
+		"/usr/sbin/restorecon -RF /srv/www/lib/o00001 /srv/www/lib/o00001-transfer",
 	}
 	if got := e.run.Commands()[mark:]; !slices.Equal(got, want) {
 		t.Errorf("create commands:\n got %q\nwant %q", got, want)
@@ -85,7 +86,7 @@ func TestOwnerLibrary(t *testing.T) {
 	}
 	maps.binds = nil
 	RestoreOwnerJails(ctx, e.store, e.host, e.host.logger())
-	if len(maps.binds) != 1 {
+	if len(maps.binds) != 2 {
 		t.Errorf("restore binds = %q", maps.binds)
 	}
 
@@ -94,7 +95,8 @@ func TestOwnerLibrary(t *testing.T) {
 		t.Fatalf("disable: %+v", v)
 	}
 	cmds := e.run.Commands()[mark:]
-	if len(cmds) != 3 || !strings.HasPrefix(cmds[0], "/usr/bin/tar --create") || !strings.Contains(cmds[0], "/lib-o00001-") ||
+	if len(cmds) != 4 || cmds[3] != "/usr/sbin/xfs_quota -x -c project -C -p /srv/www/lib/o00001-transfer 100001 /srv/www" ||
+		!strings.HasPrefix(cmds[0], "/usr/bin/tar --create") || !strings.Contains(cmds[0], "/lib-o00001-") ||
 		!strings.HasSuffix(cmds[0], "--directory /srv/www lib/o00001") ||
 		cmds[1] != "/usr/sbin/xfs_quota -x -c limit -p bhard=0 100001 /srv/www" ||
 		cmds[2] != "/usr/sbin/xfs_quota -x -c project -C -p /srv/www/lib/o00001 100001 /srv/www" {
@@ -103,7 +105,7 @@ func TestOwnerLibrary(t *testing.T) {
 	if !slices.Contains(maps.unmounted, lib) {
 		t.Errorf("lib/ not unmounted: %q", maps.unmounted)
 	}
-	for _, p := range []string{"srv/www/lib/o00001", "srv/jail/o00001/lib"} {
+	for _, p := range []string{"srv/www/lib/o00001", "srv/www/lib/o00001-transfer", "srv/jail/o00001/lib", "srv/jail/o00001/lib-transfer"} {
 		if _, err := os.Stat(filepath.Join(e.root, p)); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s left: %v", p, err)
 		}

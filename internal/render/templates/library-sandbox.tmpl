@@ -1,0 +1,18 @@
+[Service]
+Slice=paddock-owner-{{.OwnerID}}.slice
+TemporaryFileSystem=/srv/www /srv/jail /srv/lib /run/paddock
+BindPaths={{.Library}} {{.Transfer}}
+ReadWritePaths={{.Library}} {{.Transfer}}
+ProtectProc=invisible
+ProcSubset=pid
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes

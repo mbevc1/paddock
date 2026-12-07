@@ -107,3 +107,24 @@ func TestSandboxPropertiesMatchTheDropIn(t *testing.T) {
 		t.Errorf("properties = %q", props)
 	}
 }
+
+func TestLibrarySandboxSeesTheLibraryAlone(t *testing.T) {
+	props, err := LibrarySandboxProperties(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Slice=paddock-owner-3.slice",
+		"TemporaryFileSystem=/srv/www /srv/jail /srv/lib /run/paddock",
+		"BindPaths=/srv/www/lib/o00003 /srv/www/lib/o00003-transfer",
+		"ReadWritePaths=/srv/www/lib/o00003 /srv/www/lib/o00003-transfer",
+		"NoNewPrivileges=yes", "RestrictNamespaces=yes",
+	} {
+		if !slices.Contains(props, want) {
+			t.Errorf("properties lack %q: %q", want, props)
+		}
+	}
+	if _, err := LibrarySandboxProperties(0); err == nil {
+		t.Error("a sandbox for owner 0")
+	}
+}
