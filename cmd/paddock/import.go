@@ -17,7 +17,8 @@ var errImportUsage = errors.New("usage: paddock import FILE --owner NAME [--renu
 // runImport creates a vhost from an export (§17.7), as root.
 func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	set := newFlags("import", "paddock import FILE --owner NAME [--renumber]",
-		"Create a vhost from an export made with paddock export on another server, under an existing owner.\n"+
+		"Create a vhost, or an owner's library, from an export made with paddock export on another server,\n"+
+			"under an existing owner.\n"+
 			"The vhost keeps its number, domains, PHP version and settings, files, databases with their DB users\n"+
 			"and passwords, SFTP account, cron jobs and an uploaded certificate. It refuses an export whose\n"+
 			"domains this server uses, or whose number it uses unless --renumber gives the vhost the next free\n"+
@@ -52,6 +53,13 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) err
 
 func describeImport(v ops.ImportView) string {
 	var b strings.Builder
+	if v.Library != "" {
+		fmt.Fprintf(&b, "Imported the library of %s (%s): %s.", v.Owner, v.Library, count(v.Files, "file"))
+		for _, n := range v.Notes {
+			fmt.Fprintf(&b, "\n- %s", n)
+		}
+		return b.String()
+	}
 	dbs := "no databases"
 	if len(v.Databases) > 0 {
 		dbs = "databases " + strings.Join(v.Databases, ", ")

@@ -3,6 +3,8 @@ package state
 import (
 	"context"
 	"errors"
+
+	"github.com/mbevc1/paddock/internal/validate"
 )
 
 // VhostSettings is what a backup or an export records of a vhost (§17.1), as settings.json.
@@ -21,6 +23,15 @@ type VhostSettings struct {
 	DBUsers    []SettingsDBUser   `json:"db_users,omitempty"`
 	Cert       SettingsCert       `json:"cert"`
 	PrimaryDB  *SettingsPrimaryDB `json:"primary_db,omitempty"`
+	// ReadsLibrary is the owner account whose library the vhost's PHP read, or empty.
+	ReadsLibrary string `json:"reads_library,omitempty"`
+}
+
+// LibrarySettings are the settings.json of a library's export: the owner account whose library
+// it is, and that owner's name, for messages.
+type LibrarySettings struct {
+	Library string `json:"library"`
+	Owner   string `json:"owner"`
 }
 
 // SettingsPHP are a vhost's PHP limits.
@@ -74,6 +85,11 @@ func (s *Store) VhostSettings(ctx context.Context, n int) (VhostSettings, error)
 	}
 	out := VhostSettings{N: v.N, ID: v.ID, PHPVersion: v.PHPVersion,
 		PHP: SettingsPHP{MemoryLimitMB: v.PHP.MemoryLimitMB, UploadMaxMB: v.PHP.UploadMaxMB, MaxExecutionS: v.PHP.MaxExecutionS}}
+	if v.Library {
+		if out.ReadsLibrary, _, err = validate.OwnerAccount(v.OwnerID); err != nil {
+			return VhostSettings{}, err
+		}
+	}
 
 	domains, err := s.Domains(ctx, n)
 	if err != nil {

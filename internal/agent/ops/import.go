@@ -45,8 +45,11 @@ type ImportView struct {
 	Access    bool             `json:"access"`
 	Cert      state.CertSource `json:"cert"`
 	// RenumberedFrom is the vhost's ID on its old server when it got a new number here.
-	RenumberedFrom string   `json:"renumbered_from,omitempty"`
-	Notes          []string `json:"notes,omitempty"`
+	RenumberedFrom string `json:"renumbered_from,omitempty"`
+	// Library is set, to the owner account whose library it now is, when the export held a
+	// library rather than a vhost.
+	Library string   `json:"library,omitempty"`
+	Notes   []string `json:"notes,omitempty"`
 }
 
 // importActor is the admin import acts as: the operation is root's alone, and each step it
@@ -98,7 +101,19 @@ func importVhost(ctx context.Context, store *state.Store, h *Host, args ImportAr
 			h.logger().Error("removing the import's unpacked copy failed", "dir", stage, "err", err)
 		}
 	}()
-	m, vs, err := unpackImport(h, root, settings, stage, args.File)
+	m, raw, err := unpackImport(h, root, settings, stage, args.File)
+	if err != nil {
+		return ImportView{}, err
+	}
+	sroot, err := root.OpenRoot(stage)
+	if err != nil {
+		return ImportView{}, err
+	}
+	defer sroot.Close()
+	if m.Library != "" {
+		return importLibrary(ctx, store, h, owner, sroot, m, raw, args.File)
+	}
+	vs, err := decodeSettings[state.VhostSettings](raw, args.File)
 	if err != nil {
 		return ImportView{}, err
 	}
@@ -109,11 +124,6 @@ func importVhost(ctx context.Context, store *state.Store, h *Host, args ImportAr
 	if err := checkImport(ctx, store, h, limits, m, vs); err != nil {
 		return ImportView{}, err
 	}
-	sroot, err := root.OpenRoot(stage)
-	if err != nil {
-		return ImportView{}, err
-	}
-	defer sroot.Close()
 
 	n := m.VhostN
 	switch _, err := store.GetVhost(ctx, n); {
@@ -144,48 +154,53 @@ func importVhost(ctx context.Context, store *state.Store, h *Host, args ImportAr
 }
 
 // unpackImport unpacks the export at file into stage below root, within the space the location's
-// floor leaves, and reads its settings.
-func unpackImport(h *Host, root *os.Root, settings state.BackupSettings, stage, file string) (transfer.Manifest, state.VhostSettings, error) {
+// floor leaves, and returns its manifest and settings.json.
+func unpackImport(h *Host, root *os.Root, settings state.BackupSettings, stage, file string) (transfer.Manifest, []byte, error) {
 	if !path.IsAbs(file) || path.Clean(file) != file {
-		return transfer.Manifest{}, state.VhostSettings{}, api.Errorf(api.CodeInvalidArgument, "give the export as a clean absolute path")
+		return transfer.Manifest{}, nil, api.Errorf(api.CodeInvalidArgument, "give the export as a clean absolute path")
 	}
 	f, err := os.OpenFile(h.FS.hostPath(file), os.O_RDONLY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- root names the export; no link is followed.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return transfer.Manifest{}, state.VhostSettings{}, api.Errorf(api.CodeNotFound, "%s not found", file)
+			return transfer.Manifest{}, nil, api.Errorf(api.CodeNotFound, "%s not found", file)
 		}
-		return transfer.Manifest{}, state.VhostSettings{}, h.applyFailed("opening "+file, err)
+		return transfer.Manifest{}, nil, h.applyFailed("opening "+file, err)
 	}
 	defer f.Close()
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return transfer.Manifest{}, state.VhostSettings{}, api.Errorf(api.CodeInvalidArgument, "%s is not a regular file", file)
+		return transfer.Manifest{}, nil, api.Errorf(api.CodeInvalidArgument, "%s is not a regular file", file)
 	}
 	avail, size, err := h.diskSpace(h.FS.hostPath(settings.Location))
 	if err != nil {
-		return transfer.Manifest{}, state.VhostSettings{}, h.applyFailed("reading the free space of "+settings.Location, err)
+		return transfer.Manifest{}, nil, h.applyFailed("reading the free space of "+settings.Location, err)
 	}
 	floor := size / 100 * uint64(max(settings.FloorPct, 0))
 	if avail <= floor {
-		return transfer.Manifest{}, state.VhostSettings{}, api.Errorf(api.CodeLimitExceeded, "%s has less than %d %% free", settings.Location, settings.FloorPct)
+		return transfer.Manifest{}, nil, api.Errorf(api.CodeLimitExceeded, "%s has less than %d %% free", settings.Location, settings.FloorPct)
 	}
 	lim := transfer.DefaultLimits
 	lim.MaxWrite = int64(min(avail-floor, math.MaxInt64))
 	m, raw, err := transfer.UnpackExport(f, root, stage, lim)
 	switch {
 	case errors.Is(err, transfer.ErrSpace):
-		return transfer.Manifest{}, state.VhostSettings{}, api.Errorf(api.CodeLimitExceeded, "%v", err)
+		return transfer.Manifest{}, nil, api.Errorf(api.CodeLimitExceeded, "%v", err)
 	case errors.Is(err, transfer.ErrUnsafe):
-		return transfer.Manifest{}, state.VhostSettings{}, api.Errorf(api.CodeInvalidArgument, "%s cannot be imported: %v", file, err)
+		return transfer.Manifest{}, nil, api.Errorf(api.CodeInvalidArgument, "%s cannot be imported: %v", file, err)
 	case err != nil:
-		return transfer.Manifest{}, state.VhostSettings{}, h.applyFailed("unpacking "+file, err)
+		return transfer.Manifest{}, nil, h.applyFailed("unpacking "+file, err)
 	}
+	return m, raw, nil
+}
+
+// decodeSettings reads an export's settings.json, refusing fields this release does not know.
+func decodeSettings[T any](raw []byte, file string) (T, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	var vs state.VhostSettings
-	if err := dec.Decode(&vs); err != nil {
-		return transfer.Manifest{}, state.VhostSettings{}, api.Errorf(api.CodeInvalidArgument, "%s: reading %s: %v", file, transfer.SettingsName, err)
+	var v T
+	if err := dec.Decode(&v); err != nil {
+		return v, api.Errorf(api.CodeInvalidArgument, "%s: reading %s: %v", file, transfer.SettingsName, err)
 	}
-	return m, vs, nil
+	return v, nil
 }
 
 // checkImport refuses an export whose settings this server cannot take, before anything is
@@ -228,6 +243,9 @@ func checkImport(ctx context.Context, store *state.Store, h *Host, limits state.
 		if g := mariadb.Privileges(u.Grants); g != mariadb.PrivilegesAll && g != mariadb.PrivilegesRead {
 			return bad("DB user %s has grants %q", u.Name, u.Grants)
 		}
+	}
+	if vs.ReadsLibrary != "" && !isLibraryFolder(vs.ReadsLibrary) {
+		return bad("the vhost reads library %q", vs.ReadsLibrary)
 	}
 	if a := vs.Access; a != nil {
 		if a.Name != vs.ID {
@@ -372,6 +390,13 @@ func fillImported(ctx context.Context, store *state.Store, h *Host, sroot *os.Ro
 		}
 	} else {
 		out.Notes = append(out.Notes, "Let's Encrypt issues a certificate once the domains point at this server; until then certificate errors are expected")
+	}
+	if vs.ReadsLibrary != "" {
+		notes, err := importLibrarySetting(ctx, store, h, id, vs.ReadsLibrary)
+		if err != nil {
+			return err
+		}
+		out.Notes = append(out.Notes, notes...)
 	}
 	for _, j := range vs.Cron {
 		if err := createCron(ctx, store, h, importActor, CronJobArgs{VhostID: id, Schedule: j.Schedule, Script: j.Script,

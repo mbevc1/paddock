@@ -111,3 +111,62 @@ func TestUnpackExportStopsAtItsWriteBudget(t *testing.T) {
 		t.Errorf("an export larger than the write budget: %v, want ErrSpace", err)
 	}
 }
+
+// A library's export names its library in its settings, so its files below that folder are
+// taken, and the manifest must name the same library.
+func TestUnpackExportOfALibrary(t *testing.T) {
+	lib := Manifest{Format: ManifestFormat, Kind: KindFull, Library: "o00003", Created: time.Unix(1700000000, 0).UTC(),
+		Files: []FileEntry{{Path: "o00003", Type: EntryDir, MTime: time.Unix(1700000000, 0).UTC()},
+			{Path: "o00003/a.php", Type: EntryFile, Size: 1, MTime: time.Unix(1700000000, 0).UTC()}}}
+	stream := func(settings string, m Manifest) *bytes.Buffer {
+		t.Helper()
+		body, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		for _, it := range []item{file(SettingsName, settings), {name: "files/o00003", typ: tar.TypeDir, mode: 0o755},
+			file("files/o00003/a.php", "x"), file(ManifestName, string(body))} {
+			h := &tar.Header{Name: it.name, Typeflag: it.typ, Mode: it.mode, Size: int64(len(it.body)), ModTime: time.Unix(1700000000, 0)}
+			if h.Typeflag == 0 {
+				h.Typeflag, h.Mode = tar.TypeReg, 0o644
+			}
+			if err := tw.WriteHeader(h); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tw.Write([]byte(it.body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return gzipOf(t, &buf)
+	}
+	root, _ := backups(t)
+	m, raw, err := UnpackExport(stream(`{"library":"o00003","owner":"acme"}`, lib), root, "ok", DefaultLimits)
+	if err != nil || m.Library != "o00003" || string(raw) != `{"library":"o00003","owner":"acme"}` {
+		t.Fatalf("UnpackExport = %+v, %s, %v", m, raw, err)
+	}
+	if got, err := root.ReadFile("ok/files/o00003/a.php"); err != nil || string(got) != "x" {
+		t.Errorf("a.php = %q, %v", got, err)
+	}
+
+	vhost := lib
+	vhost.Library, vhost.VhostN, vhost.VhostID = "", 3, "v00003"
+	for name, tc := range map[string]struct {
+		settings string
+		m        Manifest
+	}{
+		"vhost settings":   {`{"id":"v00003"}`, lib},
+		"vhost manifest":   {`{"library":"o00003"}`, vhost},
+		"another library":  {`{"library":"o00004"}`, lib},
+		"bad library name": {`{"library":"../x"}`, lib},
+	} {
+		root, _ := backups(t)
+		if _, _, err := UnpackExport(stream(tc.settings, tc.m), root, "bad", DefaultLimits); !errors.Is(err, ErrUnsafe) {
+			t.Errorf("%s: %v, want ErrUnsafe", name, err)
+		}
+	}
+}

@@ -81,3 +81,25 @@ func TestVhostSettings(t *testing.T) {
 		t.Error("settings of a missing vhost")
 	}
 }
+
+func TestVhostSettingsRecordTheLibrary(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+	o, _ := s.CreateOwner(ctx, "acme", DefaultLimits())
+	v, err := s.CreateVhost(ctx, o.ID, "8.3", "a.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vs, err := s.VhostSettings(ctx, v.N); err != nil || vs.ReadsLibrary != "" {
+		t.Errorf("without the library: %q, %v", vs.ReadsLibrary, err)
+	}
+	if err := s.SetVhostLibrary(ctx, v.N, true); err != nil {
+		t.Fatal(err)
+	}
+	if vs, err := s.VhostSettings(ctx, v.N); err != nil || vs.ReadsLibrary != "o00001" {
+		t.Errorf("with the library: %q, %v", vs.ReadsLibrary, err)
+	}
+}

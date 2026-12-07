@@ -309,3 +309,103 @@ func TestLibraryRestoreRefusesOtherManifests(t *testing.T) {
 	}
 	wantJobError(t, runJob(t, web, "owner.library.restore", owner, LibraryBackupArgs{OwnerID: 1, Backup: backup}), api.CodeInvalidArgument)
 }
+
+// A library's export comes back as that owner's library, on the same server here; the
+// helper refills it as a restore does.
+func TestLibraryExportAndImport(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := libraryRestoreEnv(t)
+	root := e.client(0)
+	e.now = e.now.Add(time.Minute)
+	var ex ExportView
+	if err := root.Await(ctx, "vhost.export", nil, "", ExportArgs{Library: "acme"}, &ex); err != nil {
+		t.Fatal(err)
+	}
+	if ex.VhostID != "library-o00001" || ex.Files != 1 || !strings.Contains(ex.File, "/exports/library-o00001-") {
+		t.Errorf("export = %+v", ex)
+	}
+	wantCode(t, root.Await(ctx, "vhost.export", nil, "", ExportArgs{Library: "acme", VhostID: "v00001"}, nil), api.CodeInvalidArgument)
+	wantCode(t, root.Await(ctx, "vhost.export", nil, "", ExportArgs{Library: "nobody"}, nil), api.CodeNotFound)
+
+	_, err := importCall(e, ex.File)
+	wantCode(t, err, api.CodeConflict)
+	if v := runJob(t, web, "owner.library.remove", owner, OwnerAccountArgs{OwnerID: 1}); v.Status != state.JobSucceeded {
+		t.Fatalf("remove: %+v", v)
+	}
+	mark := len(e.run.Calls())
+	v, err := importCall(e, ex.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Library != "o00001" || v.Owner != "acme" || v.VhostID != "" || v.Files != 1 || len(v.Notes) != 1 {
+		t.Errorf("import = %+v", v)
+	}
+	if has, _ := e.store.HasOwnerLibrary(ctx, 1); !has {
+		t.Error("the import made no library")
+	}
+	argvs, names := helperCalls(t, e, mark, "extract")
+	if len(argvs) != 1 || !strings.Contains(strings.Join(argvs[0], " "), "-target o00001 -replace -in-place -unwrap") {
+		t.Fatalf("extract argv = %q", argvs)
+	}
+	if !slices.Contains(names[0], "o00001/vendor/autoload.php") {
+		t.Errorf("stream = %q", names[0])
+	}
+}
+
+func TestLibraryImportNeedsTheAccount(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := libraryRestoreEnv(t)
+	e.now = e.now.Add(time.Minute)
+	var ex ExportView
+	if err := e.client(0).Await(ctx, "vhost.export", nil, "", ExportArgs{Library: "acme"}, &ex); err != nil {
+		t.Fatal(err)
+	}
+	if v := runJob(t, web, "owner.library.remove", owner, OwnerAccountArgs{OwnerID: 1}); v.Status != state.JobSucceeded {
+		t.Fatalf("remove: %+v", v)
+	}
+	if err := e.client(0).Await(ctx, "owner.account.delete", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err := importCall(e, ex.File)
+	wantCode(t, err, api.CodeConflict)
+	if has, _ := e.store.HasOwnerLibrary(ctx, 1); has {
+		t.Error("a refused import made a library")
+	}
+}
+
+// An imported vhost that read its owner's library gets the setting back once the owner here
+// has a library, and a note when the library's path changed; without one, only a note.
+func TestImportLibrarySetting(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := libraryEnv(t)
+	if err := e.store.AddPHPVersion(ctx, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+	if v := runJob(t, web, "vhost.create", owner, VhostCreateArgs{OwnerID: 1, PrimaryDomain: "shop.example.com", PHPVersion: "8.3"}); v.Status != state.JobSucceeded {
+		t.Fatalf("create: %+v", v)
+	}
+	notes, err := importLibrarySetting(ctx, e.store, e.host, "v00001", "o00009")
+	if err != nil || len(notes) != 1 || !strings.Contains(notes[0], "/srv/lib/o00001/") || !strings.Contains(notes[0], "/srv/lib/o00009/") {
+		t.Errorf("notes = %q, %v", notes, err)
+	}
+	if sv, _ := e.store.GetVhost(ctx, 1); !sv.Library {
+		t.Error("the Library setting is off")
+	}
+	if notes, err := importLibrarySetting(ctx, e.store, e.host, "v00001", "o00001"); err != nil || len(notes) != 0 {
+		t.Errorf("same path: notes = %q, %v", notes, err)
+	}
+
+	if err := e.store.SetVhostLibrary(ctx, 1, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.DeleteOwnerLibrary(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	notes, err = importLibrarySetting(ctx, e.store, e.host, "v00001", "o00001")
+	if err != nil || len(notes) != 1 || !strings.Contains(notes[0], "import the library") {
+		t.Errorf("no library: notes = %q, %v", notes, err)
+	}
+	if sv, _ := e.store.GetVhost(ctx, 1); sv.Library {
+		t.Error("the setting was turned on without a library")
+	}
+}
