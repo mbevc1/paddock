@@ -1,6 +1,7 @@
 package web
 
 import (
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -562,6 +563,11 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request, op string) {
 		return
 	}
 	defer f.Close()
+	serveDownload(w, r, meta, f)
+}
+
+// serveDownload sends an agent file as an attachment named after it.
+func serveDownload(w http.ResponseWriter, r *http.Request, meta ops.DumpFile, f io.ReadSeeker) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": meta.Name}))
 	w.Header().Set("Cache-Control", "no-store")
