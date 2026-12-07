@@ -58,6 +58,7 @@ var backupFolderPattern = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
 // their own vhosts, admins and root on any.
 func registerBackupRestore(r *agent.Registry, store *state.Store, h *Host) {
 	registerVhostBackups(r, store, h)
+	registerLibraryBackups(r, store, h)
 	r.Register(agent.Op{Name: "backup.restore", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupRestoreArgs](c)
 		if err != nil {
@@ -84,18 +85,27 @@ func registerBackupRestore(r *agent.Registry, store *state.Store, h *Host) {
 // records it, that no part of its path is a link, and that its manifest names this vhost. The
 // manifest's checks keep every path it lists inside the vhost's folders.
 func openBackup(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, name string) (*os.Root, transfer.Manifest, error) {
+	return openBackupOf(ctx, store, h, state.VhostItem(sv.N), sv.ID, name, func(m transfer.Manifest) bool {
+		return m.VhostID == sv.ID && m.VhostN == sv.N && m.Library == ""
+	})
+}
+
+// openBackupOf opens a finished backup of item, whose folders lie below folder, as openBackup
+// does; mine reports whether a manifest is the item's.
+func openBackupOf(ctx context.Context, store *state.Store, h *Host, item state.BackupItem, folder, name string,
+	mine func(transfer.Manifest) bool) (*os.Root, transfer.Manifest, error) {
 	if !backupFolderPattern.MatchString(name) {
 		return nil, transfer.Manifest{}, api.Errorf(api.CodeInvalidArgument, "backup %q: give its folder name, such as 20261204-030000", name)
 	}
-	list, err := store.ListBackups(ctx, state.VhostItem(sv.N))
+	list, err := store.ListBackups(ctx, item)
 	if err != nil {
 		return nil, transfer.Manifest{}, err
 	}
-	i := slices.IndexFunc(list, func(b state.Backup) bool { return b.Folder == sv.ID+"/"+name && b.Result == state.BackupOK })
+	i := slices.IndexFunc(list, func(b state.Backup) bool { return b.Folder == folder+"/"+name && b.Result == state.BackupOK })
 	if i < 0 {
-		return nil, transfer.Manifest{}, api.Errorf(api.CodeNotFound, "backup %s of %s not found", name, sv.ID)
+		return nil, transfer.Manifest{}, api.Errorf(api.CodeNotFound, "backup %s of %s not found", name, folder)
 	}
-	dir := path.Join(list[i].Location, sv.ID, name)
+	dir := path.Join(list[i].Location, folder, name)
 	if err := h.FS.noLinksIn(dir, false); err != nil {
 		return nil, transfer.Manifest{}, backupErr(h, name, err)
 	}
@@ -104,8 +114,8 @@ func openBackup(ctx context.Context, store *state.Store, h *Host, sv state.Vhost
 		return nil, transfer.Manifest{}, backupErr(h, name, err)
 	}
 	m, err := transfer.ReadManifest(root, ".")
-	if err == nil && (m.VhostID != sv.ID || m.VhostN != sv.N || m.Kind != transfer.KindFull) {
-		err = fmt.Errorf("%w: its manifest is for %s, %s", transfer.ErrUnsafe, m.VhostID, m.Kind)
+	if err == nil && (!mine(m) || m.Kind != transfer.KindFull) {
+		err = fmt.Errorf("%w: its manifest is not of %s, or is a %s backup", transfer.ErrUnsafe, folder, m.Kind)
 	}
 	if err != nil {
 		_ = root.Close()

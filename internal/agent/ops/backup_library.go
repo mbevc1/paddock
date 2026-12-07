@@ -2,10 +2,14 @@ package ops
 
 import (
 	"context"
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
 
+	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
@@ -40,6 +44,13 @@ func parseLibraryItem(name string) (int64, bool) {
 	return id, true
 }
 
+// LibraryItemName returns the backup item name of an owner's library, library-o<owner>.
+func LibraryItemName(ownerID int64) (string, error) { return libraryItemName(ownerID) }
+
+// LibraryItemOwner returns the owner whose library item name names, and false for any other
+// name.
+func LibraryItemOwner(name string) (int64, bool) { return parseLibraryItem(name) }
+
 // CheckBackupItem refuses a name that is not a vhost ID, library-o<owner> or "server".
 func CheckBackupItem(name string) error {
 	if _, ok := parseLibraryItem(name); ok || name == ServerBackupDir {
@@ -69,7 +80,7 @@ func libraryHelperArgv(lib library, args ...string) ([]string, error) {
 		argv = append(argv, "--property="+p)
 	}
 	argv = append(append(argv, "--", paddockBin, "transfer"), args...)
-	return append(argv, "-dir", BaseWWW+"/"+libraryBase, "-roots", lib.folder), nil
+	return append(argv, "-dir", BaseWWW+"/"+libraryBase, "-roots", lib.folder, "-transfer", lib.transfer), nil
 }
 
 // BackupLibrary backs up an owner's library by plan planID, or by hand when it is 0, then
@@ -118,4 +129,132 @@ func writeLibraryBackup(ctx context.Context, h *Host, lib library, root *os.Root
 		return state.BackupStats{}, err
 	}
 	return state.BackupStats{Files: snap.Files, Linked: snap.Linked, Bytes: snap.Bytes}, nil
+}
+
+// LibraryBackupArgs name a backup of an owner's library by its folder (YYYYMMDD-HHMMSS).
+type LibraryBackupArgs struct {
+	OwnerID int64  `json:"owner_id"`
+	Backup  string `json:"backup"`
+}
+
+// registerLibraryBackups adds owner.library.restore and owner.library.backup.download. Owners
+// use them on their own library, admins and root on any.
+func registerLibraryBackups(r *agent.Registry, store *state.Store, h *Host) {
+	r.Register(agent.Op{Name: "owner.library.restore", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[LibraryBackupArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return restoreLibrary(ctx, store, h, c.Actor, args)
+	}})
+	r.Register(agent.Op{Name: "owner.library.backup.download", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[LibraryBackupArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return downloadLibraryBackup(ctx, store, h, c.Actor, args)
+	}})
+}
+
+// openLibraryBackup opens a finished backup of lib, with openBackup's checks.
+func openLibraryBackup(ctx context.Context, store *state.Store, h *Host, lib library, name string) (*os.Root, error) {
+	root, _, err := openBackupOf(ctx, store, h, state.LibraryItem(lib.ownerID), lib.folder, name, func(m transfer.Manifest) bool {
+		return m.Library == lib.folder
+	})
+	return root, err
+}
+
+// streamToLibrary runs the library helper with a tar stream that write produces as its stdin.
+func streamToLibrary(ctx context.Context, h *Host, lib library, what string, write func(io.Writer) error, args ...string) (transfer.Result, error) {
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := write(pw)
+		_ = pw.CloseWithError(err)
+		done <- err
+	}()
+	res, err := runLibraryHelperIn(ctx, h, lib, what, pr, args...)
+	// The helper may stop reading early; closing the reader lets the writer finish.
+	_ = pr.CloseWithError(io.ErrClosedPipe)
+	if werr := <-done; err == nil && werr != nil && !errors.Is(werr, io.ErrClosedPipe) {
+		err = h.applyFailed(what, werr)
+	}
+	return res, err
+}
+
+// restoreLibrary replaces the library's contents with a backup's. The library folder stays
+// where it is, since vhosts and the owner's jail mount it and its disk quota project is its own.
+func restoreLibrary(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args LibraryBackupArgs) (any, error) {
+	lib, release, err := beginLibraryTransfer(ctx, store, h, actor, args.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	root, err := openLibraryBackup(ctx, store, h, lib, args.Backup)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	files, err := root.OpenRoot(transfer.FilesDir)
+	if err == nil {
+		defer files.Close()
+		var fi os.FileInfo
+		if fi, err = files.Lstat(lib.folder); err == nil && !fi.IsDir() {
+			err = fs.ErrNotExist
+		}
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, api.Errorf(api.CodeInvalidArgument, "backup %s holds no library", args.Backup)
+	}
+	if err != nil {
+		return nil, backupErr(h, args.Backup, err)
+	}
+	limits, err := store.GetLimits(ctx, lib.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	res, err := streamToLibrary(ctx, h, lib, "restoring the library from backup "+args.Backup,
+		func(w io.Writer) error {
+			_, err := transfer.WriteTarIn(files, []string{lib.folder}, []string{lib.folder}, w)
+			return err
+		},
+		"extract", "-archive", "-", "-target", lib.folder, "-replace", "-in-place", "-unwrap",
+		"-max-bytes", strconv.FormatInt(int64(limits.DiskMB)<<20, 10))
+	if err != nil {
+		return nil, err
+	}
+	if err := h.run(ctx, restorecon, "-RF", BaseWWW+"/"+libraryBase+"/"+lib.folder); err != nil {
+		return nil, h.applyFailed("labeling the library", err)
+	}
+	return BackupRestoreResult{Backup: args.Backup, Folders: []string{libraryBase}, Result: res}, nil
+}
+
+// downloadLibraryBackup copies a backup of the library into its transfer folder as one
+// .tar.gz, written by the owner account, for the owner to fetch over SFTP.
+func downloadLibraryBackup(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args LibraryBackupArgs) (any, error) {
+	lib, release, err := beginLibraryTransfer(ctx, store, h, actor, args.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	root, err := openLibraryBackup(ctx, store, h, lib, args.Backup)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	limits, err := store.GetLimits(ctx, lib.ownerID)
+	if err != nil {
+		return nil, err
+	}
+	file := "backup-" + args.Backup + ".tar.gz"
+	res, err := streamToLibrary(ctx, h, lib, "copying backup "+args.Backup,
+		func(w io.Writer) error {
+			_, err := transfer.WriteBackupTar(root, w)
+			return err
+		},
+		"save", "-out", lib.transfer+"/"+file, "-max-bytes", strconv.FormatInt(int64(limits.DiskMB)<<20, 10))
+	if err != nil {
+		return nil, err
+	}
+	return TransferResult{File: file, Result: res}, nil
 }

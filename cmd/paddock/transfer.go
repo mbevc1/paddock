@@ -36,6 +36,7 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 	fs := newFlags("transfer "+args[0], "paddock transfer "+args[0]+" [flags]", about, stderr)
 	dir := fs.String("dir", "", "the vhost directory")
 	roots := fs.String("roots", strings.Join(transfer.Roots, ","), "extract, export and tar: comma-separated folders of -dir a target may be in")
+	transferDir := fs.String("transfer", ops.TransferDir, "extract and save: the folder of -dir that streams are spooled and saved into")
 	var res transfer.Result
 	var run func(*os.Root) error
 	// stream marks a run whose stdout is the archive itself, so it prints no result.
@@ -46,18 +47,20 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 		target := fs.String("target", "public", "the folder to extract into, relative to -dir")
 		replace := fs.Bool("replace", false, "replace the target's contents instead of merging")
 		unwrap := fs.Bool("unwrap", false, "unpack the contents of the one folder the archive holds")
+		inPlace := fs.Bool("in-place", false, "with -replace, keep the target folder and swap its contents")
 		maxBytes := fs.Int64("max-bytes", transfer.DefaultLimits.MaxBytes, "the most the archive may unpack to")
 		run = func(root *os.Root) (err error) {
 			lim := transfer.DefaultLimits
 			lim.MaxBytes = min(*maxBytes, lim.MaxBytes)
 			name := *archive
 			if name == "-" {
-				if name, err = spool(root, os.Stdin, lim); err != nil {
+				if name, err = spool(root, *transferDir, os.Stdin, lim); err != nil {
 					return err
 				}
 				defer func() { _ = root.Remove(name) }()
 			}
-			res, err = transfer.Extract(root, name, *target, transfer.Options{Replace: *replace, Unwrap: *unwrap, Roots: strings.Split(*roots, ",")}, lim)
+			res, err = transfer.Extract(root, name, *target, transfer.Options{Replace: *replace, Unwrap: *unwrap, InPlace: *inPlace,
+				Roots: strings.Split(*roots, ",")}, lim)
 			return err
 		}
 	case "export":
@@ -78,7 +81,7 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 		out := fs.String("out", "", "the new .tar.gz archive, relative to -dir")
 		maxBytes := fs.Int64("max-bytes", transfer.DefaultLimits.MaxBytes, "the most the archive may hold before compression")
 		run = func(root *os.Root) (err error) {
-			res, err = save(root, os.Stdin, *out, *maxBytes)
+			res, err = save(root, *transferDir, os.Stdin, *out, *maxBytes)
 			return err
 		}
 	default:
@@ -89,6 +92,9 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	if *dir == "" {
 		return errors.New("-dir is required")
+	}
+	if t := *transferDir; t == "" || strings.ContainsAny(t, "/\\") || strings.HasPrefix(t, ".") {
+		return fmt.Errorf("-transfer %q must name one folder of -dir", t)
 	}
 	root, err := os.OpenRoot(*dir)
 	if err != nil {
@@ -101,11 +107,11 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 	return json.NewEncoder(stdout).Encode(res)
 }
 
-// spool copies a tar stream from r into the transfer directory, since Extract reads an
-// archive in full before it writes anything, and returns the file's name below root. Tar adds
-// at most a header block and padding to each entry, which bounds the copy.
-func spool(root *os.Root, r io.Reader, lim transfer.Limits) (string, error) {
-	name := fmt.Sprintf("%s/.restore-%d.tar", ops.TransferDir, os.Getpid())
+// spool copies a tar stream from r into the transfer folder dir, since Extract reads an archive
+// in full before it writes anything, and returns the file's name below root. Tar adds at most a
+// header block and padding to each entry, which bounds the copy.
+func spool(root *os.Root, dir string, r io.Reader, lim transfer.Limits) (string, error) {
+	name := fmt.Sprintf("%s/.restore-%d.tar", dir, os.Getpid())
 	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
@@ -127,9 +133,9 @@ func spool(root *os.Root, r io.Reader, lim transfer.Limits) (string, error) {
 
 // save writes a tar stream from r, gzipped, to out below root, a new file in the transfer
 // directory; a stream longer than maxBytes is refused and its file removed.
-func save(root *os.Root, r io.Reader, out string, maxBytes int64) (res transfer.Result, err error) {
-	if path.Dir(out) != ops.TransferDir || !strings.HasSuffix(out, ".tar.gz") || strings.HasPrefix(path.Base(out), ".") {
-		return res, fmt.Errorf("%w: %q is not a .tar.gz in %s", transfer.ErrUnsafe, out, ops.TransferDir)
+func save(root *os.Root, dir string, r io.Reader, out string, maxBytes int64) (res transfer.Result, err error) {
+	if path.Dir(out) != dir || !strings.HasSuffix(out, ".tar.gz") || strings.HasPrefix(path.Base(out), ".") {
+		return res, fmt.Errorf("%w: %q is not a .tar.gz in %s", transfer.ErrUnsafe, out, dir)
 	}
 	f, err := root.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {

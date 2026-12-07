@@ -28,6 +28,7 @@ var errBackupUsage = errors.New(`usage: paddock backup location [-floor PERCENT]
        paddock backup run VHOST | library-OWNER_ACCOUNT | server | -plan NAME
        paddock backup list [VHOST | library-OWNER_ACCOUNT | server]
        paddock backup restore VHOST BACKUP -files public|private|all | -db DATABASE
+       paddock backup restore library-OWNER_ACCOUNT BACKUP
        paddock backup plan list
        paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-server] [-disabled]
        paddock backup plan edit NAME [the flags of add to change]
@@ -360,14 +361,28 @@ func describeRecord(r ops.BackupRecordView) string {
 // restore puts a vhost's folders or one database back from a backup (§17.6), replacing what
 // is there now.
 func (b backupCLI) restore(args []string) error {
-	fs := b.flags("restore", "paddock backup restore VHOST BACKUP -files public|private|all | -db DATABASE",
-		"Replace a vhost's public or private folder, or both, or one database, with a backup's copy. BACKUP is a folder name paddock backup list VHOST shows, such as 20261204-030000.")
+	fs := b.flags("restore", "paddock backup restore VHOST BACKUP -files public|private|all | -db DATABASE | library-OWNER_ACCOUNT BACKUP",
+		"Replace a vhost's public or private folder, or both, or one database, or an owner's library, with a backup's copy. BACKUP is a folder name paddock backup list shows, such as 20261204-030000.")
 	files := fs.String("files", "", "the folders to restore: public, private or all")
 	db := fs.String("db", "", "the database to restore, such as v00012_app")
 	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 2 || (*files == "") == (*db == "") {
+	if fs.NArg() != 2 {
+		return errBackupUsage
+	}
+	if owner, ok := ops.LibraryItemOwner(fs.Arg(0)); ok {
+		if *files != "" || *db != "" {
+			return errBackupUsage
+		}
+		var res ops.BackupRestoreResult
+		if err := b.await("owner.library.restore", ops.LibraryBackupArgs{OwnerID: owner, Backup: path.Base(fs.Arg(1))}, &res); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintf(b.out, "Restored %s from backup %s.\n", fs.Arg(0), res.Backup)
+		return err
+	}
+	if (*files == "") == (*db == "") {
 		return errBackupUsage
 	}
 	vhost, name := fs.Arg(0), path.Base(fs.Arg(1))

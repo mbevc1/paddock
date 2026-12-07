@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -176,13 +177,18 @@ func beginLibraryTransfer(ctx context.Context, store *state.Store, h *Host, acto
 // runLibraryHelper runs paddock transfer with args, as the owner account in the library's
 // sandbox and the owner's slice at low priority, with BaseWWW/lib as its folder.
 func runLibraryHelper(ctx context.Context, h *Host, lib library, what string, args ...string) (transfer.Result, error) {
+	return runLibraryHelperIn(ctx, h, lib, what, nil, args...)
+}
+
+// runLibraryHelperIn runs the helper with stdin, as runLibraryHelper does.
+func runLibraryHelperIn(ctx context.Context, h *Host, lib library, what string, stdin io.Reader, args ...string) (transfer.Result, error) {
 	argv, err := libraryHelperArgv(lib, args...)
 	if err != nil {
 		return transfer.Result{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()
-	res, err := h.Run.Run(ctx, argv, system.Opts{})
+	res, err := h.Run.Run(ctx, argv, system.Opts{Stdin: stdin})
 	if err != nil {
 		return transfer.Result{}, dumpFailed(h, what, err)
 	}

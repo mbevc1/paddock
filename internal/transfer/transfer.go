@@ -60,6 +60,9 @@ type Options struct {
 	Unwrap bool
 	// Roots are the folders a target may be in; nil means Roots.
 	Roots []string
+	// InPlace makes Replace keep the target folder itself and swap its contents, for a target
+	// that must not move, such as a mount point or a folder with its own disk quota project.
+	InPlace bool
 }
 
 // Roots are the top-level folders of a vhost an archive may be extracted into or exported from.
@@ -355,6 +358,9 @@ func Extract(root *os.Root, archive, target string, opt Options, lim Limits) (Re
 		return unpack(f, archive, dest, lim, wrapper)
 	}
 
+	if opt.InPlace {
+		return replaceInPlace(root, f, archive, target, lim, wrapper)
+	}
 	staging, old := target+".paddock-new", target+".paddock-old"
 	for _, p := range []string{staging, old} {
 		if err := root.RemoveAll(p); err != nil {
@@ -379,6 +385,105 @@ func Extract(root *os.Root, archive, target string, opt Options, lim Limits) (Re
 		return Result{}, err
 	}
 	return res, root.RemoveAll(old)
+}
+
+// Staging folders of an in-place replace, inside its target.
+const (
+	inPlaceNew = ".paddock-new"
+	inPlaceOld = ".paddock-old"
+)
+
+// replaceInPlace unpacks f into a staging folder inside target, moves target's other entries
+// aside into a second one, and moves the unpacked entries up into target. A failed move puts
+// the old entries back. Entries keep target's disk quota project, since they never leave it.
+func replaceInPlace(root *os.Root, f *os.File, archive, target string, lim Limits, wrapper string) (Result, error) {
+	if err := root.MkdirAll(target, 0o755); err != nil {
+		return Result{}, err
+	}
+	dir, err := root.OpenRoot(target)
+	if err != nil {
+		return Result{}, err
+	}
+	defer dir.Close()
+	for _, p := range []string{inPlaceNew, inPlaceOld} {
+		if err := dir.RemoveAll(p); err != nil {
+			return Result{}, err
+		}
+	}
+	if err := dir.Mkdir(inPlaceNew, 0o700); err != nil {
+		return Result{}, err
+	}
+	dest, err := dir.OpenRoot(inPlaceNew)
+	if err != nil {
+		return Result{}, err
+	}
+	res, err := unpack(f, archive, dest, lim, wrapper)
+	_ = dest.Close()
+	if err == nil {
+		for _, p := range []string{inPlaceNew, inPlaceOld} {
+			if _, lerr := dir.Lstat(path.Join(inPlaceNew, p)); lerr == nil {
+				err = fmt.Errorf("%w: the archive holds %s at its top", ErrUnsafe, p)
+			}
+		}
+	}
+	if err != nil {
+		_ = dir.RemoveAll(inPlaceNew)
+		return Result{}, err
+	}
+	if err := dir.Mkdir(inPlaceOld, 0o700); err != nil {
+		_ = dir.RemoveAll(inPlaceNew)
+		return Result{}, err
+	}
+	current, err := names(dir, ".")
+	if err != nil {
+		return Result{}, err
+	}
+	var moved []string
+	undo := func(cause error) error {
+		var errs []error
+		for _, n := range moved {
+			errs = append(errs, dir.Rename(n, path.Join(inPlaceNew, n)))
+		}
+		back, err := names(dir, inPlaceOld)
+		errs = append(errs, err)
+		for _, n := range back {
+			errs = append(errs, dir.Rename(path.Join(inPlaceOld, n), n))
+		}
+		errs = append(errs, dir.RemoveAll(inPlaceNew), dir.Remove(inPlaceOld))
+		return errors.Join(append([]error{cause}, errs...)...)
+	}
+	for _, n := range current {
+		if n == inPlaceNew || n == inPlaceOld {
+			continue
+		}
+		if err := dir.Rename(n, path.Join(inPlaceOld, n)); err != nil {
+			return Result{}, undo(err)
+		}
+	}
+	fresh, err := names(dir, inPlaceNew)
+	if err != nil {
+		return Result{}, undo(err)
+	}
+	for _, n := range fresh {
+		if err := dir.Rename(path.Join(inPlaceNew, n), n); err != nil {
+			return Result{}, undo(err)
+		}
+		moved = append(moved, n)
+	}
+	if err := dir.Remove(inPlaceNew); err != nil {
+		return res, err
+	}
+	return res, dir.RemoveAll(inPlaceOld)
+}
+
+// names lists the entries of folder p below root.
+func names(root *os.Root, p string) ([]string, error) {
+	d, err := root.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	return d.Readdirnames(-1)
 }
 
 // ExtractInto checks the archive f, named name, then unpacks it into dest.

@@ -2,9 +2,11 @@ package web
 
 import (
 	"net/http"
+	"path"
 	"strings"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
+	"github.com/mbevc1/paddock/internal/state"
 )
 
 const sftpPath = "/sftp"
@@ -27,6 +29,8 @@ func (s *Server) ownerAccountRoutes(rt *Router) {
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/export", Perm: r.perm, Handler: s.exportLibrary})
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/archives/download", Perm: r.perm, StepUp: true, Handler: s.downloadLibraryArchive})
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/archives/delete", Perm: r.perm, StepUp: true, Handler: s.deleteLibraryArchive})
+		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/backups/restore", Perm: r.perm, StepUp: true, Handler: s.libraryBackupJob("owner.library.restore")})
+		rt.Handle(Route{Method: "POST", Pattern: r.base + "/library/backups/download", Perm: r.perm, StepUp: true, Handler: s.libraryBackupJob("owner.library.backup.download")})
 	}
 }
 
@@ -37,6 +41,15 @@ type OwnerAccountData struct {
 	HostKeys []ops.HostKeyView
 	// LibraryArchives are the archives in the library's transfer folder.
 	LibraryArchives []ops.DumpFile
+	// LibraryBackups are the library's finished backups, newest first; nil when they could not
+	// be listed.
+	LibraryBackups []LibraryBackup
+}
+
+// LibraryBackup is one finished backup of a library, by its folder name.
+type LibraryBackup struct {
+	Name string
+	ops.BackupRecordView
 }
 
 // SFTPSection is the SFTP account section of a page: Base is where its forms post, and Own
@@ -81,8 +94,41 @@ func (s *Server) ownerAccountData(r *http.Request, oid int64) (OwnerAccountData,
 		if err := s.agentCall(r, "owner.library.archives.list", ops.OwnerAccountArgs{OwnerID: oid}, &d.LibraryArchives); err != nil {
 			s.log.Warn("listing the library's archives failed", "owner", oid, "err", err)
 		}
+		d.LibraryBackups = s.libraryBackups(r, oid)
 	}
 	return d, nil
+}
+
+// libraryBackups lists the finished backups of an owner's library, or nil when they cannot be
+// listed.
+func (s *Server) libraryBackups(r *http.Request, oid int64) []LibraryBackup {
+	item, err := ops.LibraryItemName(oid)
+	if err != nil {
+		return nil
+	}
+	var list []ops.BackupRecordView
+	if err := s.agentCall(r, "backup.list", ops.BackupListArgs{VhostID: item}, &list); err != nil {
+		s.log.Warn("listing the library's backups failed", "owner", oid, "err", err)
+		return nil
+	}
+	out := []LibraryBackup{}
+	for _, b := range list {
+		if b.Result == state.BackupOK {
+			out = append(out, LibraryBackup{Name: path.Base(b.Folder), BackupRecordView: b})
+		}
+	}
+	return out
+}
+
+// libraryBackupJob runs op on the backup of the owner's library the form names.
+func (s *Server) libraryBackupJob(op string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		oid, back, ok := sftpTarget(w, r)
+		if !ok {
+			return
+		}
+		s.startJob(w, r, op, ops.LibraryBackupArgs{OwnerID: oid, Backup: r.PostFormValue("backup")}, back, back)
+	}
 }
 
 func (s *Server) ownerAccountPage(w http.ResponseWriter, r *http.Request) {

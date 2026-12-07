@@ -3,6 +3,7 @@ package ops
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/system"
@@ -217,4 +219,93 @@ func TestLibraryBackupRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCode(t, e.client(0).Await(ctx, "backup.run", nil, "", BackupRunArgs{VhostID: "library-o00001"}, nil), api.CodeConflict)
+}
+
+// libraryRestoreEnv is libraryBackupEnv with one backup made, a helper that reports success for
+// extract and save, and the backup's folder name.
+func libraryRestoreEnv(t *testing.T) (*env, *agent.Client, *api.Actor, string) {
+	t.Helper()
+	e, web, owner, _ := libraryEnv(t)
+	e.host.DiskSpace = func(string) (uint64, uint64, error) { return 50 << 30, 100 << 30, nil }
+	for _, sub := range []string{"extract", "save"} {
+		e.run.OnFunc(func(argv []string) bool { return argv[0] == systemdRun && slices.Contains(argv, sub) }).
+			Return(system.Result{Stdout: []byte(restoreResult)}, nil)
+	}
+	e.run.On(systemdRun).Return(system.Result{Stdout: libraryStream(t, "o00001",
+		map[string]string{"o00001/vendor/autoload.php": "<?php // autoload"})}, nil)
+	v, err := runLibraryBackup(t, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, web, owner, filepath.Base(v.Folder)
+}
+
+func TestLibraryRestore(t *testing.T) {
+	e, web, owner, backup := libraryRestoreEnv(t)
+	mark := len(e.run.Calls())
+	v := runJob(t, web, "owner.library.restore", owner, LibraryBackupArgs{OwnerID: 1, Backup: backup})
+	if v.Status != state.JobSucceeded {
+		t.Fatalf("restore: %+v", v)
+	}
+	argvs, names := helperCalls(t, e, mark, "extract")
+	if len(argvs) != 1 {
+		t.Fatalf("extract runs = %d", len(argvs))
+	}
+	got := strings.Join(argvs[0], " ")
+	for _, want := range []string{"--uid=o00001",
+		"transfer extract -archive - -target o00001 -replace -in-place -unwrap -max-bytes 10737418240 -dir /srv/www/lib -roots o00001 -transfer o00001-transfer"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("extract argv lacks %q:\n%s", want, got)
+		}
+	}
+	if !slices.Contains(names[0], "o00001/vendor/autoload.php") || slices.ContainsFunc(names[0], func(n string) bool { return !strings.HasPrefix(n, "o00001") }) {
+		t.Errorf("stream = %q", names[0])
+	}
+	if !slices.Contains(e.run.Commands()[mark:], "/usr/sbin/restorecon -RF /srv/www/lib/o00001") {
+		t.Errorf("commands = %q", e.run.Commands()[mark:])
+	}
+
+	stranger := &api.Actor{UserID: 8, Role: api.RoleOwner, OwnerID: 2}
+	wantJobError(t, runJob(t, web, "owner.library.restore", stranger, LibraryBackupArgs{OwnerID: 1, Backup: backup}), api.CodeForbidden)
+	wantJobError(t, runJob(t, web, "owner.library.restore", owner, LibraryBackupArgs{OwnerID: 1, Backup: "20200101-000000"}), api.CodeNotFound)
+	wantJobError(t, runJob(t, web, "owner.library.restore", owner, LibraryBackupArgs{OwnerID: 1, Backup: "../v00001"}), api.CodeInvalidArgument)
+}
+
+func TestLibraryBackupDownload(t *testing.T) {
+	e, web, owner, backup := libraryRestoreEnv(t)
+	mark := len(e.run.Calls())
+	v := runJob(t, web, "owner.library.backup.download", owner, LibraryBackupArgs{OwnerID: 1, Backup: backup})
+	if v.Status != state.JobSucceeded || !strings.Contains(string(v.Result), `"file":"backup-`+backup+`.tar.gz"`) {
+		t.Fatalf("download: %+v", v)
+	}
+	argvs, names := helperCalls(t, e, mark, "save")
+	if len(argvs) != 1 || !strings.Contains(strings.Join(argvs[0], " "), "transfer save -out o00001-transfer/backup-"+backup+".tar.gz") {
+		t.Fatalf("save argv = %q", argvs)
+	}
+	if !slices.Contains(names[0], "files/o00001/vendor/autoload.php") || !slices.Contains(names[0], "files/o00001/") {
+		t.Errorf("stream = %q", names[0])
+	}
+}
+
+// A vhost's backup is never restored as a library: openBackup's checks match the manifest to
+// the item.
+func TestLibraryRestoreRefusesOtherManifests(t *testing.T) {
+	e, web, owner, backup := libraryRestoreEnv(t)
+	dir := filepath.Join(e.root, "var/backups/paddock/o00001", backup)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := transfer.ReadManifest(root, ".")
+	_ = root.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Library, m.VhostN, m.VhostID = "", 1, "v00001"
+	m.Files = nil
+	body, _ := json.Marshal(m)
+	if err := os.WriteFile(filepath.Join(dir, transfer.ManifestName), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantJobError(t, runJob(t, web, "owner.library.restore", owner, LibraryBackupArgs{OwnerID: 1, Backup: backup}), api.CodeInvalidArgument)
 }
