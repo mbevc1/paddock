@@ -1,0 +1,9 @@
+{{define "redirect-fields"}}
+  <label>Target URL <input name="url" type="url" value="{{.URL}}" placeholder="https://www.example.com/" maxlength="2048" autocomplete="off"></label>
+  <label>Status
+    <select name="code"><option value="301"{{if eq .Code 301}} selected{{end}}>301 permanent: browsers remember it</option><option value="302"{{if eq .Code 302}} selected{{end}}>302 temporary</option></select>
+  </label>
+  <label class="check"><input type="checkbox" name="keep_path"{{if .KeepPath}} checked{{end}}> Keep the requested path: /blog/post goes to the target's /blog/post</label>
+{{end}}
+
+{{define "vhost-php"}}{{with .Redirect}}<span class="muted">redirect {{.Code}}</span>{{else}}{{.PHPVersion}}{{end}}{{end}}
