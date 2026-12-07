@@ -125,7 +125,7 @@ func TestDBUserOperations(t *testing.T) {
 		t.Errorf("dbuser.delete SQL = %q", sql)
 	}
 
-	entries, err := e.store.ListAudit(ctx, 0, 200)
+	entries, err := e.store.ListAudit(ctx, 0, 0, 200)
 	if err != nil {
 		t.Fatal(err)
 	}

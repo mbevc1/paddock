@@ -90,7 +90,7 @@ func TestCertUpload(t *testing.T) {
 		t.Errorf("suspended front lost the uploaded certificate:\n%s", front)
 	}
 
-	entries, err := e.store.ListAudit(ctx, 0, 100)
+	entries, err := e.store.ListAudit(ctx, 0, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}

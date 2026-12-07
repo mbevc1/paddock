@@ -86,7 +86,7 @@ func TestPMALogin(t *testing.T) {
 	if got := pmaUsers(t, e); !slices.Equal(got, []string{l.User}) {
 		t.Errorf("recorded = %v", got)
 	}
-	entries, err := e.store.ListAudit(ctx, 0, 50)
+	entries, err := e.store.ListAudit(ctx, 0, 0, 50)
 	if err != nil {
 		t.Fatal(err)
 	}

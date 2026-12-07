@@ -27,9 +27,9 @@ func (s *Store) AppendAudit(ctx context.Context, actor, op, args, result string)
 
 // ListAudit returns up to limit entries older than beforeID, newest first; beforeID 0 starts
 // at the newest entry.
-func (s *Store) ListAudit(ctx context.Context, beforeID int64, limit int) ([]AuditEntry, error) {
+func (s *Store) ListAudit(ctx context.Context, beforeID int64, offset, limit int) ([]AuditEntry, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, time, actor, op, args, result FROM audit
-		WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, beforeID, beforeID, limit)
+		WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ? OFFSET ?`, beforeID, beforeID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -47,4 +47,11 @@ func (s *Store) ListAudit(ctx context.Context, beforeID int64, limit int) ([]Aud
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// CountAudit returns the number of audit entries.
+func (s *Store) CountAudit(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM audit`).Scan(&n)
+	return n, err
 }

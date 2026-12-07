@@ -94,10 +94,17 @@ type VhostListArgs struct {
 	OwnerID int64 `json:"owner_id,omitempty"`
 }
 
-// AuditListArgs page through the audit log, newest first.
+// AuditListArgs page through the audit log, newest first: entries older than Before, if set,
+// skipping Offset of them.
 type AuditListArgs struct {
 	Before int64 `json:"before,omitempty"`
+	Offset int   `json:"offset,omitempty"`
 	Limit  int   `json:"limit,omitempty"`
+}
+
+// AuditCount is the number of audit entries.
+type AuditCount struct {
+	Total int `json:"total"`
 }
 
 // VhostUpdateArgs are the arguments of vhost.update.
@@ -267,6 +274,10 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return out, nil
 	}})
 
+	r.Register(agent.Op{Name: "audit.count", Class: agent.ClassAdmin, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		n, err := store.CountAudit(ctx)
+		return AuditCount{Total: n}, err
+	}})
 	r.Register(agent.Op{Name: "audit.list", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[AuditListArgs](c)
 		if err != nil {
@@ -276,7 +287,10 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		if limit <= 0 || limit > maxEventsPage {
 			limit = defaultEventsPg
 		}
-		entries, err := store.ListAudit(ctx, args.Before, limit)
+		if args.Offset < 0 {
+			return nil, api.Errorf(api.CodeInvalidArgument, "offset must not be negative")
+		}
+		entries, err := store.ListAudit(ctx, args.Before, args.Offset, limit)
 		if entries == nil {
 			entries = []state.AuditEntry{}
 		}

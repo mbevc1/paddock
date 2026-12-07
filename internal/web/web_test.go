@@ -2192,3 +2192,33 @@ func TestOwnersShowTheirLastSignIn(t *testing.T) {
 	wantBody(t, b.do("GET", "/admin/owners/3", nil).Body.String(),
 		"last sign-in "+when+" from 192.0.2.10", "never signed in")
 }
+
+func TestAuditLogPages(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("audit.count", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.AuditCount{Total: 120}, nil })
+	var offsets []int
+	h.agent.on("audit.list", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		var a ops.AuditListArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		offsets = append(offsets, a.Offset)
+		return []state.AuditEntry{{ID: int64(120 - a.Offset), Op: "vhost.create", Actor: "{}", Args: "{}", Result: "ok"}}, nil
+	})
+	body := b.do("GET", "/admin/audit", nil).Body.String()
+	wantBody(t, body, "Page 1 of 3 · 120 entries", `<a href="/admin/audit?page=2" rel="next">Older</a>`, `<a href="/admin/audit?page=3">Oldest</a>`,
+		`<span class="muted">Newer</span>`)
+	body = b.do("GET", "/admin/audit?page=2", nil).Body.String()
+	wantBody(t, body, "Page 2 of 3", `<a href="/admin/audit?page=1" rel="prev">Newer</a>`, `<a href="/admin/audit?page=3" rel="next">Older</a>`)
+	body = b.do("GET", "/admin/audit?page=99", nil).Body.String()
+	wantBody(t, body, "Page 3 of 3", `<span class="muted">Oldest</span>`)
+	b.do("GET", "/admin/audit?page=-4", nil)
+	if want := []int{0, 50, 100, 0}; !slices.Equal(offsets, want) {
+		t.Errorf("offsets = %v, want %v", offsets, want)
+	}
+
+	h.agent.on("audit.count", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.AuditCount{Total: 3}, nil })
+	if body := b.do("GET", "/admin/audit", nil).Body.String(); strings.Contains(body, `class="pager"`) {
+		t.Error("a single page shows the pager")
+	}
+}

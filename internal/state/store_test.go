@@ -255,12 +255,18 @@ func TestAuditAndJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	entries, err := s.ListAudit(ctx, 0, 2)
+	entries, err := s.ListAudit(ctx, 0, 0, 2)
 	if err != nil || len(entries) != 2 || entries[0].Op != "vhost.delete" || entries[1].Op != "vhost.create" {
 		t.Fatalf("ListAudit = %+v, %v", entries, err)
 	}
-	if older, err := s.ListAudit(ctx, entries[1].ID, 10); err != nil || len(older) != 1 || older[0].Op != "owner.create" {
+	if older, err := s.ListAudit(ctx, entries[1].ID, 0, 10); err != nil || len(older) != 1 || older[0].Op != "owner.create" {
 		t.Errorf("older entries = %+v, %v", older, err)
+	}
+	if page, err := s.ListAudit(ctx, 0, 2, 2); err != nil || len(page) != 1 || page[0].Op != "owner.create" {
+		t.Errorf("second page = %+v, %v", page, err)
+	}
+	if n, err := s.CountAudit(ctx); err != nil || n != 3 {
+		t.Errorf("CountAudit = %d, %v", n, err)
 	}
 
 	if err := s.CreateJob(ctx, "job-1", "php.version.install", 1, 0); err != nil {
