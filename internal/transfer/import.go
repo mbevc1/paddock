@@ -27,7 +27,7 @@ func UnpackExport(r io.Reader, root *os.Root, dir string, lim Limits) (Manifest,
 	if err != nil {
 		return Manifest{}, nil, unsafef("the export is not gzip-compressed: %v", err)
 	}
-	s, err := newSnapshotter(root, dir, nil, lim)
+	s, err := newSnapshotter(root, dir, Roots, nil, lim)
 	if err != nil {
 		return Manifest{}, nil, err
 	}

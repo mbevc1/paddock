@@ -95,7 +95,8 @@ func checkLocation(f *HostFS, root *os.Root, loc string) error {
 		return err
 	}
 	for _, name := range names {
-		if _, err := validate.VhostID(name); err != nil && name != ServerBackupDir && name != ExportDir && !strings.HasPrefix(name, linkTest) {
+		if _, err := validate.VhostID(name); err != nil && name != ServerBackupDir && name != ExportDir && !isLibraryFolder(name) &&
+			!strings.HasPrefix(name, linkTest) {
 			return fmt.Errorf("%w: backup location %s holds %q, which is not a backup", validate.ErrInvalid, loc, name)
 		}
 	}

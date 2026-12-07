@@ -230,8 +230,9 @@ func listPlans(ctx context.Context, store *state.Store, h *Host) ([]BackupPlanVi
 	return out, nil
 }
 
-// RunBackupPlan backs up each vhost plan p covers, one after another, then the server when the
-// plan includes it. A failure does not stop the rest; BackupVhost and BackupServer record why.
+// RunBackupPlan backs up each vhost plan p covers, one after another, then each library it
+// covers, then the server when the plan includes it. A failure does not stop the rest; each
+// backup records why it failed.
 func RunBackupPlan(ctx context.Context, store *state.Store, h *Host, p state.BackupPlan) (BackupPlanRun, error) {
 	vhosts, err := store.PlanVhosts(ctx, p)
 	if err != nil {
@@ -245,6 +246,22 @@ func RunBackupPlan(ctx context.Context, store *state.Store, h *Host, p state.Bac
 		v, err := BackupVhost(ctx, store, h, sv.ID, p.ID, p.Keep, BackupContents{Files: p.Files, Databases: p.Databases})
 		if err != nil {
 			run.Failed = append(run.Failed, BackupFailure{VhostID: sv.ID, Error: backupReason(err)})
+			continue
+		}
+		run.Backups = append(run.Backups, v)
+	}
+	libs, err := store.PlanLibraries(ctx, p)
+	if err != nil {
+		return run, err
+	}
+	for _, owner := range libs {
+		if ctx.Err() != nil {
+			return run, ctx.Err()
+		}
+		v, err := BackupLibrary(ctx, store, h, owner, p.ID, p.Keep)
+		if err != nil {
+			name, _ := libraryItemName(owner)
+			run.Failed = append(run.Failed, BackupFailure{VhostID: name, Error: backupReason(err)})
 			continue
 		}
 		run.Backups = append(run.Backups, v)

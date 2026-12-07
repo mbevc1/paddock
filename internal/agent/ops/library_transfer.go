@@ -176,18 +176,10 @@ func beginLibraryTransfer(ctx context.Context, store *state.Store, h *Host, acto
 // runLibraryHelper runs paddock transfer with args, as the owner account in the library's
 // sandbox and the owner's slice at low priority, with BaseWWW/lib as its folder.
 func runLibraryHelper(ctx context.Context, h *Host, lib library, what string, args ...string) (transfer.Result, error) {
-	props, err := render.LibrarySandboxProperties(lib.ownerID)
+	argv, err := libraryHelperArgv(lib, args...)
 	if err != nil {
 		return transfer.Result{}, err
 	}
-	argv := []string{systemdRun, "--wait", "--pipe", "--quiet", "--collect", "--service-type=exec",
-		"--uid=" + lib.account, "--gid=" + lib.account, "--nice=10",
-		"--property=IOSchedulingClass=idle", "--property=RuntimeMaxSec=" + strconv.Itoa(int(dumpTimeout.Seconds()))}
-	for _, p := range props {
-		argv = append(argv, "--property="+p)
-	}
-	argv = append(append(argv, "--", paddockBin, "transfer"), args...)
-	argv = append(argv, "-dir", BaseWWW+"/"+libraryBase, "-roots", lib.folder)
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()
 	res, err := h.Run.Run(ctx, argv, system.Opts{})

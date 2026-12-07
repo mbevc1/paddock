@@ -47,11 +47,29 @@ const (
 	BackupFailed  = "failed"
 )
 
-// Backup is one backup run: of vhost VhostN, or of the server when it is 0, by plan PlanID, or
-// by hand when it is 0. Folder is relative to Location.
+// BackupItem is what a backup holds: vhost VhostN, the library of owner OwnerID, or the
+// server when both are 0.
+type BackupItem struct {
+	VhostN  int
+	OwnerID int64
+}
+
+// LibraryItem is the backup item of an owner's library.
+func LibraryItem(ownerID int64) BackupItem { return BackupItem{OwnerID: ownerID} }
+
+// VhostItem is the backup item of vhost n.
+func VhostItem(n int) BackupItem { return BackupItem{VhostN: n} }
+
+// ServerItem is the backup item of the server.
+var ServerItem = BackupItem{}
+
+func (i BackupItem) args() []any { return []any{nullInt(int64(i.VhostN)), nullInt(i.OwnerID)} }
+
+// Backup is one backup run of Item by plan PlanID, or by hand when it is 0. Folder is relative
+// to Location.
 type Backup struct {
 	ID         int64
-	VhostN     int
+	Item       BackupItem
 	PlanID     int64
 	Location   string
 	Folder     string
@@ -70,18 +88,22 @@ type BackupStats struct {
 	Bytes  int64
 }
 
-const backupColumns = `id, vhost_n, plan_id, location, folder, started_at, finished_at, result, error, files, linked, bytes`
+const backupColumns = `id, vhost_n, owner_id, plan_id, location, folder, started_at, finished_at, result, error, files,
+	linked, bytes`
+
+// itemIs selects the backups of one item.
+const itemIs = `vhost_n IS ? AND owner_id IS ?`
 
 func scanBackup(row interface{ Scan(...any) error }) (Backup, error) {
 	var b Backup
-	var vhost, plan sql.NullInt64
+	var vhost, owner, plan sql.NullInt64
 	var started string
 	var finished sql.NullString
-	if err := row.Scan(&b.ID, &vhost, &plan, &b.Location, &b.Folder, &started, &finished, &b.Result, &b.Error,
+	if err := row.Scan(&b.ID, &vhost, &owner, &plan, &b.Location, &b.Folder, &started, &finished, &b.Result, &b.Error,
 		&b.Files, &b.Linked, &b.Bytes); err != nil {
 		return Backup{}, err
 	}
-	b.VhostN, b.PlanID = int(vhost.Int64), plan.Int64
+	b.Item, b.PlanID = BackupItem{VhostN: int(vhost.Int64), OwnerID: owner.Int64}, plan.Int64
 	var err error
 	if b.StartedAt, err = parseTime(started); err != nil {
 		return Backup{}, err
@@ -95,8 +117,11 @@ func scanBackup(row interface{ Scan(...any) error }) (Backup, error) {
 // StartBackup records a running backup and returns its ID. A folder already recorded in the
 // location fails with ErrConflict.
 func (s *Store) StartBackup(ctx context.Context, b Backup) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO backups (vhost_n, plan_id, location, folder, started_at, result)
-		VALUES (?, ?, ?, ?, ?, ?)`, nullInt(int64(b.VhostN)), nullInt(b.PlanID), b.Location, b.Folder,
+	if b.Item.VhostN != 0 && b.Item.OwnerID != 0 {
+		return 0, fmt.Errorf("%w: a backup of both a vhost and a library", ErrConflict)
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO backups (vhost_n, owner_id, plan_id, location, folder, started_at, result)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, nullInt(int64(b.Item.VhostN)), nullInt(b.Item.OwnerID), nullInt(b.PlanID), b.Location, b.Folder,
 		b.StartedAt.UTC().Format(time.RFC3339Nano), BackupRunning)
 	if isConstraint(err) {
 		return 0, fmt.Errorf("%w: backup folder %s", ErrConflict, b.Folder)
@@ -114,29 +139,29 @@ func (s *Store) FinishBackup(ctx context.Context, id int64, result, msg string, 
 	return affectedOne(res, err, fmt.Sprintf("backup %d", id))
 }
 
-// LatestBackup returns vhost n's newest finished backup of files in location, which a new one
+// LatestBackup returns item's newest finished backup of files in location, which a new one
 // links unchanged files to.
-func (s *Store) LatestBackup(ctx context.Context, n int, location string) (Backup, error) {
+func (s *Store) LatestBackup(ctx context.Context, item BackupItem, location string) (Backup, error) {
 	b, err := scanBackup(s.db.QueryRowContext(ctx, `SELECT `+backupColumns+` FROM backups
-		WHERE vhost_n = ? AND location = ? AND result = ? AND files > 0 ORDER BY started_at DESC, id DESC LIMIT 1`,
-		n, location, BackupOK))
+		WHERE `+itemIs+` AND location = ? AND result = ? AND files > 0 ORDER BY started_at DESC, id DESC LIMIT 1`,
+		append(item.args(), location, BackupOK)...))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Backup{}, fmt.Errorf("%w: backup of vhost %d", ErrNotFound, n)
+		return Backup{}, fmt.Errorf("%w: backup of %+v", ErrNotFound, item)
 	}
 	return b, err
 }
 
-// ListBackups returns vhost n's backups, or the server's when n is 0, newest first.
-func (s *Store) ListBackups(ctx context.Context, n int) ([]Backup, error) {
-	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE vhost_n IS ? ORDER BY started_at DESC, id DESC`,
-		nullInt(int64(n)))
+// ListBackups returns item's backups, newest first.
+func (s *Store) ListBackups(ctx context.Context, item BackupItem) ([]Backup, error) {
+	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE `+itemIs+` ORDER BY started_at DESC, id DESC`,
+		item.args()...)
 }
 
-// KeptBackups returns the finished backups of vhost n, or of the server when n is 0, by plan
-// planID, or by hand when it is 0, newest first: the ones that plan's retention counts.
-func (s *Store) KeptBackups(ctx context.Context, n int, planID int64) ([]Backup, error) {
-	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE vhost_n IS ? AND plan_id IS ? AND result = ?
-		ORDER BY started_at DESC, id DESC`, nullInt(int64(n)), nullInt(planID), BackupOK)
+// KeptBackups returns item's finished backups by plan planID, or by hand when it is 0, newest
+// first: the ones that plan's retention counts.
+func (s *Store) KeptBackups(ctx context.Context, item BackupItem, planID int64) ([]Backup, error) {
+	return s.backups(ctx, `SELECT `+backupColumns+` FROM backups WHERE `+itemIs+` AND plan_id IS ? AND result = ?
+		ORDER BY started_at DESC, id DESC`, append(item.args(), nullInt(planID), BackupOK)...)
 }
 
 func (s *Store) backups(ctx context.Context, query string, args ...any) ([]Backup, error) {

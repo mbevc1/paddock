@@ -284,6 +284,36 @@ func TestReadManifestRefusesBadManifests(t *testing.T) {
 		})
 	}
 
+	library := Manifest{Format: ManifestFormat, Kind: KindFull, Library: "o00003",
+		Files: []FileEntry{{Path: "o00003/vendor/autoload.php", Type: EntryFile, Size: 1}}}
+	for name, edit := range map[string]func(*Manifest){
+		"valid":            func(*Manifest) {},
+		"library name":     func(m *Manifest) { m.Library = "o3" },
+		"account zero":     func(m *Manifest) { m.Library = "o00000" },
+		"library and host": func(m *Manifest) { m.VhostN, m.VhostID = 12, "v00012" },
+		"databases":        func(m *Manifest) { m.Databases = []string{"v00012_app"} },
+		"outside":          func(m *Manifest) { m.Files[0].Path = "public/index.php" },
+		"other library":    func(m *Manifest) { m.Files[0].Path = "o00004/x.php" },
+	} {
+		dest, bdir := backups(t)
+		if err := os.Mkdir(filepath.Join(bdir, "one"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		m := library
+		m.Files = append([]FileEntry(nil), library.Files...)
+		edit(&m)
+		err := WriteManifest(dest, "one", m)
+		if name == "valid" {
+			if err != nil {
+				t.Errorf("library manifest: %v", err)
+			} else if got, err := ReadManifest(dest, "one"); err != nil || got.Library != "o00003" {
+				t.Errorf("read back = %+v, %v", got, err)
+			}
+		} else if !errors.Is(err, ErrUnsafe) {
+			t.Errorf("library manifest with bad %s: %v, want ErrUnsafe", name, err)
+		}
+	}
+
 	dest, _ := backups(t)
 	if _, err := ReadManifest(dest, "missing"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a folder without a manifest: %v, want ErrNotExist", err)

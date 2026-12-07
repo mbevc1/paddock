@@ -25,8 +25,8 @@ import (
 const backupTimeout = 12 * time.Hour
 
 var errBackupUsage = errors.New(`usage: paddock backup location [-floor PERCENT] [PATH]
-       paddock backup run VHOST | server | -plan NAME
-       paddock backup list [VHOST | server]
+       paddock backup run VHOST | library-OWNER_ACCOUNT | server | -plan NAME
+       paddock backup list [VHOST | library-OWNER_ACCOUNT | server]
        paddock backup restore VHOST BACKUP -files public|private|all | -db DATABASE
        paddock backup plan list
        paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-server] [-disabled]
@@ -234,8 +234,8 @@ func (b backupCLI) location(args []string) error {
 }
 
 func (b backupCLI) run(args []string) error {
-	fs := b.flags("run", "paddock backup run VHOST | server | -plan NAME",
-		"Back up a vhost, the server, or every item of a plan now.")
+	fs := b.flags("run", "paddock backup run VHOST | library-OWNER_ACCOUNT | server | -plan NAME",
+		"Back up a vhost, an owner's library (such as library-o00003), the server, or every item of a plan now.")
 	plan := fs.String("plan", "", "run this plan now instead of backing up one vhost")
 	if err := parseArgs(fs, args); err != nil {
 		return err
@@ -266,7 +266,7 @@ func (b backupCLI) run(args []string) error {
 		}
 		return nil
 	}
-	if _, err := validate.VhostID(fs.Arg(0)); err != nil && fs.Arg(0) != ops.ServerBackupDir {
+	if err := ops.CheckBackupItem(fs.Arg(0)); err != nil {
 		return err
 	}
 	var v ops.BackupView
@@ -277,8 +277,8 @@ func (b backupCLI) run(args []string) error {
 }
 
 func (b backupCLI) list(args []string) error {
-	fs := b.flags("list", "paddock backup list [VHOST | server]",
-		"List each vhost's and the server's newest backup, or every backup of one.")
+	fs := b.flags("list", "paddock backup list [VHOST | library-OWNER_ACCOUNT | server]",
+		"List the newest backup of each vhost, library and the server, or every backup of one.")
 	if err := parseArgs(fs, args); err != nil {
 		return err
 	}
@@ -289,7 +289,7 @@ func (b backupCLI) list(args []string) error {
 		return b.status()
 	}
 	id := fs.Arg(0)
-	if _, err := validate.VhostID(id); err != nil && id != ops.ServerBackupDir {
+	if err := ops.CheckBackupItem(id); err != nil {
 		return err
 	}
 	var list []ops.BackupRecordView
@@ -321,6 +321,8 @@ func (b backupCLI) status() error {
 		name := it.VhostID
 		if it.Primary != "" {
 			name += " " + it.Primary + " (" + it.Owner + ")"
+		} else if it.Library {
+			name += " (" + it.Owner + ")"
 		}
 		plans := "no plan"
 		if len(it.Plans) > 0 {

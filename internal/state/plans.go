@@ -189,6 +189,33 @@ func (s *Store) planTargets(ctx context.Context, id int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
+// PlanLibraries returns the owners whose library plan p backs up: those of every owner, or of
+// the owners it names, when it backs up files. A plan of chosen vhosts covers no library,
+// since a library belongs to its owner.
+func (s *Store) PlanLibraries(ctx context.Context, p BackupPlan) ([]int64, error) {
+	if !p.Files {
+		return nil, nil
+	}
+	switch p.Scope {
+	case ScopeAll:
+		return s.ListOwnerLibraries(ctx, 0)
+	case ScopeOwners:
+		var out []int64
+		for _, owner := range p.Targets {
+			has, err := s.HasOwnerLibrary(ctx, owner)
+			if err != nil {
+				return nil, err
+			}
+			if has {
+				out = append(out, owner)
+			}
+		}
+		slices.Sort(out)
+		return out, nil
+	}
+	return nil, nil
+}
+
 // PlanVhosts returns the active and suspended sites a plan covers, by number; targets that
 // no longer exist and redirect vhosts, which hold nothing to back up, are left out. A plan
 // of neither files nor databases covers none.
