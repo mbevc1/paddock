@@ -41,12 +41,14 @@ type DBServerView struct {
 // VhostDetail adds what the vhost detail page shows.
 type VhostDetail struct {
 	VhostView
-	Cert      CertStatus       `json:"cert"`
-	Access    *AccessView      `json:"access,omitempty"`
-	PHP       PHPSettingsView  `json:"php"`
-	Library   VhostLibraryView `json:"library"`
-	Databases []string         `json:"databases"`
-	DBUsers   []DBUserView     `json:"db_users"`
+	Cert    CertStatus       `json:"cert"`
+	Access  *AccessView      `json:"access,omitempty"`
+	PHP     PHPSettingsView  `json:"php"`
+	Library VhostLibraryView `json:"library"`
+	// HTTPSRedirect says the front sends plain-HTTP visitors to HTTPS.
+	HTTPSRedirect bool         `json:"https_redirect"`
+	Databases     []string     `json:"databases"`
+	DBUsers       []DBUserView `json:"db_users"`
 }
 
 // AccessView is a vhost's SFTP account.
@@ -187,7 +189,8 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		d := VhostDetail{VhostView: view, PHP: phpSettingsView(sv, limits), Databases: []string{}, DBUsers: []DBUserView{}}
+		d := VhostDetail{VhostView: view, PHP: phpSettingsView(sv, limits), HTTPSRedirect: !sv.AllowHTTP,
+			Databases: []string{}, DBUsers: []DBUserView{}}
 		cert, err := store.GetCert(ctx, sv.N)
 		if err != nil {
 			return nil, err

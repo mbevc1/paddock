@@ -176,6 +176,7 @@ func Front(v Vhost, opts FrontOptions) (File, error) {
 	data["TLS"] = string(opts.TLS)
 	data["Suspended"] = opts.Suspended
 	data["CertFile"], data["KeyFile"] = CertPaths(v)
+	data["AllowHTTP"] = v.allowHTTP
 	data["Redirect"] = nil
 	if r := v.redirect; r != nil {
 		data["Redirect"] = map[string]any{"URL": r.url, "Code": r.code, "KeepPath": r.keepPath}

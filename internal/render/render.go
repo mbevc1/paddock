@@ -86,6 +86,8 @@ type Vhost struct {
 	library string
 	// redirect is set on a redirect vhost, which has only a front config.
 	redirect *redirect
+	// allowHTTP makes the front proxy port 80 to the site instead of redirecting to HTTPS.
+	allowHTTP bool
 }
 
 type redirect struct {
@@ -231,6 +233,15 @@ func (v Vhost) libraryData() map[string]string {
 		return nil
 	}
 	return map[string]string{"Source": "/srv/www/" + v.library, "Path": v.LibraryPath()}
+}
+
+// WithAllowHTTP returns the site answering plain HTTP itself, or redirecting it to HTTPS.
+func (v Vhost) WithAllowHTTP(on bool) (Vhost, error) {
+	if on && v.redirect != nil {
+		return Vhost{}, fmt.Errorf("%w: %s is a redirect vhost", validate.ErrInvalid, v.id)
+	}
+	v.allowHTTP = on
+	return v, nil
 }
 
 // PHPSettings returns the vhost's PHP limits.

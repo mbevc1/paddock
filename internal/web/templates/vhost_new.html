@@ -32,6 +32,7 @@
     <label>Database (optional): an empty database named after the vhost and this suffix
       <input name="database" pattern="[a-z0-9]{1,20}" placeholder="app">
     </label>
+    <label class="check"><input type="checkbox" name="https_redirect" checked> HTTPS redirect: send plain-HTTP visitors to HTTPS</label>
   </div>
   <div class="stack redirect-only">
     {{template "redirect-fields" (redirectForm "" 302 true)}}

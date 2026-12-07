@@ -127,7 +127,7 @@ func PMAFront(s PMASite) (File, error) {
 	data := s.data()
 	data["TLS"] = string(TLSACME)
 	data["Suspended"] = false
-	data["Redirect"] = nil
+	data["Redirect"], data["AllowHTTP"] = nil, false
 	return file(PMAFrontPath, "front.tmpl", data)
 }
 

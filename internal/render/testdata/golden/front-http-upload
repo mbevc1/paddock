@@ -1,0 +1,24 @@
+# path: /etc/httpd/conf.d/paddock-v00012.conf
+<VirtualHost *:80>
+    ServerName shop.example.com
+    ServerAlias www.shop.example.com
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto http
+    ProxyPass        /.well-known/acme-challenge/ !
+    ProxyPass        /.paddock-errors/ !
+    ProxyPass        / http://127.64.0.12:81/ timeout=310
+    ProxyPassReverse / http://127.64.0.12:81/
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName shop.example.com
+    ServerAlias www.shop.example.com
+    SSLEngine on
+    SSLCertificateFile /etc/pki/paddock/v00012.crt
+    SSLCertificateKeyFile /etc/pki/paddock/v00012.key
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto https
+    ProxyPass        /.paddock-errors/ !
+    ProxyPass        / http://127.64.0.12:81/ timeout=310
+    ProxyPassReverse / http://127.64.0.12:81/
+</VirtualHost>

@@ -45,6 +45,8 @@ type Vhost struct {
 	SuspendedBy string
 	// Library says whether the vhost's PHP reads its owner's library.
 	Library bool
+	// AllowHTTP says whether the site answers plain HTTP instead of redirecting to HTTPS.
+	AllowHTTP bool
 	// Redirect is set on a redirect vhost, which has no PHP, files or Linux user.
 	Redirect *Redirect
 }
@@ -223,7 +225,7 @@ func (s *Store) Domains(ctx context.Context, n int) ([]Domain, error) {
 }
 
 const vhostColumns = `n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s,
-	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path`
+	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http`
 
 func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var v Vhost
@@ -233,7 +235,7 @@ func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var keepPath bool
 	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &php, &v.Status, &created,
 		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library,
-		&kind, &redirectURL, &redirectCode, &keepPath); err != nil {
+		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP); err != nil {
 		return Vhost{}, err
 	}
 	v.PHPVersion, v.SuspendedBy = php.String, suspendedBy.String
@@ -331,6 +333,12 @@ func (s *Store) SetVhostPHPSettings(ctx context.Context, n int, p PHPSettings) e
 func (s *Store) SetVhostLibrary(ctx context.Context, n int, on bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET library = ? WHERE n = ?`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("vhost %d", n))
+}
+
+// SetVhostAllowHTTP records whether a site answers plain HTTP instead of redirecting to HTTPS.
+func (s *Store) SetVhostAllowHTTP(ctx context.Context, n int, on bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET allow_http = ? WHERE n = ? AND kind = 'site'`, on, n)
+	return affectedOne(res, err, fmt.Sprintf("site %d", n))
 }
 
 // SetVhostRedirect changes where a redirect vhost sends its visitors.

@@ -111,6 +111,13 @@ func goldenFiles(t *testing.T) map[string]File {
 	files["front-redirect-keep-path"] = must(Front(keep, FrontOptions{TLS: TLSACME}))
 	files["front-redirect-exact"] = must(Front(exact, FrontOptions{TLS: TLSUpload}))
 	files["front-redirect-suspended"] = must(Front(keep, FrontOptions{TLS: TLSACME, Suspended: true}))
+	plain, err := v.WithAllowHTTP(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["front-http-acme"] = must(Front(plain, FrontOptions{TLS: TLSACME}))
+	files["front-http-upload"] = must(Front(plain, FrontOptions{TLS: TLSUpload}))
+	files["front-http-suspended"] = must(Front(plain, FrontOptions{TLS: TLSACME, Suspended: true}))
 	if string(libDropIns[0].Data) != string(dropIns[0].Data) {
 		t.Error("the library reached the backend Apache's sandbox")
 	}
@@ -209,6 +216,9 @@ func TestRedirectVhost(t *testing.T) {
 	}
 	if !r.IsRedirect() {
 		t.Error("IsRedirect = false")
+	}
+	if _, err := r.WithAllowHTTP(true); !errors.Is(err, validate.ErrInvalid) {
+		t.Errorf("WithAllowHTTP(true) on a redirect vhost = %v; want ErrInvalid", err)
 	}
 	site := map[string]func() error{
 		"BackendHTTPD":   func() error { _, err := BackendHTTPD(r); return err },

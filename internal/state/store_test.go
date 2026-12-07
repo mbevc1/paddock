@@ -489,6 +489,40 @@ func TestVhostLibrary(t *testing.T) {
 	}
 }
 
+func TestVhostAllowHTTP(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.CreateVhost(ctx, o.ID, "8.3", "a.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetVhost(ctx, v.N); err != nil || got.AllowHTTP {
+		t.Errorf("a new site answers plain HTTP: %+v, %v", got, err)
+	}
+	if err := s.SetVhostAllowHTTP(ctx, v.N, true); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.ListVhosts(ctx, o.ID); err != nil || len(list) != 1 || !list[0].AllowHTTP {
+		t.Errorf("vhosts after allowing HTTP = %+v, %v", list, err)
+	}
+	r, err := s.CreateRedirectVhost(ctx, o.ID, Redirect{URL: "https://new.example.com/", Code: 302}, "old.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{r.N, 999} {
+		if err := s.SetVhostAllowHTTP(ctx, n, true); !errors.Is(err, ErrNotFound) {
+			t.Errorf("SetVhostAllowHTTP(%d) = %v; want ErrNotFound", n, err)
+		}
+	}
+}
+
 func TestRedirectVhosts(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)

@@ -37,6 +37,8 @@ type VhostCreateArgs struct {
 	Database string `json:"database,omitempty"`
 	// Redirect, when set, makes a redirect vhost, with no PHP version or database.
 	Redirect *RedirectArgs `json:"redirect,omitempty"`
+	// AllowHTTP makes a site answer plain HTTP instead of redirecting it to HTTPS.
+	AllowHTTP bool `json:"allow_http,omitempty"`
 }
 
 // VhostDeleteArgs are the arguments of vhost.delete. Confirm must repeat the vhost's primary
@@ -66,6 +68,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerDumps(r, store, h)
 	registerPHPSettings(r, store, h)
 	registerVhostLibrary(r, store, h)
+	registerVhostHTTPSRedirect(r, store, h)
 	registerVhostRedirect(r, store, h)
 	registerCron(r, store, h)
 	registerTransfer(r, store, h)
@@ -213,6 +216,9 @@ func renderInputs(v state.Vhost, primary string, aliases []string, l state.Limit
 	if rv, err = rv.WithLibrary(v.Library); err != nil {
 		return render.Vhost{}, render.Limits{}, err
 	}
+	if rv, err = rv.WithAllowHTTP(v.AllowHTTP); err != nil {
+		return render.Vhost{}, render.Limits{}, err
+	}
 	rl, err := render.NewLimits(v.OwnerID, l.MemoryMaxMB, l.CPUQuotaPct, l.TasksMax)
 	return rv, rl, err
 }
@@ -253,6 +259,9 @@ var vhostSubdirs = []struct {
 // failure runs them in reverse, so a failed create leaves nothing behind but a used number.
 func createVhost(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostCreateArgs) (string, error) {
 	if args.Redirect != nil {
+		if args.AllowHTTP {
+			return "", api.Errorf(api.CodeInvalidArgument, "a redirect vhost has no HTTPS redirect setting")
+		}
 		return createRedirectVhost(ctx, store, h, actor, args)
 	}
 	return createVhostAs(ctx, store, h, actor, args, 0)
@@ -304,6 +313,13 @@ func createVhostAs(ctx context.Context, store *state.Store, h *Host, actor *api.
 	}
 	undo := &rollback{h: h}
 	undo.add(func(ctx context.Context) error { return store.DeleteVhost(ctx, sv.N) })
+	if args.AllowHTTP {
+		if err := store.SetVhostAllowHTTP(ctx, sv.N, true); err != nil {
+			undo.run(ctx)
+			return "", err
+		}
+		sv.AllowHTTP = true
+	}
 
 	v, l, err := renderInputs(sv, primary, aliases, limits)
 	if err != nil {
