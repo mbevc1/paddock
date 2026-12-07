@@ -349,7 +349,9 @@ func TestTemplatesGuardActionsWithCan(t *testing.T) {
 		perms[key] = r.Perm
 		mux.Handle(key, http.NotFoundHandler())
 	}
+	form := regexp.MustCompile(`<form\b[^>]*>`)
 	action := regexp.MustCompile(`action="([^"]+)"`)
+	method := regexp.MustCompile(`method="([a-z]+)"`)
 	expr := regexp.MustCompile(`\{\{[^}]*\}\}`)
 	err := fs.WalkDir(templateFiles, "templates", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -359,21 +361,30 @@ func TestTemplatesGuardActionsWithCan(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, m := range action.FindAllStringSubmatch(string(body), -1) {
+		for _, tag := range form.FindAllString(string(body), -1) {
+			m := action.FindStringSubmatch(tag)
+			if m == nil {
+				continue
+			}
+			verb := "POST"
+			if mm := method.FindStringSubmatch(tag); mm != nil && mm[1] == "get" {
+				verb = "GET"
+			}
 			// A form posting to another site, such as phpMyAdmin's sign-on, needs no route here,
 			// and the confirm page repeats a request the router already checked.
 			if strings.HasPrefix(m[1], "https://") || strings.HasPrefix(m[1], "{{") {
 				continue
 			}
 			target := expr.ReplaceAllString(m[1], "x")
-			req := httptest.NewRequestWithContext(context.Background(), "POST", target, nil)
+			req := httptest.NewRequestWithContext(context.Background(), verb, target, nil)
 			_, pattern := mux.Handler(req)
 			perm, ok := perms[pattern]
 			if !ok {
-				t.Errorf("%s posts to %s, which no route serves", path, m[1])
+				t.Errorf("%s sends %s to %s, which no route serves", path, verb, m[1])
 				continue
 			}
-			if perm == PermPublic || perm == PermPending || perm == PermSelf {
+			// A GET form only reads, so the route's own permission is guard enough.
+			if verb == "GET" || perm == PermPublic || perm == PermPending || perm == PermSelf {
 				continue
 			}
 			if !strings.Contains(string(body), `.Can "`+string(perm)+`"`) {
