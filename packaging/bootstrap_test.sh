@@ -29,6 +29,8 @@ done
 expect valid_admin admin
 for a in "" Admin "1admin" "ad min" "admin;rm"; do reject valid_admin "$a"; done
 expect valid_device /dev/vdb
+for n in v00001 v65535 lib; do expect www_entry_ok "$n"; done
+for n in "" v1 v000001 lib2 library .paddock x/lib; do reject www_entry_ok "$n"; done
 expect valid_device /dev/disk/by-id/virtio-www
 for d in vdb /dev/../etc/passwd "/dev/vdb x" /tmp/x; do reject valid_device "$d"; done
 for size in 20G 1T 999999G; do expect valid_size "$size"; done

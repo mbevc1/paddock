@@ -287,6 +287,12 @@ check_ports() {
 }
 
 # check_www refuses a /srv/www holding anything but the marker and vhost directories.
+# www_entry_ok accepts the names Paddock creates in /srv/www: vhost trees and lib, which holds
+# owners' libraries (§19.3).
+www_entry_ok() {
+	[[ $1 =~ ^v[0-9]{5}$ || $1 == lib ]]
+}
+
 check_www() {
 	local entry name has_marker=no others=()
 	for entry in "$WWW"/* "$WWW"/.[!.]*; do
@@ -294,7 +300,7 @@ check_www() {
 		name=${entry##*/}
 		if [[ $entry == "$MARKER" ]]; then
 			has_marker=yes
-		elif [[ ! $name =~ ^v[0-9]{5}$ ]]; then
+		elif ! www_entry_ok "$name"; then
 			others+=("$name")
 		fi
 	done
