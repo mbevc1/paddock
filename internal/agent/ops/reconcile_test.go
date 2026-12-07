@@ -120,7 +120,7 @@ func TestReconcileSuspendedWithAccess(t *testing.T) {
 	if res, err := Reconcile(ctx, e.store, e.host); err != nil || len(res.Errors) != 0 {
 		t.Fatalf("Reconcile = %+v, %v", res, err)
 	}
-	if !strings.Contains(frontConfig(t, e), "Redirect 503 /") {
+	if !strings.Contains(frontConfig(t, e), "RedirectMatch 503 ^/(?!\\.paddock-errors/)") {
 		t.Error("suspended front not restored as 503")
 	}
 	if !fileExists(e, "etc/ssh/authorized_keys/v00001") {

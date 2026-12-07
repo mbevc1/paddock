@@ -51,6 +51,9 @@ install -D -m 0644 deploy/phpmyadmin.keyring %{buildroot}%{_datadir}/paddock/php
 (cd deploy && find etc -type f) | while read -r f; do
     install -D -m 0644 "deploy/$f" "%{buildroot}%{_datadir}/paddock/$f"
 done
+for f in deploy/errors/*.html; do
+    install -D -m 0644 "$f" "%{buildroot}%{_datadir}/paddock/errors/${f##*/}"
+done
 install -d -m 0755 %{buildroot}/var/lib/paddock
 install -d -m 0700 %{buildroot}/var/lib/paddock/agent
 install -d -m 0700 %{buildroot}/var/lib/paddock/web

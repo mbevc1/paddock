@@ -25,7 +25,7 @@ MDRequireHttps permanent
     SSLCertificateKeyFile {{.KeyFile}}
 {{- end}}
 {{- if .Suspended}}
-    Redirect 503 /
+    RedirectMatch 503 ^/(?!\.paddock-errors/)
 {{- else if .Redirect}}
 {{- if .Redirect.KeepPath}}
     Redirect {{.Redirect.Code}} / "{{.Redirect.URL}}"
@@ -35,6 +35,7 @@ MDRequireHttps permanent
 {{- else}}
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto https
+    ProxyPass        /.paddock-errors/ !
     ProxyPass        / http://{{.Address}}:81/ timeout=310
     ProxyPassReverse / http://{{.Address}}:81/
 {{- end}}

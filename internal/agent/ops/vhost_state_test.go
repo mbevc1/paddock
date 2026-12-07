@@ -248,7 +248,7 @@ func TestSuspendAndResume(t *testing.T) {
 		t.Errorf("suspend commands:\n got %q\nwant %q", got, wantSuspend)
 	}
 	front := frontConfig(t, e)
-	if !strings.Contains(front, "Redirect 503 /") || strings.Contains(front, "ProxyPass ") {
+	if !strings.Contains(front, "RedirectMatch 503 ^/(?!\\.paddock-errors/)") || strings.Contains(front, "ProxyPass ") {
 		t.Errorf("suspended front:\n%s", front)
 	}
 	if sv := vhostState(t, e); sv.Status != state.VhostSuspended {
@@ -323,7 +323,7 @@ func TestResumeRollsBack(t *testing.T) {
 			t.Errorf("missing %q in %q", want, cmds)
 		}
 	}
-	if !strings.Contains(frontConfig(t, e), "Redirect 503 /") {
+	if !strings.Contains(frontConfig(t, e), "RedirectMatch 503 ^/(?!\\.paddock-errors/)") {
 		t.Error("front no longer suspended after a failed resume")
 	}
 	if sv := vhostState(t, e); sv.Status != state.VhostSuspended {

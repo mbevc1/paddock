@@ -13,6 +13,7 @@
     SSLCertificateKeyFile /etc/pki/paddock/v00012.key
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto https
+    ProxyPass        /.paddock-errors/ !
     ProxyPass        / http://127.64.0.12:81/ timeout=310
     ProxyPassReverse / http://127.64.0.12:81/
 </VirtualHost>
