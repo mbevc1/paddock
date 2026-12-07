@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/transfer"
 )
 
@@ -129,7 +130,7 @@ func TestSpoolRestoresAFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	name, err := spool(root, bytes.NewReader(tarOf(t, map[string]string{"index.php": "<?php echo 1;"})), transfer.DefaultLimits)
+	name, err := spool(root, ops.TransferDir, bytes.NewReader(tarOf(t, map[string]string{"index.php": "<?php echo 1;"})), transfer.DefaultLimits)
 	if err != nil || !strings.HasPrefix(name, "transfer/.restore-") {
 		t.Fatalf("spool = %q, %v", name, err)
 	}
@@ -144,7 +145,7 @@ func TestSpoolRestoresAFolder(t *testing.T) {
 	}
 
 	small := transfer.Limits{MaxEntries: 1, MaxBytes: 10}
-	if _, err := spool(root, bytes.NewReader(make([]byte, 4096)), small); err == nil {
+	if _, err := spool(root, ops.TransferDir, bytes.NewReader(make([]byte, 4096)), small); err == nil {
 		t.Error("spooled more than the limit")
 	}
 	if left, _ := os.ReadDir(filepath.Join(dir, "transfer")); len(left) != 1 {
@@ -163,19 +164,19 @@ func TestSave(t *testing.T) {
 	}
 	defer root.Close()
 	stream := tarOf(t, map[string]string{"index.php": "x"})
-	res, err := save(root, bytes.NewReader(stream), "transfer/backup-20261204-030000.tar.gz", 1<<20)
+	res, err := save(root, ops.TransferDir, bytes.NewReader(stream), "transfer/backup-20261204-030000.tar.gz", 1<<20)
 	if err != nil || res.Bytes != int64(len(stream)) {
 		t.Fatalf("save = %+v, %v", res, err)
 	}
-	if _, err := save(root, bytes.NewReader(stream), "transfer/backup-20261204-030000.tar.gz", 1<<20); err == nil {
+	if _, err := save(root, ops.TransferDir, bytes.NewReader(stream), "transfer/backup-20261204-030000.tar.gz", 1<<20); err == nil {
 		t.Error("save overwrote an archive")
 	}
 	for _, out := range []string{"public/x.tar.gz", "transfer/x.zip", "transfer/.hidden.tar.gz", "transfer/../x.tar.gz"} {
-		if _, err := save(root, bytes.NewReader(stream), out, 1<<20); err == nil {
+		if _, err := save(root, ops.TransferDir, bytes.NewReader(stream), out, 1<<20); err == nil {
 			t.Errorf("saved to %s", out)
 		}
 	}
-	if _, err := save(root, bytes.NewReader(stream), "transfer/big.tar.gz", 100); err == nil {
+	if _, err := save(root, ops.TransferDir, bytes.NewReader(stream), "transfer/big.tar.gz", 100); err == nil {
 		t.Error("saved more than the limit")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "transfer/big.tar.gz")); !os.IsNotExist(err) {

@@ -104,7 +104,7 @@ func TestLibraryExtractAndExport(t *testing.T) {
 		t.Fatalf("export: %+v", v)
 	}
 	call, _ = helperCall(e, mark)
-	if got := strings.Join(call.Argv, " "); !strings.HasSuffix(got, "transfer export -out o00001-transfer/library-20261117-120000.tar.gz -include o00001 -dir /srv/www/lib -roots o00001") {
+	if got := strings.Join(call.Argv, " "); !strings.HasSuffix(got, "transfer export -out o00001-transfer/library-20261117-120000.tar.gz -include o00001 -dir /srv/www/lib -roots o00001 -transfer o00001-transfer") {
 		t.Errorf("export argv = %s", got)
 	}
 

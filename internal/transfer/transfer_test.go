@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -230,6 +231,57 @@ func TestExtractReplace(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "public.paddock-new")); !errors.Is(err, fs.ErrNotExist) {
 		t.Error("a refused archive left a staging folder")
+	}
+}
+
+// An in-place replace keeps the target folder itself, which may be a mount point or carry its
+// own disk quota project, and swaps only what it holds.
+func TestExtractReplaceInPlace(t *testing.T) {
+	root, dir := vhost(t)
+	writeTar(t, dir, "site.tar.gz", true, site()...)
+	pub := filepath.Join(dir, "public")
+	if err := os.MkdirAll(filepath.Join(pub, "old/deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pub, "stale.php"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Extract(root, "transfer/site.tar.gz", "public", Options{Replace: true, InPlace: true}, DefaultLimits); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(pub)
+	if err != nil || !os.SameFile(before, after) || after.Mode().Perm() != 0o750 {
+		t.Errorf("the target folder was replaced: %v, %v", after, err)
+	}
+	if read(t, filepath.Join(pub, "index.php")) != "<?php echo 1;" {
+		t.Error("replace did not unpack the archive")
+	}
+	entries, _ := os.ReadDir(pub)
+	for _, e := range entries {
+		if e.Name() == "stale.php" || e.Name() == "old" || strings.Contains(e.Name(), ".paddock-") {
+			t.Errorf("left %s behind", e.Name())
+		}
+	}
+
+	for name, items := range map[string][]item{
+		"unsafe":         {file("ok.php", "x"), file("../escape.php", "x")},
+		"staging inside": {file(".paddock-new/x.php", "x")},
+		"old inside":     {file(".paddock-old", "x")},
+	} {
+		writeTar(t, dir, "bad.tar", false, items...)
+		if _, err := Extract(root, "transfer/bad.tar", "public", Options{Replace: true, InPlace: true}, DefaultLimits); !errors.Is(err, ErrUnsafe) {
+			t.Errorf("%s: %v, want ErrUnsafe", name, err)
+		}
+		if read(t, filepath.Join(pub, "index.php")) != "<?php echo 1;" {
+			t.Errorf("%s: a refused archive changed the target", name)
+		}
+		if entries, _ := os.ReadDir(pub); slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasPrefix(e.Name(), ".paddock-") }) {
+			t.Errorf("%s: a refused archive left a staging folder", name)
+		}
 	}
 }
 
