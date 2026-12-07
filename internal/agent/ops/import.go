@@ -135,7 +135,7 @@ func importVhost(ctx context.Context, store *state.Store, h *Host, args ImportAr
 		return ImportView{}, err
 	}
 	id, err := createVhostAs(ctx, store, h, importActor, VhostCreateArgs{OwnerID: owner.ID, PrimaryDomain: vs.Primary,
-		Aliases: vs.Aliases, PHPVersion: vs.PHPVersion}, n)
+		Aliases: vs.Aliases, PHPVersion: vs.PHPVersion, AllowHTTP: vs.AllowHTTP}, n)
 	if err != nil {
 		return ImportView{}, err
 	}

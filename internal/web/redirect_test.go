@@ -34,14 +34,20 @@ func TestCreateVhostOfEitherKind(t *testing.T) {
 	form.Set("kind", "redirect")
 	wantRedirect(t, b.do("POST", "/vhosts", form), "/jobs/")
 	want := ops.RedirectArgs{URL: "https://new.example.com/blog", Code: 302, KeepPath: true}
-	if got.Redirect == nil || *got.Redirect != want || got.PHPVersion != "" || got.Database != "" || got.PrimaryDomain != "old.example.com" {
+	if got.Redirect == nil || *got.Redirect != want || got.PHPVersion != "" || got.Database != "" || got.PrimaryDomain != "old.example.com" || got.AllowHTTP {
 		t.Errorf("redirect create = %+v, redirect %+v", got, got.Redirect)
 	}
 
 	form.Set("kind", "site")
+	form.Set("https_redirect", "on")
 	wantRedirect(t, b.do("POST", "/vhosts", form), "/jobs/")
-	if got.Redirect != nil || got.PHPVersion != "8.3" || got.Database != "app" {
+	if got.Redirect != nil || got.PHPVersion != "8.3" || got.Database != "app" || got.AllowHTTP {
 		t.Errorf("site create = %+v", got)
+	}
+	form.Del("https_redirect")
+	wantRedirect(t, b.do("POST", "/vhosts", form), "/jobs/")
+	if !got.AllowHTTP {
+		t.Error("a site created without the HTTPS redirect redirects")
 	}
 }
 
@@ -54,10 +60,15 @@ func TestNewVhostFormOffersRedirect(t *testing.T) {
 		`<input type="radio" name="kind" value="site" checked>`, `<input type="radio" name="kind" value="redirect">`,
 		`<div class="stack redirect-only">`, `<input name="url" type="url" value=""`,
 		`<option value="302" selected>`, `<input type="checkbox" name="keep_path" checked>`,
+		`<input type="checkbox" name="https_redirect" checked> HTTPS redirect`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("new vhost form lacks %q", want)
 		}
+	}
+	site, _, _ := strings.Cut(body, `<div class="stack redirect-only">`)
+	if !strings.Contains(site, `name="https_redirect"`) {
+		t.Error("the HTTPS redirect checkbox is not among the site's fields")
 	}
 }
 

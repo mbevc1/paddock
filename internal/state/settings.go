@@ -25,6 +25,8 @@ type VhostSettings struct {
 	PrimaryDB  *SettingsPrimaryDB `json:"primary_db,omitempty"`
 	// ReadsLibrary is the owner account whose library the vhost's PHP read, or empty.
 	ReadsLibrary string `json:"reads_library,omitempty"`
+	// AllowHTTP says the site answered plain HTTP instead of redirecting to HTTPS.
+	AllowHTTP bool `json:"allow_http,omitempty"`
 }
 
 // LibrarySettings are the settings.json of a library's export: the owner account whose library
@@ -84,7 +86,8 @@ func (s *Store) VhostSettings(ctx context.Context, n int) (VhostSettings, error)
 		return VhostSettings{}, err
 	}
 	out := VhostSettings{N: v.N, ID: v.ID, PHPVersion: v.PHPVersion,
-		PHP: SettingsPHP{MemoryLimitMB: v.PHP.MemoryLimitMB, UploadMaxMB: v.PHP.UploadMaxMB, MaxExecutionS: v.PHP.MaxExecutionS}}
+		PHP:       SettingsPHP{MemoryLimitMB: v.PHP.MemoryLimitMB, UploadMaxMB: v.PHP.UploadMaxMB, MaxExecutionS: v.PHP.MaxExecutionS},
+		AllowHTTP: v.AllowHTTP}
 	if v.Library {
 		if out.ReadsLibrary, _, err = validate.OwnerAccount(v.OwnerID); err != nil {
 			return VhostSettings{}, err

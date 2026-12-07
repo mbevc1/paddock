@@ -48,6 +48,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php/settings", Perm: PermVhosts, Handler: s.setPHPSettings})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/library", Perm: PermVhosts, Handler: s.setVhostLibrary})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/redirect", Perm: PermVhosts, Handler: s.setRedirect})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/https-redirect", Perm: PermVhosts, Handler: s.setHTTPSRedirect})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/delete", Perm: PermVhosts, StepUp: true, Handler: s.deleteVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/disable", Perm: PermVhosts, Handler: s.disableVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/enable", Perm: PermVhosts, Handler: s.enableVhost})
@@ -318,6 +319,7 @@ func (s *Server) createVhost(w http.ResponseWriter, r *http.Request) {
 	} else {
 		args.PHPVersion = r.PostFormValue("php")
 		args.Database = strings.TrimSpace(r.PostFormValue("database"))
+		args.AllowHTTP = r.PostFormValue("https_redirect") != "on"
 	}
 	s.startJob(w, r, "vhost.create", args, "/vhosts/new", "/vhosts")
 }
@@ -507,6 +509,20 @@ func (s *Server) setRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectFlash(w, r, vhostPath(r), "Redirect saved.")
+}
+
+func (s *Server) setHTTPSRedirect(w http.ResponseWriter, r *http.Request) {
+	on := r.PostFormValue("enabled") == "on"
+	args := ops.VhostHTTPSRedirectArgs{VhostID: r.PathValue("id"), Enabled: on}
+	if err := s.agentCall(r, "vhost.https_redirect.set", args, nil); err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	flash := "Plain-HTTP visitors now go to HTTPS."
+	if !on {
+		flash = "The site now answers plain HTTP."
+	}
+	redirectFlash(w, r, vhostPath(r), flash)
 }
 
 func (s *Server) setVhostLibrary(w http.ResponseWriter, r *http.Request) {

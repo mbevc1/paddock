@@ -103,3 +103,25 @@ func TestVhostSettingsRecordTheLibrary(t *testing.T) {
 		t.Errorf("with the library: %q, %v", vs.ReadsLibrary, err)
 	}
 }
+
+func TestVhostSettingsRecordAllowHTTP(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+	o, _ := s.CreateOwner(ctx, "acme", DefaultLimits())
+	v, err := s.CreateVhost(ctx, o.ID, "8.3", "a.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vs, err := s.VhostSettings(ctx, v.N); err != nil || vs.AllowHTTP {
+		t.Errorf("a new site: AllowHTTP = %v, %v", vs.AllowHTTP, err)
+	}
+	if err := s.SetVhostAllowHTTP(ctx, v.N, true); err != nil {
+		t.Fatal(err)
+	}
+	if vs, err := s.VhostSettings(ctx, v.N); err != nil || !vs.AllowHTTP {
+		t.Errorf("after allowing HTTP: AllowHTTP = %v, %v", vs.AllowHTTP, err)
+	}
+}

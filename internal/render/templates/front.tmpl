@@ -1,5 +1,5 @@
 {{if eq .TLS "acme"}}<MDomain {{join .Domains " "}}>
-    MDRequireHttps {{if .Redirect}}off{{else}}permanent{{end}}
+    MDRequireHttps {{if or .Redirect .AllowHTTP}}off{{else}}permanent{{end}}
 {{- if .Suspended}}
     MDRenewMode manual
 {{- end}}
@@ -17,6 +17,17 @@
     RedirectMatch {{.Redirect.Code}} ^/(?!\.well-known/acme-challenge/)(.*)$ "{{.Redirect.URL}}$1"
 {{- else}}
     RedirectMatch {{.Redirect.Code}} ^/(?!\.well-known/acme-challenge/) "{{.Redirect.URL}}"
+{{- end}}
+{{- else if .AllowHTTP}}
+{{- if .Suspended}}
+    RedirectMatch 503 ^/(?!\.paddock-errors/)
+{{- else}}
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto http
+    ProxyPass        /.well-known/acme-challenge/ !
+    ProxyPass        /.paddock-errors/ !
+    ProxyPass        / http://{{.Address}}:81/ timeout=310
+    ProxyPassReverse / http://{{.Address}}:81/
 {{- end}}
 {{- else if eq .TLS "upload"}}
     Redirect permanent / https://{{.Primary}}/

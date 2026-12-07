@@ -16,11 +16,15 @@ import (
 )
 
 // importEnv exports v00001, which has a database, an SFTP account with a password hash and a
-// primary DB user whose hash MariaDB reports, and returns the export's path.
-func importEnv(t *testing.T) (*env, string) {
+// primary DB user whose hash MariaDB reports, and returns the export's path. prepare changes
+// the vhost before the export.
+func importEnv(t *testing.T, prepare ...func(*env)) (*env, string) {
 	t.Helper()
 	ctx := context.Background()
 	e, _, _, _ := backupRestoreEnv(t)
+	for _, p := range prepare {
+		p(e)
+	}
 	if err := e.store.CreateAccessAccount(ctx, 1, "v00001"); err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +102,24 @@ func TestImportVhost(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(e.root, "var/backups/paddock", ExportDir)); len(entries) != 1 {
 		t.Errorf("the exports folder holds %d entries, want only the export", len(entries))
+	}
+}
+
+func TestImportKeepsPlainHTTP(t *testing.T) {
+	e, file := importEnv(t, func(e *env) {
+		if err := e.store.SetVhostAllowHTTP(context.Background(), 1, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	deleteForImport(t, e)
+	if _, err := importCall(e, file); err != nil {
+		t.Fatal(err)
+	}
+	if !vhostState(t, e).AllowHTTP {
+		t.Error("the imported site redirects plain HTTP")
+	}
+	if front := frontConfig(t, e); !strings.Contains(front, plainHTTPProxy) {
+		t.Errorf("front:\n%s", front)
 	}
 }
 

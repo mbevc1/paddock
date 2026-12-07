@@ -305,6 +305,17 @@
   </form>
   {{end}}
   {{end}}
+  {{if not $v.Redirect}}
+  <h3>Plain HTTP</h3>
+  {{if and (.Can "vhost.manage") (or (eq $v.Status "active") (eq $v.Status "suspended"))}}
+  <form method="post" action="/vhosts/{{$v.ID}}/https-redirect" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="check"><input type="checkbox" name="enabled"{{if $v.HTTPSRedirect}} checked{{end}}> HTTPS redirect</label>
+    <button type="submit" class="secondary">Save</button>
+  </form>
+  {{else}}<p>{{if $v.HTTPSRedirect}}Plain-HTTP visitors go to HTTPS.{{else}}The site answers plain HTTP too.{{end}}</p>{{end}}
+  <p class="muted">With the redirect off, the site also answers on <code>http://</code>, unencrypted, and gets the request with <code>X-Forwarded-Proto: http</code>. Let's Encrypt keeps working either way.</p>
+  {{end}}
 </section>
 
 {{if .Can "vhost.manage"}}
