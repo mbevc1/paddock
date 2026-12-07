@@ -7,9 +7,10 @@
 {{if and (or (.Can "owner.manage") (.Can "impersonate")) (not .Unlocked)}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to act as, disable or enable owners here.</p>{{end}}
 <section class="flush">
 <table>
-  <thead><tr><th>Name</th><th>Vhosts</th><th>Disk limit</th>{{if $actions}}<th><span class="visually-hidden">Actions</span></th>{{end}}</tr></thead>
+  <thead><tr><th>Name</th><th>Vhosts</th><th>Disk limit</th><th class="wide-only">Last sign-in</th>{{if $actions}}<th><span class="visually-hidden">Actions</span></th>{{end}}</tr></thead>
   <tbody>{{range .Data.Owners}}<tr><td><a class="name" href="/admin/owners/{{.ID}}">{{.Name}}</a>{{if .Disabled}} <span class="badge failed">disabled</span>{{end}}
     {{- with index $.Data.MFA .ID}}{{if .Users}} <span class="badge {{if eq .Enrolled .Users}}active{{else if .Enrolled}}warn{{else}}failed{{end}}" title="MFA set for {{.Enrolled}} of {{.Users}} users">{{if eq .Enrolled .Users}}MFA{{else if .Enrolled}}MFA {{.Enrolled}}/{{.Users}}{{else}}no MFA{{end}}</span>{{end}}{{end}}</td><td class="nowrap">{{index $.Data.VhostCounts .ID}} / {{.Limits.MaxVhosts}}</td><td class="nowrap">{{.Limits.DiskMB}} MB</td>
+    <td class="wide-only">{{with index $.Data.LastLogin .ID}}{{if not .Time.IsZero}}<span title="{{.Username}} from {{.IP}}">{{time .Time}}</span>{{else}}<span class="muted">never</span>{{end}}{{end}}</td>
     {{- if $actions}}<td class="row-actions">
     {{- if and $act (not .Disabled)}}<form method="post" action="/admin/owners/{{.ID}}/impersonate" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Act as owner</button></form>{{end}}
@@ -17,7 +18,7 @@
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="/admin/owners"><button type="submit" class="go small">Enable</button></form>
     {{- else}}<form method="post" action="/admin/owners/{{.ID}}/disable" class="inline" data-confirm="Disable {{.Name}}? Their users are signed out and their SFTP accounts are locked until you enable the owner again. Their vhosts keep serving.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="/admin/owners"><button type="submit" class="warn small">Disable</button></form>{{end}}{{end}}</td>{{end}}</tr>
-  {{else}}<tr><td colspan="{{if $actions}}4{{else}}3{{end}}" class="muted">No owners yet.</td></tr>{{end}}</tbody>
+  {{else}}<tr><td colspan="{{if $actions}}5{{else}}4{{end}}" class="muted">No owners yet.</td></tr>{{end}}</tbody>
 </table>
 </section>
 {{if .Can "owner.manage"}}

@@ -24,6 +24,7 @@
 <section>
   <h2>Users</h2>
   <ul class="items">{{range .Data.Users}}<li>{{.Username}}{{if .TOTPSecret}} <span class="badge">MFA set</span>{{end}}{{if .TOTPRequired}} <span class="badge">MFA required</span>{{end}}
+    <span class="muted">{{$l := index $.Data.LastLogins .ID}}{{if $l.Time.IsZero}}never signed in{{else}}last sign-in {{time $l.Time}} from {{$l.IP}}{{end}}</span>
     {{if $.Can "owner.manage"}}<span class="actions"><form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/username" class="inline" data-confirm="Rename {{.Username}}? They sign in with the new username from now on and are told so.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="username" value="{{.Username}}" required pattern="[a-z][a-z0-9._-]{2,31}" class="small" aria-label="New username for {{.Username}}">
       <button type="submit" class="secondary small">Rename</button></form>

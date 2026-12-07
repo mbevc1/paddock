@@ -119,9 +119,17 @@ type OwnersData struct {
 	Owners      []ops.OwnerView
 	VhostCounts map[int64]int
 	// MFA counts each owner's users and those with a second factor set.
-	MFA         map[int64]MFACount
+	MFA map[int64]MFACount
+	// LastLogin is each owner's most recent sign-in by any of their users.
+	LastLogin   map[int64]OwnerLogin
 	NewUser     string
 	NewPassword string
+}
+
+// OwnerLogin is an owner's most recent sign-in and the user who made it.
+type OwnerLogin struct {
+	Username string
+	store.LoginRecord
 }
 
 // MFACount is how many of an owner's users have a second factor set.
@@ -142,7 +150,7 @@ func (s *Server) ownersPage(w http.ResponseWriter, r *http.Request) {
 
 // ownersData counts each owner's vhosts and the users with a second factor set.
 func (s *Server) ownersData(r *http.Request, owners []ops.OwnerView) (OwnersData, error) {
-	d := OwnersData{Owners: owners, VhostCounts: map[int64]int{}, MFA: map[int64]MFACount{}}
+	d := OwnersData{Owners: owners, VhostCounts: map[int64]int{}, MFA: map[int64]MFACount{}, LastLogin: map[int64]OwnerLogin{}}
 	var vhosts []ops.VhostView
 	if err := s.agentCall(r, "vhost.list", ops.VhostListArgs{}, &vhosts); err != nil {
 		return d, err
@@ -154,9 +162,16 @@ func (s *Server) ownersData(r *http.Request, owners []ops.OwnerView) (OwnersData
 	if err != nil {
 		return d, err
 	}
+	last, err := s.store.LastLogins(r.Context())
+	if err != nil {
+		return d, err
+	}
 	for _, u := range users {
 		if u.Role != store.RoleOwner {
 			continue
+		}
+		if l, ok := last[u.ID]; ok && l.Time.After(d.LastLogin[u.OwnerID].Time) {
+			d.LastLogin[u.OwnerID] = OwnerLogin{Username: u.Username, LoginRecord: l}
 		}
 		c := d.MFA[u.OwnerID]
 		c.Users++
@@ -249,6 +264,8 @@ type OwnerData struct {
 	Backups map[string]ops.BackupItemView
 	// Account is the owner's SFTP account; nil when it could not be read.
 	Account *OwnerAccountData
+	// LastLogins holds each user's most recent sign-in, by user ID.
+	LastLogins map[int64]store.LoginRecord
 }
 
 // PasswordReset is a user's new password, shown once.
@@ -280,6 +297,10 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 		return d, false
 	}
 	d.Users = users
+	if d.LastLogins, err = s.store.LastLogins(r.Context()); err != nil {
+		s.serverError(w, r, err)
+		return d, false
+	}
 	return d, true
 }
 
