@@ -162,10 +162,10 @@ func TestServerBackup(t *testing.T) {
 		}
 	}
 
-	if all, _ := e.store.ListBackups(ctx, 0); len(all) != 1 || all[0].Result != state.BackupOK || all[0].VhostN != 0 {
+	if all, _ := e.store.ListBackups(ctx, state.ServerItem); len(all) != 1 || all[0].Result != state.BackupOK || all[0].Item != state.ServerItem {
 		t.Errorf("records = %+v", all)
 	}
-	if vhost, _ := e.store.ListBackups(ctx, 1); len(vhost) != 0 {
+	if vhost, _ := e.store.ListBackups(ctx, state.VhostItem(1)); len(vhost) != 0 {
 		t.Errorf("a server backup is listed for v00001: %+v", vhost)
 	}
 }
@@ -212,14 +212,14 @@ func TestServerInPlans(t *testing.T) {
 		}
 		e.now = e.now.Add(24 * time.Hour)
 	}
-	if kept, _ := e.store.KeptBackups(ctx, 0, 0); len(kept) != 0 {
+	if kept, _ := e.store.KeptBackups(ctx, state.ServerItem, 0); len(kept) != 0 {
 		t.Errorf("by-hand server backups = %+v", kept)
 	}
 	plan, _ := e.store.BackupPlanByName(ctx, "server")
-	if kept, _ := e.store.KeptBackups(ctx, 0, plan.ID); len(kept) != 2 {
+	if kept, _ := e.store.KeptBackups(ctx, state.ServerItem, plan.ID); len(kept) != 2 {
 		t.Errorf("the plan keeps %d server backups, want 2", len(kept))
 	}
-	if vhost, _ := e.store.ListBackups(ctx, 1); len(vhost) != 0 {
+	if vhost, _ := e.store.ListBackups(ctx, state.VhostItem(1)); len(vhost) != 0 {
 		t.Errorf("a server-only plan backed up a vhost: %+v", vhost)
 	}
 

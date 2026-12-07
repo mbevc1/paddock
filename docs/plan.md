@@ -733,8 +733,8 @@ paddock backup plan list
 paddock backup plan add NAME -schedule SCHEDULE [-keep N] [-owners A,B | -vhosts V1,V2] [-files=false] [-databases=false] [-disabled]
 paddock backup plan edit NAME [the flags of add to change]
 paddock backup plan remove NAME
-paddock backup run VHOST | -plan NAME
-paddock backup list [VHOST|server]
+paddock backup run VHOST | library-OWNER_ACCOUNT | server | -plan NAME
+paddock backup list [VHOST | library-OWNER_ACCOUNT | server]
 paddock backup restore VHOST BACKUP [--files public|private|all] [--db NAME]
 paddock backup restore-server BACKUP
 paddock export VHOST [--from BACKUP] [--out FILE] [--since BASE]
@@ -829,7 +829,7 @@ A vhost's files belong to its own user, and PHP must keep writing them, so the o
 ### 19.4 Limits, backups and moves
 
 - **Limits:** files the owner writes into a vhost folder belong to that vhost's user and XFS project, so they count as the vhost's. The library counts against the owner's `disk_mb`; the quota enforcement of T1.15 freezes it like a vhost. Neither needs a `max_vhosts` or `max_access_accounts` slot.
-- **Backups:** a plan that covers any of the owner's vhosts also backs up the library, as the item `library-o<owner>` with its own hard-linked folders below `<location>/o<owner>/`; owners restore it from the Library page.
+- **Backups:** the library belongs to its owner, so a plan that backs up files of all vhosts, or of the owners it names, also backs up each such owner's library; a plan of chosen vhosts does not. It is the item `library-o<owner>`, with its own hard-linked folders below `<location>/o<owner>/`, made like a vhost's: `paddock transfer tar` streams it as the owner account in the library's sandbox, so the account must exist, and the manifest names the library instead of a vhost (`backups.owner_id`, migration 19). By hand it is `paddock backup run library-o<owner>` or Back up on the Backups page, keeping the last 7. Owners restore it from the SFTP page's Library section.
 - **Export and import:** `paddock export` of a vhost that uses the library says so, since the library moves on its own: `paddock export --library OWNER` packs it, and `paddock import` of such an archive creates it for the owner on the new server. An import of a vhost that used a library turns its Library setting on only once the owner has one.
 - **Removal:** removing the library turns the setting off on every vhost that used it first, and asks for confirmation naming them. Its files are archived for 7 days, as a deleted vhost's are, and creating it again starts empty. Removing the owner account leaves the library, and a new account gets it back at `lib/`; an owner with a library cannot be deleted.
 
@@ -1072,6 +1072,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: slice 4b. `vhosts.library` (migration 17) and the owner operation `vhost.library.set` (job), which needs the owner's library to turn the setting on and applies it by reconciling the owner. The FPM pool's sandbox drop-in and each cron service get the hidden `/srv/lib` and the read-only bind, and their `open_basedir` the library path; the backend Apache and one-off commands such as archive extracts do not. Removing the library turns the setting off on every vhost that reads it first, and its confirmation names them; the SFTP page lists the readers. Not yet run on a VM.
     - Done: slice 5a. The library's transfer folder, made with the library and by reconcile for older ones, and removed with it; mounted at `lib-transfer/`. The owner operations `owner.library.archives.list`, `.open` and `.delete`, and the jobs `owner.library.extract` (into the library or a folder in it, merge or replace, unwrap) and `owner.library.export` (`library-<time>.tar.gz` in the transfer folder) run the helper with `-dir /srv/www/lib -roots o<owner>` under the library sandbox; they need the owner account and an owner under its disk limit. The panel part is slice 5b.
     - Done: slice 5b. The Library section of the SFTP account (owner page and admin owner page) lists the archives in `lib-transfer/` with Download and Delete, extracts one into the library or a folder in it (Replace, Unwrap a lone folder), and exports the library. Download, Delete and Extract need step-up, as for a vhost's files.
+    - Done: slice 6a. Library backups as above: `backup.run`, `backup.list` (owners see their own library's), `backup.status` and `backup.summary` take the item `library-o<owner>`; plans of all vhosts or of named owners with files cover their owners' libraries; the Backups page lists the library with Back up, and `paddock backup run|list` accept it. The backup location may hold the libraries' `o<owner>` folders. Restore and download are slice 6b, export and import 6c. Not yet run on a VM.
     - Acceptance: the owner account lists, reads and writes every vhost of the owner and the library, and its files land as each vhost's user; a vhost's own account sees only that vhost; two vhosts of one owner include the same file from the library and neither can write to it; a vhost without the setting and a vhost of another owner cannot read it; `user.max_user_namespaces` reads 0 after each step, on the VM, through SFTP, PHP and cron.
 - [ ] **T2.15 Redirect vhosts.** §20: a vhost that only redirects its domains to a URL with 301 or 302, keeping the requested path or not.
     - Slices: (1) state, rendering and agent operations; (2) the New vhost form's choice, and the vhost page and lists for a redirect.

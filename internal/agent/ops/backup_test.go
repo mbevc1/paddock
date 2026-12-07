@@ -146,7 +146,7 @@ func TestBackupRun(t *testing.T) {
 	if a == nil || b == nil || !os.SameFile(a, b) {
 		t.Error("an unchanged file was copied")
 	}
-	if all, _ := e.store.ListBackups(ctx, 1); len(all) != 2 || all[0].Result != state.BackupOK || all[0].Linked != 2 {
+	if all, _ := e.store.ListBackups(ctx, state.VhostItem(1)); len(all) != 2 || all[0].Result != state.BackupOK || all[0].Linked != 2 {
 		t.Errorf("records = %+v", all)
 	}
 	if kinds := eventKinds(t, e); len(kinds) != 0 {
@@ -166,7 +166,7 @@ func TestBackupRetention(t *testing.T) {
 		folders = append(folders, v.Folder)
 		e.now = e.now.Add(24 * time.Hour)
 	}
-	kept, err := e.store.KeptBackups(ctx, 1, 0)
+	kept, err := e.store.KeptBackups(ctx, state.VhostItem(1), 0)
 	if err != nil || len(kept) != manualKeep || kept[0].Folder != folders[len(folders)-1] {
 		t.Fatalf("kept = %d, %v", len(kept), err)
 	}
@@ -191,7 +191,7 @@ func TestBackupFailures(t *testing.T) {
 		if len(entries) != 0 {
 			t.Errorf("a failed backup left %v", entries)
 		}
-		all, _ := e.store.ListBackups(ctx, 1)
+		all, _ := e.store.ListBackups(ctx, state.VhostItem(1))
 		events, _ := e.store.ListEvents(ctx, 0, 10)
 		if len(all) != 1 || all[0].Result != state.BackupFailed || all[0].Error == "" ||
 			len(events) != 1 || events[0].Kind != state.EventBackupFailed || !strings.HasPrefix(events[0].Message, "backup of v00001 failed: ") {

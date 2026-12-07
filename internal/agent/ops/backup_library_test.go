@@ -1,0 +1,220 @@
+package ops
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/system"
+	"github.com/mbevc1/paddock/internal/transfer"
+)
+
+// libraryStream is the tar the helper streams for a library holding files below folder.
+func libraryStream(t *testing.T, folder string, files map[string]string) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	var buf bytes.Buffer
+	if _, err := transfer.WriteTarIn(root, []string{folder}, []string{folder}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// libraryBackupEnv is owner acme with its account and library, a helper that streams the
+// library, and a half-empty backup disk.
+func libraryBackupEnv(t *testing.T) *env {
+	t.Helper()
+	return libraryBackupEnvWith(t, libraryStream(t, "o00001", map[string]string{"o00001/vendor/autoload.php": "<?php // autoload"}))
+}
+
+func libraryBackupEnvWith(t *testing.T, stream []byte) *env {
+	t.Helper()
+	e, _, _, _ := libraryEnv(t)
+	e.host.DiskSpace = func(string) (uint64, uint64, error) { return 50 << 30, 100 << 30, nil }
+	e.run.On(systemdRun).Return(system.Result{Stdout: stream}, nil)
+	return e
+}
+
+func runLibraryBackup(t *testing.T, e *env) (BackupView, error) {
+	t.Helper()
+	var v BackupView
+	err := e.client(0).Await(context.Background(), "backup.run", nil, "", BackupRunArgs{VhostID: "library-o00001"}, &v)
+	return v, err
+}
+
+func TestLibraryBackup(t *testing.T) {
+	ctx := context.Background()
+	e := libraryBackupEnv(t)
+	mark := len(e.run.Calls())
+	v, err := runLibraryBackup(t, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.VhostID != "library-o00001" || !strings.HasPrefix(v.Folder, "o00001/") || v.Files != 1 || v.Linked != 0 {
+		t.Errorf("backup = %+v", v)
+	}
+	loc := filepath.Join(e.root, "var/backups/paddock")
+	if got, _ := os.ReadFile(filepath.Join(loc, v.Folder, "files/o00001/vendor/autoload.php")); string(got) != "<?php // autoload" {
+		t.Errorf("autoload.php = %q", got)
+	}
+	root, err := os.OpenRoot(filepath.Join(loc, "o00001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if m, err := transfer.ReadManifest(root, filepath.Base(v.Folder)); err != nil || m.Library != "o00001" || m.VhostID != "" {
+		t.Errorf("manifest = %+v, %v", m, err)
+	}
+	var helper string
+	for _, c := range e.run.Calls()[mark:] {
+		if c.Argv[0] == systemdRun {
+			helper = strings.Join(c.Argv, " ")
+		}
+	}
+	for _, want := range []string{"--uid=o00001", "--gid=o00001", "transfer tar -include o00001 -dir /srv/www/lib -roots o00001"} {
+		if !strings.Contains(helper, want) {
+			t.Errorf("helper argv lacks %q:\n%s", want, helper)
+		}
+	}
+
+	e.now = e.now.Add(time.Minute)
+	again, err := runLibraryBackup(t, e)
+	if err != nil || again.Files != 1 || again.Linked != 1 {
+		t.Errorf("second backup = %+v, %v; want its file linked", again, err)
+	}
+	if list, _ := e.store.ListBackups(ctx, state.LibraryItem(1)); len(list) != 2 {
+		t.Errorf("library backups = %+v", list)
+	}
+	if list, _ := e.store.ListBackups(ctx, state.ServerItem); len(list) != 0 {
+		t.Errorf("library backups count as server backups: %+v", list)
+	}
+}
+
+func TestLibraryBackupListAndStatus(t *testing.T) {
+	ctx := context.Background()
+	e := libraryBackupEnv(t)
+	if _, err := runLibraryBackup(t, e); err != nil {
+		t.Fatal(err)
+	}
+	web := e.client(webUID)
+	owner := &api.Actor{UserID: 7, Role: api.RoleOwner, OwnerID: 1}
+	var list []BackupRecordView
+	if err := web.Call(ctx, "backup.list", owner, "", BackupListArgs{VhostID: "library-o00001"}, &list); err != nil || len(list) != 1 {
+		t.Errorf("owner's backup.list = %+v, %v", list, err)
+	}
+	stranger := &api.Actor{UserID: 8, Role: api.RoleOwner, OwnerID: 2}
+	wantCode(t, web.Call(ctx, "backup.list", stranger, "", BackupListArgs{VhostID: "library-o00001"}, nil), api.CodeNotFound)
+	for _, bad := range []string{"library-o1", "library-o00000", "library-x00001", "library-o+0001"} {
+		wantCode(t, e.client(0).Call(ctx, "backup.list", nil, "", BackupListArgs{VhostID: bad}, nil), api.CodeInvalidArgument)
+	}
+
+	var items []BackupItemView
+	if err := web.Call(ctx, "backup.summary", owner, "", VhostListArgs{}, &items); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(items, func(it BackupItemView) bool { return it.VhostID == "library-o00001" })
+	if i < 0 || !items[i].Library || items[i].Owner != "acme" || items[i].Last == nil || items[i].LastOK.IsZero() {
+		t.Errorf("summary = %+v", items)
+	}
+	if err := web.Call(ctx, "backup.summary", stranger, "", VhostListArgs{}, &items); err != nil ||
+		slices.ContainsFunc(items, func(it BackupItemView) bool { return it.Library }) {
+		t.Errorf("another owner's summary = %+v, %v", items, err)
+	}
+}
+
+// Plans of all vhosts or of named owners back up those owners' libraries; plans of chosen
+// vhosts, and plans without files, do not.
+func TestPlansCoverLibrariesByOwner(t *testing.T) {
+	ctx := context.Background()
+	e := libraryBackupEnv(t)
+	root := e.client(0)
+	add := func(name string, mutate func(*BackupPlanArgs)) {
+		t.Helper()
+		a := nightlyArgs()
+		a.Name = name
+		mutate(&a)
+		if err := root.Call(ctx, "backup.plan.add", nil, "", a, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("all", func(*BackupPlanArgs) {})
+	add("acme", func(a *BackupPlanArgs) { a.Owners = []string{"acme"} })
+	add("dbs", func(a *BackupPlanArgs) { a.Files = false })
+	run := func(name string) BackupPlanRun {
+		t.Helper()
+		var r BackupPlanRun
+		if err := root.Await(ctx, "backup.plan.run", nil, "", BackupPlanNameArgs{Name: name}, &r); err != nil {
+			t.Fatal(err)
+		}
+		e.now = e.now.Add(time.Minute)
+		return r
+	}
+	for _, name := range []string{"all", "acme"} {
+		if r := run(name); len(r.Backups) != 1 || r.Backups[0].VhostID != "library-o00001" || len(r.Failed) != 0 {
+			t.Errorf("plan %s = %+v", name, r)
+		}
+	}
+	if r := run("dbs"); len(r.Backups) != 0 {
+		t.Errorf("a databases-only plan backed up %+v", r.Backups)
+	}
+	var st BackupStatusView
+	if err := root.Call(ctx, "backup.status", nil, "", struct{}{}, &st); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(st.Items, func(it BackupItemView) bool { return it.VhostID == "library-o00001" })
+	if i < 0 || !slices.Equal(st.Items[i].Plans, []string{"acme", "all"}) {
+		t.Errorf("status items = %+v", st.Items)
+	}
+	if kept, _ := e.store.KeptBackups(ctx, state.LibraryItem(1), 0); len(kept) != 0 {
+		t.Errorf("plan backups counted as by hand: %+v", kept)
+	}
+}
+
+func TestLibraryBackupRefusals(t *testing.T) {
+	ctx := context.Background()
+	e := libraryBackupEnvWith(t, siteStream(t))
+	wantCode(t, e.client(0).Await(ctx, "backup.run", nil, "", BackupRunArgs{VhostID: "library-o00002"}, nil), api.CodeNotFound)
+
+	if _, err := runLibraryBackup(t, e); err == nil {
+		t.Fatal("a stream outside the library was backed up")
+	}
+	list, _ := e.store.ListBackups(ctx, state.LibraryItem(1))
+	if len(list) != 1 || list[0].Result != state.BackupFailed {
+		t.Errorf("records = %+v", list)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(e.root, "var/backups/paddock/o00001")); len(entries) != 0 {
+		t.Errorf("a failed backup left %v", entries)
+	}
+	events, err := e.store.ListEvents(ctx, 0, 10)
+	if err != nil || !slices.ContainsFunc(events, func(ev state.Event) bool {
+		return ev.Kind == state.EventBackupFailed && ev.OwnerID == 1 && ev.VhostN == 0 && strings.Contains(ev.Message, "library-o00001")
+	}) {
+		t.Errorf("events = %+v, %v", events, err)
+	}
+
+	if err := e.client(0).Await(ctx, "owner.account.delete", nil, "", OwnerAccountArgs{Owner: "acme"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, e.client(0).Await(ctx, "backup.run", nil, "", BackupRunArgs{VhostID: "library-o00001"}, nil), api.CodeConflict)
+}

@@ -117,7 +117,7 @@ func BackupServer(ctx context.Context, store *state.Store, h *Host, planID int64
 
 	now := h.now()
 	dir := now.UTC().Format("20060102-150405")
-	b := state.Backup{PlanID: planID, Location: settings.Location, Folder: ServerBackupDir + "/" + dir, StartedAt: now}
+	b := state.Backup{Item: state.ServerItem, PlanID: planID, Location: settings.Location, Folder: ServerBackupDir + "/" + dir, StartedAt: now}
 	id, err := store.StartBackup(ctx, b)
 	if errors.Is(err, state.ErrConflict) {
 		return BackupView{}, api.Errorf(api.CodeConflict, "a server backup started this second")
@@ -144,7 +144,7 @@ func BackupServer(ctx context.Context, store *state.Store, h *Host, planID int64
 	if err := store.FinishBackup(ctx, id, state.BackupOK, "", stats, h.now()); err != nil {
 		return BackupView{}, err
 	}
-	if err := pruneBackups(ctx, store, h, 0, planID, keep); err != nil {
+	if err := pruneBackups(ctx, store, h, state.ServerItem, planID, keep); err != nil {
 		h.logger().Error("removing old server backups failed", "err", err)
 	}
 	return BackupView{VhostID: ServerBackupDir, Location: settings.Location, Folder: b.Folder, Files: stats.Files, Bytes: stats.Bytes}, nil

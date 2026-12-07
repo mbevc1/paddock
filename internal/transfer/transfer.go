@@ -540,8 +540,13 @@ func pack(root *os.Root, include []string, w io.Writer) (Result, error) {
 // WriteTar writes the folders include, relative to the vhost directory root, to w as a plain
 // tar stream, as Create packs them. Snapshot reads it.
 func WriteTar(root *os.Root, include []string, w io.Writer) (Result, error) {
+	return WriteTarIn(root, Roots, include, w)
+}
+
+// WriteTarIn is WriteTar for folders in roots.
+func WriteTarIn(root *os.Root, roots, include []string, w io.Writer) (Result, error) {
 	for _, inc := range include {
-		if err := CheckTarget(inc); err != nil {
+		if err := CheckTargetIn(roots, inc); err != nil {
 			return Result{}, err
 		}
 	}

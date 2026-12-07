@@ -87,7 +87,7 @@ func openBackup(ctx context.Context, store *state.Store, h *Host, sv state.Vhost
 	if !backupFolderPattern.MatchString(name) {
 		return nil, transfer.Manifest{}, api.Errorf(api.CodeInvalidArgument, "backup %q: give its folder name, such as 20261204-030000", name)
 	}
-	list, err := store.ListBackups(ctx, sv.N)
+	list, err := store.ListBackups(ctx, state.VhostItem(sv.N))
 	if err != nil {
 		return nil, transfer.Manifest{}, err
 	}
@@ -355,7 +355,7 @@ func vhostBackups(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 			v.Plans = append(v.Plans, BackupCoverView{Name: p.Name, Schedule: p.Schedule, Keep: p.Keep, Files: p.Files, Databases: p.Databases})
 		}
 	}
-	list, err := store.ListBackups(ctx, sv.N)
+	list, err := store.ListBackups(ctx, state.VhostItem(sv.N))
 	if err != nil {
 		return v, err
 	}

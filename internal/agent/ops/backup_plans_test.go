@@ -102,7 +102,7 @@ func TestNoPlanNoBackup(t *testing.T) {
 		}
 		e.now = e.now.Add(24 * time.Hour)
 	}
-	if all, _ := e.store.ListBackups(ctx, 1); len(all) != 0 {
+	if all, _ := e.store.ListBackups(ctx, state.VhostItem(1)); len(all) != 0 {
 		t.Errorf("backups without a plan: %+v", all)
 	}
 }
@@ -118,7 +118,7 @@ func TestRunDuePlans(t *testing.T) {
 		if err := RunDuePlans(ctx, e.store, e.host, log); err != nil {
 			t.Fatal(err)
 		}
-		all, _ := e.store.ListBackups(ctx, 1)
+		all, _ := e.store.ListBackups(ctx, state.VhostItem(1))
 		n := 0
 		for _, b := range all {
 			if b.StartedAt.Equal(e.now) {
@@ -144,7 +144,7 @@ func TestRunDuePlans(t *testing.T) {
 		t.Errorf("ran %d more in the same minute", n)
 	}
 	plan, _ := e.store.BackupPlanByName(ctx, "nightly")
-	if all, _ := e.store.ListBackups(ctx, 1); all[0].PlanID != plan.ID {
+	if all, _ := e.store.ListBackups(ctx, state.VhostItem(1)); all[0].PlanID != plan.ID {
 		t.Errorf("backup by plan %d, want %d", all[0].PlanID, plan.ID)
 	}
 
@@ -157,7 +157,7 @@ func TestRunDuePlans(t *testing.T) {
 	if n := due(); n != 1 {
 		t.Fatalf("ran %d backups the next night", n)
 	}
-	if kept, _ := e.store.KeptBackups(ctx, 1, plan.ID); len(kept) != 2 {
+	if kept, _ := e.store.KeptBackups(ctx, state.VhostItem(1), plan.ID); len(kept) != 2 {
 		t.Errorf("the plan keeps %d, want 2", len(kept))
 	}
 
@@ -170,7 +170,7 @@ func TestRunDuePlans(t *testing.T) {
 	if n := due(); n != 1 {
 		t.Fatal("the plan did not run")
 	}
-	if kept, _ := e.store.KeptBackups(ctx, 1, 0); len(kept) != 1 {
+	if kept, _ := e.store.KeptBackups(ctx, state.VhostItem(1), 0); len(kept) != 1 {
 		t.Errorf("the plan removed a backup made by hand")
 	}
 
@@ -230,7 +230,7 @@ func TestPlanContents(t *testing.T) {
 	if again := run("files"); again.Linked != again.Files || again.Files == 0 {
 		t.Errorf("a files backup after a databases-only one = %+v, want every file linked", again)
 	}
-	if all, _ := e.store.ListBackups(ctx, 1); len(all) != 3 || all[0].Result != state.BackupOK {
+	if all, _ := e.store.ListBackups(ctx, state.VhostItem(1)); len(all) != 3 || all[0].Result != state.BackupOK {
 		t.Errorf("records = %+v", all)
 	}
 }

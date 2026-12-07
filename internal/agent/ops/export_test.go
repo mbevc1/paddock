@@ -117,7 +117,7 @@ func TestExportVhost(t *testing.T) {
 	if fresh.Backup == v.Backup || !strings.HasPrefix(fresh.Backup, "v00001/") {
 		t.Errorf("a fresh export packs %s, want a new backup", fresh.Backup)
 	}
-	if list, _ := e.store.ListBackups(ctx, 1); len(list) != 2 {
+	if list, _ := e.store.ListBackups(ctx, state.VhostItem(1)); len(list) != 2 {
 		t.Errorf("backups after a fresh export = %d, want 2", len(list))
 	}
 	if _, vs, _ := readExport(t, filepath.Join(e.root, fresh.File)); vs.Access == nil || vs.Access.PasswordHash != shopHash {

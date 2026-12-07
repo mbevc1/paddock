@@ -105,3 +105,32 @@ func TestBackupPlans(t *testing.T) {
 		t.Errorf("a removed plan kept %d targets", targets)
 	}
 }
+
+// A library belongs to its owner, so plans of all vhosts or of owners cover it, and plans of
+// chosen vhosts or without files do not.
+func TestPlanLibraries(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	acme, _ := s.CreateOwner(ctx, "acme", DefaultLimits())
+	beta, _ := s.CreateOwner(ctx, "beta", DefaultLimits())
+	gamma, _ := s.CreateOwner(ctx, "gamma", DefaultLimits())
+	for _, o := range []Owner{acme, gamma} {
+		if err := s.CreateOwnerLibrary(ctx, o.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		plan BackupPlan
+		want []int64
+	}{
+		{"all", BackupPlan{Scope: ScopeAll, Files: true}, []int64{acme.ID, gamma.ID}},
+		{"owners", BackupPlan{Scope: ScopeOwners, Targets: []int64{gamma.ID, beta.ID}, Files: true}, []int64{gamma.ID}},
+		{"vhosts", BackupPlan{Scope: ScopeVhosts, Targets: []int64{1}, Files: true}, nil},
+		{"databases only", BackupPlan{Scope: ScopeAll, Databases: true}, nil},
+	} {
+		if got, err := s.PlanLibraries(ctx, tc.plan); err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("%s: PlanLibraries = %v, %v; want %v", tc.name, got, err, tc.want)
+		}
+	}
+}

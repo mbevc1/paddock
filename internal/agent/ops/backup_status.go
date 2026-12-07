@@ -27,10 +27,12 @@ type BackupRecordView struct {
 	Bytes      int64     `json:"bytes"`
 }
 
-// BackupItemView is a vhost, or the server when VhostID is "server", with the enabled plans
-// that cover it, its newest backup and the time of its newest successful one.
+// BackupItemView is a vhost, an owner's library when Library is set and VhostID is
+// library-o<owner>, or the server when VhostID is "server", with the enabled plans that cover
+// it, its newest backup and the time of its newest successful one.
 type BackupItemView struct {
 	VhostID string            `json:"vhost_id"`
+	Library bool              `json:"library,omitempty"`
 	Primary string            `json:"primary,omitempty"`
 	Owner   string            `json:"owner,omitempty"`
 	Status  state.VhostStatus `json:"status,omitempty"`
@@ -50,7 +52,8 @@ type BackupStatusView struct {
 	Items []BackupItemView `json:"items"`
 }
 
-// BackupListArgs name a vhost, or "server", for backup.list.
+// BackupListArgs name a vhost, an owner's library as library-o<owner>, or "server", for
+// backup.list.
 type BackupListArgs struct {
 	VhostID string `json:"vhost_id"`
 }
@@ -71,35 +74,42 @@ func registerBackupStatus(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return backupItems(ctx, store, owner, false)
 	}})
-	// Owners list their own vhosts' backups; admins and root list any vhost's, a deleted one's
-	// by number, and the server's.
+	// Owners list their own vhosts' and library's backups; admins and root list any vhost's, a
+	// deleted one's by number, any library's, and the server's.
 	r.Register(agent.Op{Name: "backup.list", Class: agent.ClassOwner, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupListArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		owner := c.Actor != nil && c.Actor.Role == api.RoleOwner
-		n := 0
+		item := state.ServerItem
+		libOwner, isLib := parseLibraryItem(args.VhostID)
 		switch {
 		case args.VhostID == ServerBackupDir && owner:
 			return nil, api.Errorf(api.CodeForbidden, "the server's backups are for admins")
 		case args.VhostID == ServerBackupDir:
+		case isLib && owner && libOwner != c.Actor.OwnerID:
+			return nil, api.Errorf(api.CodeNotFound, "%s not found", args.VhostID)
+		case isLib:
+			item = state.LibraryItem(libOwner)
 		case owner:
 			sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
 			if err != nil {
 				return nil, err
 			}
-			n = sv.N
+			item = state.VhostItem(sv.N)
 		default:
-			if n, err = validate.VhostID(args.VhostID); err != nil {
+			n, err := validate.VhostID(args.VhostID)
+			if err != nil {
 				return nil, invalidArg(err)
 			}
+			item = state.VhostItem(n)
 		}
 		names, err := planNames(ctx, store)
 		if err != nil {
 			return nil, err
 		}
-		list, err := store.ListBackups(ctx, n)
+		list, err := store.ListBackups(ctx, item)
 		if err != nil {
 			return nil, err
 		}
@@ -151,9 +161,9 @@ func backupStatus(ctx context.Context, store *state.Store, h *Host) (BackupStatu
 	return v, nil
 }
 
-// backupItems lists the active and suspended vhosts, of one owner or of all when owner is 0,
-// and with server also the server, each with the enabled plans that cover it and its newest
-// backups.
+// backupItems lists the active and suspended vhosts and the libraries, of one owner or of all
+// when owner is 0, and with server also the server, each with the enabled plans that cover it
+// and its newest backups.
 func backupItems(ctx context.Context, store *state.Store, owner int64, server bool) ([]BackupItemView, error) {
 	plans, err := store.ListBackupPlans(ctx)
 	if err != nil {
@@ -161,6 +171,7 @@ func backupItems(ctx context.Context, store *state.Store, owner int64, server bo
 	}
 	names := make(map[int64]string, len(plans))
 	covers := map[int][]string{}
+	libCovers := map[int64][]string{}
 	var serverPlans []string
 	for _, p := range plans {
 		names[p.ID] = p.Name
@@ -176,6 +187,13 @@ func backupItems(ctx context.Context, store *state.Store, owner int64, server bo
 		}
 		for _, sv := range vhosts {
 			covers[sv.N] = append(covers[sv.N], p.Name)
+		}
+		libs, err := store.PlanLibraries(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range libs {
+			libCovers[o] = append(libCovers[o], p.Name)
 		}
 	}
 	owners, err := store.ListOwners(ctx)
@@ -199,14 +217,32 @@ func backupItems(ctx context.Context, store *state.Store, owner int64, server bo
 		if i := slices.IndexFunc(owners, func(o state.Owner) bool { return o.ID == sv.OwnerID }); i >= 0 {
 			item.Owner = owners[i].Name
 		}
-		if err := lastBackups(ctx, store, sv.N, names, &item); err != nil {
+		if err := lastBackups(ctx, store, state.VhostItem(sv.N), names, &item); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	libs, err := store.ListOwnerLibraries(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range libs {
+		name, err := libraryItemName(o)
+		if err != nil {
+			return nil, err
+		}
+		item := BackupItemView{VhostID: name, Library: true, Plans: libCovers[o]}
+		if i := slices.IndexFunc(owners, func(x state.Owner) bool { return x.ID == o }); i >= 0 {
+			item.Owner = owners[i].Name
+		}
+		if err := lastBackups(ctx, store, state.LibraryItem(o), names, &item); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
 	}
 	if server {
 		item := BackupItemView{VhostID: ServerBackupDir, Plans: serverPlans}
-		if err := lastBackups(ctx, store, 0, names, &item); err != nil {
+		if err := lastBackups(ctx, store, state.ServerItem, names, &item); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -220,8 +256,8 @@ func backupItems(ctx context.Context, store *state.Store, owner int64, server bo
 }
 
 // lastBackups sets item's newest backup and the time of its newest successful one.
-func lastBackups(ctx context.Context, store *state.Store, n int, plans map[int64]string, item *BackupItemView) error {
-	list, err := store.ListBackups(ctx, n)
+func lastBackups(ctx context.Context, store *state.Store, it state.BackupItem, plans map[int64]string, item *BackupItemView) error {
+	list, err := store.ListBackups(ctx, it)
 	if err != nil || len(list) == 0 {
 		return err
 	}

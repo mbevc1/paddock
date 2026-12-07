@@ -41,7 +41,8 @@ type BackupLocationView struct {
 	FloorPct int    `json:"floor_pct"`
 }
 
-// BackupRunArgs are the arguments of backup.run: a vhost, or "server" for the server backup.
+// BackupRunArgs are the arguments of backup.run: a vhost, an owner's library as
+// library-o<owner>, or "server" for the server backup.
 type BackupRunArgs struct {
 	VhostID string `json:"vhost_id"`
 }
@@ -73,6 +74,9 @@ func registerBackups(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		if args.VhostID == ServerBackupDir {
 			return BackupServer(ctx, store, h, 0, manualKeep)
+		}
+		if owner, ok := parseLibraryItem(args.VhostID); ok {
+			return BackupLibrary(ctx, store, h, owner, 0, manualKeep)
 		}
 		return BackupVhost(ctx, store, h, args.VhostID, 0, manualKeep, BackupContents{Files: true, Databases: true})
 	}})
@@ -165,7 +169,32 @@ func BackupVhost(ctx context.Context, store *state.Store, h *Host, vhostID strin
 		return BackupView{}, err
 	}
 	defer release()
+	return runBackupJob(ctx, store, h, backupJob{
+		name: sv.ID, label: sv.ID, item: state.VhostItem(sv.N), ownerID: sv.OwnerID, files: what.Files, planID: planID, keep: keep,
+		write: func(vroot *os.Root, dir string, prev *transfer.Previous, budget int64) (state.BackupStats, error) {
+			return writeVhostBackup(ctx, store, h, sv, vroot, dir, prev, budget, what)
+		},
+	})
+}
 
+// backupJob is one item to back up: its folder below the location, its name in views and
+// messages, and how to write one backup of it into a folder there.
+type backupJob struct {
+	name    string
+	label   string
+	item    state.BackupItem
+	ownerID int64
+	// files says whether the backup holds files, so the previous one is read for linking.
+	files  bool
+	planID int64
+	keep   int
+	write  func(root *os.Root, dir string, prev *transfer.Previous, budget int64) (state.BackupStats, error)
+}
+
+// runBackupJob writes one backup of j below the location within the space its floor leaves,
+// records it, and removes j's backups by the same plan beyond the newest keep. A failure
+// removes the unfinished folder and records backup_failed for the owner and the admins.
+func runBackupJob(ctx context.Context, store *state.Store, h *Host, j backupJob) (BackupView, error) {
 	settings, err := store.GetBackupSettings(ctx)
 	if err != nil {
 		return BackupView{}, err
@@ -175,10 +204,10 @@ func BackupVhost(ctx context.Context, store *state.Store, h *Host, vhostID strin
 		return BackupView{}, locationErr(h, settings.Location, err)
 	}
 	defer root.Close()
-	if err := root.MkdirAll(sv.ID, 0o700); err != nil {
-		return BackupView{}, h.applyFailed("creating the backup folder of "+sv.ID, err)
+	if err := root.MkdirAll(j.name, 0o700); err != nil {
+		return BackupView{}, h.applyFailed("creating the backup folder of "+j.name, err)
 	}
-	vroot, err := root.OpenRoot(sv.ID)
+	vroot, err := root.OpenRoot(j.name)
 	if err != nil {
 		return BackupView{}, err
 	}
@@ -186,41 +215,70 @@ func BackupVhost(ctx context.Context, store *state.Store, h *Host, vhostID strin
 
 	now := h.now()
 	dir := now.UTC().Format("20060102-150405")
-	b := state.Backup{VhostN: sv.N, PlanID: planID, Location: settings.Location, Folder: sv.ID + "/" + dir, StartedAt: now}
+	b := state.Backup{Item: j.item, PlanID: j.planID, Location: settings.Location, Folder: j.name + "/" + dir, StartedAt: now}
 	id, err := store.StartBackup(ctx, b)
 	if errors.Is(err, state.ErrConflict) {
-		return BackupView{}, api.Errorf(api.CodeConflict, "a backup of %s started this second", sv.ID)
+		return BackupView{}, api.Errorf(api.CodeConflict, "a backup of %s started this second", j.label)
 	}
 	if err != nil {
 		return BackupView{}, err
 	}
 
-	stats, err := writeVhostBackup(ctx, store, h, sv, vroot, dir, settings, what)
+	stats, err := writeBackup(ctx, store, h, j, vroot, dir, settings)
 	switch {
 	case errors.Is(err, transfer.ErrSpace):
 		err = api.Errorf(api.CodeLimitExceeded, "%v", err)
 	case errors.Is(err, transfer.ErrUnsafe):
-		err = api.Errorf(api.CodeApplyFailed, "the files of %s: %v", sv.ID, err)
+		err = api.Errorf(api.CodeApplyFailed, "the files of %s: %v", j.label, err)
 	}
 	if err != nil {
 		_ = vroot.RemoveAll(dir)
 		msg := backupReason(err)
 		if ferr := store.FinishBackup(ctx, id, state.BackupFailed, msg, state.BackupStats{}, h.now()); ferr != nil {
-			h.logger().Error("recording a failed backup failed", "vhost", sv.ID, "err", ferr)
+			h.logger().Error("recording a failed backup failed", "item", j.name, "err", ferr)
 		}
-		if _, eerr := store.AppendEvent(ctx, state.Event{Kind: state.EventBackupFailed, OwnerID: sv.OwnerID, VhostN: sv.N,
-			Message: fmt.Sprintf("backup of %s failed: %s", sv.ID, msg)}); eerr != nil {
-			h.logger().Error("recording backup_failed failed", "vhost", sv.ID, "err", eerr)
+		if _, eerr := store.AppendEvent(ctx, state.Event{Kind: state.EventBackupFailed, OwnerID: j.ownerID, VhostN: j.item.VhostN,
+			Message: fmt.Sprintf("backup of %s failed: %s", j.label, msg)}); eerr != nil {
+			h.logger().Error("recording backup_failed failed", "item", j.name, "err", eerr)
 		}
 		return BackupView{}, err
 	}
 	if err := store.FinishBackup(ctx, id, state.BackupOK, "", stats, h.now()); err != nil {
 		return BackupView{}, err
 	}
-	if err := pruneBackups(ctx, store, h, sv.N, planID, keep); err != nil {
-		h.logger().Error("removing old backups failed", "vhost", sv.ID, "err", err)
+	if err := pruneBackups(ctx, store, h, j.item, j.planID, j.keep); err != nil {
+		h.logger().Error("removing old backups failed", "item", j.name, "err", err)
 	}
-	return BackupView{VhostID: sv.ID, Location: settings.Location, Folder: b.Folder, Files: stats.Files, Linked: stats.Linked, Bytes: stats.Bytes}, nil
+	return BackupView{VhostID: j.label, Location: settings.Location, Folder: b.Folder, Files: stats.Files, Linked: stats.Linked, Bytes: stats.Bytes}, nil
+}
+
+// writeBackup finds the space the location's floor leaves and the previous backup to link
+// unchanged files to, then writes the backup.
+func writeBackup(ctx context.Context, store *state.Store, h *Host, j backupJob, vroot *os.Root, dir string, settings state.BackupSettings) (state.BackupStats, error) {
+	avail, size, err := h.diskSpace(h.FS.hostPath(settings.Location))
+	if err != nil {
+		return state.BackupStats{}, h.applyFailed("reading the free space of "+settings.Location, err)
+	}
+	if settings.FloorPct < 0 || settings.FloorPct > 100 {
+		return state.BackupStats{}, fmt.Errorf("free-space floor %d %% is out of range", settings.FloorPct)
+	}
+	floor := size / 100 * uint64(settings.FloorPct)
+	if avail <= floor {
+		return state.BackupStats{}, fmt.Errorf("%w: %s has less than %d %% free", transfer.ErrSpace, settings.Location, settings.FloorPct)
+	}
+	budget := int64(min(avail-floor, math.MaxInt64))
+	var prev *transfer.Previous
+	if j.files {
+		if last, err := store.LatestBackup(ctx, j.item, settings.Location); err == nil {
+			lastDir := path.Base(last.Folder)
+			if m, err := transfer.ReadManifest(vroot, lastDir); err == nil {
+				prev = &transfer.Previous{Dir: lastDir, Files: m.Files}
+			} else {
+				h.logger().Warn("the previous backup cannot be linked to", "item", j.name, "folder", last.Folder, "err", err)
+			}
+		}
+	}
+	return j.write(vroot, dir, prev, budget)
 }
 
 // markBusy sets the mark database imports and exports share, so a backup never reads files or
@@ -254,34 +312,17 @@ func backupReason(err error) string {
 }
 
 // writeVhostBackup writes the files, database dumps, settings and, last, the manifest of one
-// backup into dir below vroot, within the space the location's floor leaves.
+// backup into dir below vroot, within budget bytes.
 func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, vroot *os.Root, dir string,
-	settings state.BackupSettings, what BackupContents) (state.BackupStats, error) {
-	avail, size, err := h.diskSpace(h.FS.hostPath(settings.Location))
-	if err != nil {
-		return state.BackupStats{}, h.applyFailed("reading the free space of "+settings.Location, err)
-	}
-	if settings.FloorPct < 0 || settings.FloorPct > 100 {
-		return state.BackupStats{}, fmt.Errorf("free-space floor %d %% is out of range", settings.FloorPct)
-	}
-	floor := size / 100 * uint64(settings.FloorPct)
-	if avail <= floor {
-		return state.BackupStats{}, fmt.Errorf("%w: %s has less than %d %% free", transfer.ErrSpace, settings.Location, settings.FloorPct)
-	}
-	budget := int64(min(avail-floor, math.MaxInt64))
-
+	prev *transfer.Previous, budget int64, what BackupContents) (state.BackupStats, error) {
 	var snap transfer.SnapshotResult
+	var err error
 	if what.Files {
-		var prev *transfer.Previous
-		if last, err := store.LatestBackup(ctx, sv.N, settings.Location); err == nil {
-			lastDir := path.Base(last.Folder)
-			if m, err := transfer.ReadManifest(vroot, lastDir); err == nil {
-				prev = &transfer.Previous{Dir: lastDir, Files: m.Files}
-			} else {
-				h.logger().Warn("the previous backup cannot be linked to", "vhost", sv.ID, "folder", last.Folder, "err", err)
-			}
+		argv, err := helperArgv(ctx, store, sv, "tar", "-dir", BaseWWW+"/"+sv.ID, "-include", strings.Join(transfer.Roots, ","))
+		if err != nil {
+			return state.BackupStats{}, err
 		}
-		if snap, err = snapshotFiles(ctx, store, h, sv, vroot, dir, prev, budget); err != nil {
+		if snap, err = snapshotFiles(ctx, h, argv, sv.ID, vroot, dir, transfer.Roots, prev, budget); err != nil {
 			return state.BackupStats{}, err
 		}
 		budget -= snap.Bytes
@@ -330,13 +371,10 @@ func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state
 	return state.BackupStats{Files: snap.Files, Linked: snap.Linked, Bytes: snap.Bytes}, nil
 }
 
-// snapshotFiles streams the vhost's public and private folders from the helper, running as the
-// vhost's user, into dir.
-func snapshotFiles(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, vroot *os.Root, dir string, prev *transfer.Previous, budget int64) (transfer.SnapshotResult, error) {
-	argv, err := helperArgv(ctx, store, sv, "tar", "-dir", BaseWWW+"/"+sv.ID, "-include", strings.Join(transfer.Roots, ","))
-	if err != nil {
-		return transfer.SnapshotResult{}, err
-	}
+// snapshotFiles streams the folders in roots from the helper started by argv, which runs as
+// the files' owner, into dir.
+func snapshotFiles(ctx context.Context, h *Host, argv []string, name string, vroot *os.Root, dir string, roots []string,
+	prev *transfer.Previous, budget int64) (transfer.SnapshotResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, dumpTimeout)
 	defer cancel()
 	pr, pw := io.Pipe()
@@ -348,7 +386,7 @@ func snapshotFiles(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 	}()
 	lim := transfer.DefaultLimits
 	lim.MaxWrite = budget
-	snap, serr := transfer.Snapshot(pr, vroot, dir, prev, lim)
+	snap, serr := transfer.SnapshotIn(pr, vroot, dir, roots, prev, lim)
 	if serr == nil {
 		// Let the helper write what follows the end of the archive; more than this fails it.
 		_, _ = io.CopyN(io.Discard, pr, 1<<20)
@@ -359,12 +397,12 @@ func snapshotFiles(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 	rerr := <-done
 	if serr != nil {
 		if rerr != nil {
-			h.logger().Warn("the backup helper stopped", "vhost", sv.ID, "err", rerr)
+			h.logger().Warn("the backup helper stopped", "item", name, "err", rerr)
 		}
 		return snap, serr
 	}
 	if rerr != nil {
-		return snap, h.applyFailed("reading the files of "+sv.ID, rerr)
+		return snap, h.applyFailed("reading the files of "+name, rerr)
 	}
 	return snap, nil
 }
@@ -423,10 +461,10 @@ func dumpForBackup(ctx context.Context, h *Host, sv state.Vhost, vroot *os.Root,
 	return bw.n, out.Close()
 }
 
-// pruneBackups removes the backups of vhost n by plan planID beyond the newest keep. The newest
-// is never removed, and a backup in a location no longer reachable keeps its record.
-func pruneBackups(ctx context.Context, store *state.Store, h *Host, n int, planID int64, keep int) error {
-	kept, err := store.KeptBackups(ctx, n, planID)
+// pruneBackups removes item's backups by plan planID beyond the newest keep. The newest is
+// never removed, and a backup in a location no longer reachable keeps its record.
+func pruneBackups(ctx context.Context, store *state.Store, h *Host, item state.BackupItem, planID int64, keep int) error {
+	kept, err := store.KeptBackups(ctx, item, planID)
 	if err != nil || len(kept) <= max(keep, 1) {
 		return err
 	}

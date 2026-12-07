@@ -35,7 +35,7 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	fs := newFlags("transfer "+args[0], "paddock transfer "+args[0]+" [flags]", about, stderr)
 	dir := fs.String("dir", "", "the vhost directory")
-	roots := fs.String("roots", strings.Join(transfer.Roots, ","), "extract and export: comma-separated folders of -dir a target may be in")
+	roots := fs.String("roots", strings.Join(transfer.Roots, ","), "extract, export and tar: comma-separated folders of -dir a target may be in")
 	var res transfer.Result
 	var run func(*os.Root) error
 	// stream marks a run whose stdout is the archive itself, so it prints no result.
@@ -71,7 +71,7 @@ func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) err
 		include := fs.String("include", "public,private", "comma-separated folders to stream")
 		stream = true
 		run = func(root *os.Root) (err error) {
-			_, err = transfer.WriteTar(root, strings.Split(*include, ","), stdout)
+			_, err = transfer.WriteTarIn(root, strings.Split(*roots, ","), strings.Split(*include, ","), stdout)
 			return err
 		}
 	case "save":
