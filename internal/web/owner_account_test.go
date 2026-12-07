@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/web/store"
 )
 
@@ -284,8 +286,8 @@ func TestOwnerSFTPRoutesMatchForAdmins(t *testing.T) {
 			t.Errorf("admin route for %s = %+v, want it with %s, step-up %v, secret %v", key, a.Pattern, PermOwners, r.StepUp, r.Secret)
 		}
 	}
-	if n != 11 {
-		t.Errorf("found %d owner SFTP routes, want 11", n)
+	if n != 13 {
+		t.Errorf("found %d owner SFTP routes, want 13", n)
 	}
 }
 
@@ -344,4 +346,47 @@ func TestSFTPPageManagesLibraryFiles(t *testing.T) {
 	if asked != `{"owner_id":3,"file":"vendor.zip"}` {
 		t.Errorf("open args = %s", asked)
 	}
+}
+
+func TestSFTPPageRestoresLibraryBackups(t *testing.T) {
+	h, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}, Library: true, LibraryReaders: []string{}})
+	h.agent.on("owner.library.archives.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.DumpFile{}, nil })
+	var listed string
+	done := time.Date(2026, 12, 7, 3, 1, 0, 0, time.UTC)
+	h.agent.on("backup.list", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+		listed = string(args)
+		return []ops.BackupRecordView{
+			{Folder: "o00003/20261207-030000", Plan: "nightly", Result: state.BackupOK, FinishedAt: done, Files: 42},
+			{Folder: "o00003/20261206-030000", Result: state.BackupFailed, FinishedAt: done},
+		}, nil
+	})
+	body := b.do("GET", "/sftp", nil).Body.String()
+	if listed != `{"vhost_id":"library-o00003"}` {
+		t.Errorf("backup.list args = %s", listed)
+	}
+	wantBody(t, body, "<h4>Library backups</h4>", `2026-12-07 03:01 UTC <span class="muted">42 files, by nightly</span>`,
+		`action="/sftp/library/backups/restore"`, `action="/sftp/library/backups/download"`,
+		`<input type="hidden" name="backup" value="20261207-030000">`)
+	if strings.Contains(body, "20261206-030000") {
+		t.Error("a failed backup is offered for restore")
+	}
+
+	var asked []string
+	for _, op := range []string{"owner.library.restore", "owner.library.backup.download"} {
+		h.agent.on(op, func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+			asked = append(asked, op+" "+string(args))
+			return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, nil
+		})
+	}
+	for _, p := range []string{"/sftp/library/backups/restore", "/sftp/library/backups/download"} {
+		wantRedirect(t, b.do("POST", p, url.Values{"backup": {"20261207-030000"}}), "/jobs/")
+	}
+	want := []string{`owner.library.restore {"owner_id":3,"backup":"20261207-030000"}`,
+		`owner.library.backup.download {"owner_id":3,"backup":"20261207-030000"}`}
+	if !slices.Equal(asked, want) {
+		t.Errorf("agent calls = %q, want %q", asked, want)
+	}
+
+	h.agent.on("backup.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.BackupRecordView{}, nil })
+	wantBody(t, b.do("GET", "/sftp", nil).Body.String(), "No backups yet. Backup plans of all vhosts, or of this owner, include the library.")
 }

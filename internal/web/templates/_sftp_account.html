@@ -56,6 +56,15 @@
 <form method="post" action="{{$b}}/library/export" class="inline">
   <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary">Export the library</button>
 </form>
+<h4>Library backups</h4>
+{{with $d.LibraryBackups}}<ul class="items">{{range .}}<li>{{time .FinishedAt}} <span class="muted">{{.Files}} files{{with .Plan}}, by {{.}}{{else}}, by hand{{end}}</span>
+  <span class="actions"><form method="post" action="{{$b}}/library/backups/download" class="inline">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="backup" value="{{.Name}}">{{template "confirm-field" $p}}<button type="submit" class="secondary small">Download</button></form>
+  <form method="post" action="{{$b}}/library/backups/restore" class="inline" data-confirm="Replace the library with the backup of {{time .FinishedAt}}? Files added or changed since are lost, and vhosts that read the library see the change at once.">
+  <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="backup" value="{{.Name}}">{{template "confirm-field" $p}}<button type="submit" class="warn small">Restore</button></form></span></li>
+{{end}}</ul>
+<p class="muted">Download copies a backup into <code>lib-transfer/</code> as one <code>.tar.gz</code>.</p>
+{{else}}{{if eq $d.LibraryBackups nil}}<p class="muted">The library's backups could not be listed.</p>{{else}}<p class="muted">No backups yet. Backup plans of all vhosts, or of this owner, include the library.</p>{{end}}{{end}}
 <form method="post" action="{{$b}}/library/remove" class="inline" data-confirm="Remove the library?{{with $d.LibraryReaders}} {{join . ", "}} stop reading it, and their code that includes it fails.{{end}} Its files are archived on the server for 7 days, then deleted; creating it again starts empty.">
   <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="danger">Remove library</button>
 </form>

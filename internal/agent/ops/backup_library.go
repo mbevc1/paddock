@@ -44,6 +44,9 @@ func parseLibraryItem(name string) (int64, bool) {
 	return id, true
 }
 
+// LibraryItemName returns the backup item name of an owner's library, library-o<owner>.
+func LibraryItemName(ownerID int64) (string, error) { return libraryItemName(ownerID) }
+
 // LibraryItemOwner returns the owner whose library item name names, and false for any other
 // name.
 func LibraryItemOwner(name string) (int64, bool) { return parseLibraryItem(name) }
