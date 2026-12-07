@@ -28,6 +28,8 @@ type VhostHealth struct {
 	Cert       CertStatus        `json:"cert"`
 	Backend    UnitState         `json:"backend,omitempty"`
 	FPM        UnitState         `json:"fpm,omitempty"`
+	// Redirect marks a redirect vhost, which has no units.
+	Redirect bool `json:"redirect,omitempty"`
 }
 
 func registerHealth(r *agent.Registry, store *state.Store, h *Host) {
@@ -55,7 +57,8 @@ func serverHealth(ctx context.Context, store *state.Store, h *Host) ([]VhostHeal
 		if err != nil {
 			return nil, err
 		}
-		vh := VhostHealth{ID: sv.ID, OwnerID: sv.OwnerID, Primary: view.Primary, PHPVersion: sv.PHPVersion, Status: sv.Status}
+		vh := VhostHealth{ID: sv.ID, OwnerID: sv.OwnerID, Primary: view.Primary, PHPVersion: sv.PHPVersion, Status: sv.Status,
+			Redirect: sv.IsRedirect()}
 		c, err := store.GetCert(ctx, sv.N)
 		if err != nil {
 			return nil, err

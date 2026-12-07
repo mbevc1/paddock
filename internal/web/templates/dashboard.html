@@ -35,7 +35,7 @@
     <tbody>
     {{range $v := .Data.Vhosts}}<tr><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code></td>
       <td class="wide-only">{{with index $a.OwnerNames $v.OwnerID}}<a href="/admin/owners/{{$v.OwnerID}}">{{.}}</a>{{else}}<span class="muted">owner {{$v.OwnerID}}</span>{{end}}</td>
-      <td class="wide-only">{{$v.PHPVersion}}</td><td>{{template "vhost-status" $v}}</td>
+      <td class="wide-only">{{template "vhost-php" $v}}</td><td>{{template "vhost-status" $v}}</td>
       <td class="row-actions">{{template "vhost-actions" (vhostRow $ $v true $a.Locked "/dashboard")}}</td></tr>
     {{else}}<tr><td colspan="5" class="muted">No vhosts yet. Create an owner, then act as them to add one.</td></tr>{{end}}
     </tbody>
@@ -64,7 +64,7 @@
   <table>
     <thead><tr><th>Domain</th><th class="wide-only">PHP</th><th>Status</th><th></th></tr></thead>
     <tbody>
-    {{range $v := .Data.Vhosts}}<tr><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code></td><td class="wide-only">{{$v.PHPVersion}}</td>
+    {{range $v := .Data.Vhosts}}<tr><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code></td><td class="wide-only">{{template "vhost-php" $v}}</td>
       <td>{{template "vhost-status" $v}}</td>
       <td class="row-actions">{{template "vhost-actions" (vhostRow $ $v false false "/dashboard")}}</td></tr>
     {{else}}<tr><td colspan="4" class="muted">No vhosts yet.</td></tr>{{end}}

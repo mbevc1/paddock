@@ -86,3 +86,18 @@ document.querySelectorAll(".theme-switch").forEach(function (form) {
     });
   });
 });
+
+// Show only the chosen kind's fields on the New vhost form; without script both show, and the
+// server reads only the chosen kind's.
+document.querySelectorAll("form.kind-form").forEach(function (form) {
+  "use strict";
+  function show() {
+    var redirect = form.querySelector("input[name=kind][value=redirect]").checked;
+    form.querySelectorAll(".site-only").forEach(function (el) { el.hidden = redirect; });
+    form.querySelectorAll(".redirect-only").forEach(function (el) { el.hidden = !redirect; });
+  }
+  form.querySelectorAll("input[name=kind]").forEach(function (radio) {
+    radio.addEventListener("change", show);
+  });
+  show();
+});

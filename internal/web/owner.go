@@ -47,6 +47,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php", Perm: PermVhosts, Handler: s.switchPHP})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php/settings", Perm: PermVhosts, Handler: s.setPHPSettings})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/library", Perm: PermVhosts, Handler: s.setVhostLibrary})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/redirect", Perm: PermVhosts, Handler: s.setRedirect})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/delete", Perm: PermVhosts, StepUp: true, Handler: s.deleteVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/disable", Perm: PermVhosts, Handler: s.disableVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/enable", Perm: PermVhosts, Handler: s.enableVhost})
@@ -310,8 +311,13 @@ func (s *Server) createVhost(w http.ResponseWriter, r *http.Request) {
 		OwnerID:       id.OwnerID(),
 		PrimaryDomain: strings.TrimSpace(r.PostFormValue("primary")),
 		Aliases:       domainList(r.PostFormValue("aliases")),
-		PHPVersion:    r.PostFormValue("php"),
-		Database:      strings.TrimSpace(r.PostFormValue("database")),
+	}
+	if r.PostFormValue("kind") == "redirect" {
+		rd := redirectArgs(r)
+		args.Redirect = &rd
+	} else {
+		args.PHPVersion = r.PostFormValue("php")
+		args.Database = strings.TrimSpace(r.PostFormValue("database"))
 	}
 	s.startJob(w, r, "vhost.create", args, "/vhosts/new", "/vhosts")
 }
@@ -334,6 +340,9 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		s.log.Warn("reading the certificate status failed", "vhost", d.ID, "err", err)
 	}
 	data.CertLabel, data.CertClass, _ = certPill(data.Vhost.Cert, s.now())
+	if d.Redirect != nil {
+		return data, true
+	}
 	if err := s.agentCall(r, "files.archives.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Archives); err != nil {
 		s.log.Warn("listing archives failed", "vhost", d.ID, "err", err)
 	}
@@ -482,6 +491,22 @@ func (s *Server) setPHPSettings(w http.ResponseWriter, r *http.Request) {
 	args := ops.VhostPHPSettingsArgs{VhostID: r.PathValue("id"), MemoryLimitMB: num("memory_limit_mb"),
 		UploadMaxMB: num("upload_max_mb"), MaxExecutionS: num("max_execution_s")}
 	s.startJob(w, r, "vhost.php.settings", args, vhostPath(r), vhostPath(r))
+}
+
+// redirectArgs reads a redirect's target, code and path choice from a form; the agent
+// validates them.
+func redirectArgs(r *http.Request) ops.RedirectArgs {
+	code, _ := strconv.Atoi(r.PostFormValue("code"))
+	return ops.RedirectArgs{URL: strings.TrimSpace(r.PostFormValue("url")), Code: code, KeepPath: r.PostFormValue("keep_path") == "on"}
+}
+
+func (s *Server) setRedirect(w http.ResponseWriter, r *http.Request) {
+	args := ops.VhostRedirectArgs{VhostID: r.PathValue("id"), RedirectArgs: redirectArgs(r)}
+	if err := s.agentCall(r, "vhost.redirect.set", args, nil); err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	redirectFlash(w, r, vhostPath(r), "Redirect saved.")
 }
 
 func (s *Server) setVhostLibrary(w http.ResponseWriter, r *http.Request) {
