@@ -68,7 +68,7 @@ func registerCron(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+		sv, err := loadSite(ctx, store, c.Actor, args.VhostID)
 		if err != nil {
 			return nil, err
 		}
@@ -392,7 +392,7 @@ func unixProp(v string) time.Time {
 }
 
 func cronLog(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args CronJobRef) (CronLogView, error) {
-	sv, err := loadVhost(ctx, store, actor, args.VhostID)
+	sv, err := loadSite(ctx, store, actor, args.VhostID)
 	if err != nil {
 		return CronLogView{}, err
 	}

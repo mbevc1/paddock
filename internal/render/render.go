@@ -84,6 +84,14 @@ type Vhost struct {
 	phpSettings   PHPSettings
 	// library is the owner's library folder below /srv/www when the vhost reads it.
 	library string
+	// redirect is set on a redirect vhost, which has only a front config.
+	redirect *redirect
+}
+
+type redirect struct {
+	url      string
+	code     int
+	keepPath bool
 }
 
 // PHPSettings are the PHP limits a vhost's FPM pool sets with php_admin_value, so the
@@ -117,18 +125,9 @@ func NewVhost(n int, ownerID int64, php, primary string, aliases []string, pmMax
 	if pmMaxChildren < 1 {
 		return Vhost{}, fmt.Errorf("%w: pm.max_children %d", validate.ErrInvalid, pmMaxChildren)
 	}
-	domains := make([]string, 0, 1+len(aliases))
-	seen := map[string]bool{}
-	for _, d := range append([]string{primary}, aliases...) {
-		canon, err := validate.Domain(d)
-		if err != nil {
-			return Vhost{}, err
-		}
-		if seen[canon] {
-			return Vhost{}, fmt.Errorf("%w: domain %s listed twice", validate.ErrInvalid, canon)
-		}
-		seen[canon] = true
-		domains = append(domains, canon)
+	domains, err := vhostDomains(primary, aliases)
+	if err != nil {
+		return Vhost{}, err
 	}
 	v := Vhost{n: n, id: id, ownerID: ownerID, php: p, domains: domains, pmMaxChildren: pmMaxChildren,
 		phpSettings: DefaultPHPSettings}
@@ -137,6 +136,52 @@ func NewVhost(n int, ownerID int64, php, primary string, aliases []string, pmMax
 			validate.ErrInvalid, v.Primary(), len(unit), maxUnitName)
 	}
 	return v, nil
+}
+
+// NewRedirectVhost validates a redirect vhost (§20), which sends every request for its
+// domains to target with status code; keepPath appends the requested path to target. Only
+// Front and CertPaths accept it.
+func NewRedirectVhost(n int, ownerID int64, primary string, aliases []string, target string, code int, keepPath bool) (Vhost, error) {
+	id, err := validate.VhostNumber(n)
+	if err != nil {
+		return Vhost{}, err
+	}
+	if err := validate.OwnerID(ownerID); err != nil {
+		return Vhost{}, err
+	}
+	domains, err := vhostDomains(primary, aliases)
+	if err != nil {
+		return Vhost{}, err
+	}
+	canon, err := validate.RedirectURL(target, keepPath)
+	if err != nil {
+		return Vhost{}, err
+	}
+	if canon != target {
+		return Vhost{}, fmt.Errorf("%w: redirect URL %q is not in canonical form", validate.ErrInvalid, target)
+	}
+	if err := validate.RedirectCode(code); err != nil {
+		return Vhost{}, err
+	}
+	return Vhost{n: n, id: id, ownerID: ownerID, domains: domains,
+		redirect: &redirect{url: target, code: code, keepPath: keepPath}}, nil
+}
+
+func vhostDomains(primary string, aliases []string) ([]string, error) {
+	domains := make([]string, 0, 1+len(aliases))
+	seen := map[string]bool{}
+	for _, d := range append([]string{primary}, aliases...) {
+		canon, err := validate.Domain(d)
+		if err != nil {
+			return nil, err
+		}
+		if seen[canon] {
+			return nil, fmt.Errorf("%w: domain %s listed twice", validate.ErrInvalid, canon)
+		}
+		seen[canon] = true
+		domains = append(domains, canon)
+	}
+	return domains, nil
 }
 
 // maxUnitName is the longest unit name systemd accepts, which also fits a file name. The jail
@@ -191,12 +236,27 @@ func (v Vhost) libraryData() map[string]string {
 // PHPSettings returns the vhost's PHP limits.
 func (v Vhost) PHPSettings() PHPSettings { return v.phpSettings }
 
+// valid refuses a vhost not built by NewVhost, so a redirect vhost never reaches the
+// renderers of a site's files.
 func (v Vhost) valid() error {
+	if err := v.built(); err != nil {
+		return err
+	}
+	if v.redirect != nil {
+		return fmt.Errorf("%w: %s is a redirect vhost", validate.ErrInvalid, v.id)
+	}
+	return nil
+}
+
+func (v Vhost) built() error {
 	if v.id == "" {
 		return ErrUnvalidated
 	}
 	return nil
 }
+
+// IsRedirect reports a vhost built by NewRedirectVhost.
+func (v Vhost) IsRedirect() bool { return v.redirect != nil }
 
 // ID returns the vhost ID, for example "v00012".
 func (v Vhost) ID() string { return v.id }

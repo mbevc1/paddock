@@ -834,6 +834,19 @@ A vhost's files belong to its own user, and PHP must keep writing them, so the o
 - **bindfs or another FUSE layer:** an extra package outside EL9, a userspace process on every file access, and a second permission model.
 - **A separate library account:** covers the library only, and leaves owners with one login per vhost.
 
+## 20. Redirect vhosts (phase 2)
+
+A redirect vhost answers every request for its domains with a redirect to one URL and hosts nothing: it has no Linux user, files, PHP-FPM, backend Apache, SFTP account, databases, cron jobs or backups, only its front config (§7.4). The kind is chosen when the vhost is created and stays; deleting the vhost frees its domains for a site.
+
+- **Target:** an absolute `https://` or `http://` URL to a host name, not an IP address, of at most 2048 bytes, stored in canonical form: lowercase ASCII host, non-ASCII characters percent-encoded. It may not name one of the vhost's own domains, which would loop. Characters that mean something in Apache's config (`$`, `\`, quotes, spaces, control characters) are refused, not escaped.
+- **Status:** 301 (permanent, which browsers cache) or 302 (temporary), per vhost.
+- **Path:** with Keep path, `old.example.com/blog/x` goes to `<target>blog/x` (`Redirect <code> / "<target>"`), and the target, which then has no query or fragment, always ends in `/`; otherwise every request goes to the target itself (`RedirectMatch <code> ^ "<target>"`).
+- **Port 80:** as a site's, so ACME challenges keep working: mod_md, or with an uploaded certificate a plain redirect, sends visitors to HTTPS on the same name, and the redirect to the target happens on 443.
+- **Like a site:** certificates (ACME or uploaded), aliases, disable, suspend (503), reconcile and delete work as for a site; delete removes the front config and the uploaded certificate files.
+- **Limits:** a redirect vhost takes a vhost number and counts against `max_vhosts`; it uses no disk.
+- **State:** `vhosts.kind` is `redirect`, with `redirect_url`, `redirect_code` and `redirect_keep_path`, and no `php_version`. Migration 18 rebuilds `vhosts` to make `php_version` nullable, with foreign keys off so the rows that reference vhosts stay, and checks the keys before it commits.
+- **Refused:** every operation on a site's files, PHP, databases, accounts, logs, cron jobs and backups; backup plans pass over redirect vhosts, and `paddock export` refuses one.
+
 # Part 2: Tasks
 
 Phase gates: phase 1 starts only when every phase 0 check passes; phase 2 starts only when a fresh install serves a PHP application through the panel; phase 3 starts after an external security review of agent and panel.
@@ -1055,6 +1068,10 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: slice 5a. The library's transfer folder, made with the library and by reconcile for older ones, and removed with it; mounted at `lib-transfer/`. The owner operations `owner.library.archives.list`, `.open` and `.delete`, and the jobs `owner.library.extract` (into the library or a folder in it, merge or replace, unwrap) and `owner.library.export` (`library-<time>.tar.gz` in the transfer folder) run the helper with `-dir /srv/www/lib -roots o<owner>` under the library sandbox; they need the owner account and an owner under its disk limit. The panel part is slice 5b.
     - Done: slice 5b. The Library section of the SFTP account (owner page and admin owner page) lists the archives in `lib-transfer/` with Download and Delete, extracts one into the library or a folder in it (Replace, Unwrap a lone folder), and exports the library. Download, Delete and Extract need step-up, as for a vhost's files.
     - Acceptance: the owner account lists, reads and writes every vhost of the owner and the library, and its files land as each vhost's user; a vhost's own account sees only that vhost; two vhosts of one owner include the same file from the library and neither can write to it; a vhost without the setting and a vhost of another owner cannot read it; `user.max_user_namespaces` reads 0 after each step, on the VM, through SFTP, PHP and cron.
+- [ ] **T2.15 Redirect vhosts.** §20: a vhost that only redirects its domains to a URL with 301 or 302, keeping the requested path or not.
+    - Slices: (1) state, rendering and agent operations; (2) the New vhost form's choice, and the vhost page and lists for a redirect.
+    - Done: slice 1. Migration 18; `validate.RedirectURL` and `RedirectCode`; `render.NewRedirectVhost`, which only `Front` and `CertPaths` accept; `vhost.create` with `redirect` writes only the front config and undoes the record on failure; the owner operation `vhost.redirect.set` rewrites it; disable, suspend, resume, aliases, certificates, reconcile and delete handle a redirect by its front config alone; site operations answer `conflict`; the owner jail, owner account folders, usage, backup status and plans, health units, MariaDB loads and account restore pass over redirects. Not yet run on a VM.
+    - Acceptance: on the VM, a redirect vhost with an ACME certificate answers 301 or 302 to its target over HTTPS, with and without the path, its aliases too; disabling it answers 503; deleting it leaves no file behind; the owner's other vhosts and SFTP account are unaffected.
 
 ## Phase 3: extensions
 

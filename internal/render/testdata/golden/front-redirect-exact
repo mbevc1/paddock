@@ -1,0 +1,13 @@
+# path: /etc/httpd/conf.d/paddock-v00014.conf
+<VirtualHost *:80>
+    ServerName promo.example.com
+    Redirect permanent / https://promo.example.com/
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName promo.example.com
+    SSLEngine on
+    SSLCertificateFile /etc/pki/paddock/v00014.crt
+    SSLCertificateKeyFile /etc/pki/paddock/v00014.key
+    RedirectMatch 302 ^ "https://shop.example.com/sale?src=promo"
+</VirtualHost>

@@ -26,6 +26,12 @@ MDRequireHttps permanent
 {{- end}}
 {{- if .Suspended}}
     Redirect 503 /
+{{- else if .Redirect}}
+{{- if .Redirect.KeepPath}}
+    Redirect {{.Redirect.Code}} / "{{.Redirect.URL}}"
+{{- else}}
+    RedirectMatch {{.Redirect.Code}} ^ "{{.Redirect.URL}}"
+{{- end}}
 {{- else}}
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto https

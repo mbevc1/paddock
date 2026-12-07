@@ -63,7 +63,7 @@ func registerTransfer(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+		sv, err := loadSite(ctx, store, c.Actor, args.VhostID)
 		if err != nil {
 			return nil, err
 		}
@@ -119,7 +119,7 @@ func openArchive(ctx context.Context, store *state.Store, h *Host, actor *api.Ac
 	if err := validate.TransferFile(args.File); err != nil {
 		return nil, invalidArg(err)
 	}
-	sv, err := loadVhost(ctx, store, actor, args.VhostID)
+	sv, err := loadSite(ctx, store, actor, args.VhostID)
 	if err != nil {
 		return nil, err
 	}

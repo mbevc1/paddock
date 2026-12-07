@@ -488,3 +488,51 @@ func TestVhostLibrary(t *testing.T) {
 		t.Errorf("missing vhost: %v", err)
 	}
 }
+
+func TestRedirectVhosts(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Redirect{URL: "https://new.example.com/", Code: 301, KeepPath: true}
+	v, err := s.CreateRedirectVhost(ctx, o.ID, r, "old.example.com", []string{"www.old.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetVhost(ctx, v.N)
+	if err != nil || !got.IsRedirect() || *got.Redirect != r || got.PHPVersion != "" || got.Status != VhostCreating {
+		t.Errorf("redirect vhost = %+v, %v", got, err)
+	}
+	if n, err := s.CountVhosts(ctx, o.ID); err != nil || n != 1 {
+		t.Errorf("redirects count as vhosts: %d, %v", n, err)
+	}
+	r2 := Redirect{URL: "https://new.example.com/landing", Code: 302}
+	if err := s.SetVhostRedirect(ctx, v.N, r2); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetVhost(ctx, v.N); err != nil || *got.Redirect != r2 {
+		t.Errorf("after SetVhostRedirect = %+v, %v", got.Redirect, err)
+	}
+	if err := s.SetVhostRedirect(ctx, v.N, Redirect{URL: "https://x.example.com/", Code: 307}); !errors.Is(err, ErrConflict) {
+		t.Errorf("code 307: %v", err)
+	}
+	if err := s.SetVhostLibrary(ctx, v.N, true); err == nil {
+		t.Error("a redirect vhost was given the library")
+	}
+
+	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+	site, err := s.CreateVhost(ctx, o.ID, "8.3", "site.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetVhostRedirect(ctx, site.N, r); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetVhostRedirect on a site: %v", err)
+	}
+	if err := s.SetVhostPHP(ctx, v.N, "8.3"); err == nil {
+		t.Error("a redirect vhost was given PHP")
+	}
+}

@@ -35,6 +35,8 @@ type VhostCreateArgs struct {
 	PHPVersion    string   `json:"php_version"`
 	// Database, when set, is the suffix of an empty database created with the vhost.
 	Database string `json:"database,omitempty"`
+	// Redirect, when set, makes a redirect vhost, with no PHP version or database.
+	Redirect *RedirectArgs `json:"redirect,omitempty"`
 }
 
 // VhostDeleteArgs are the arguments of vhost.delete. Confirm must repeat the vhost's primary
@@ -64,6 +66,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerDumps(r, store, h)
 	registerPHPSettings(r, store, h)
 	registerVhostLibrary(r, store, h)
+	registerVhostRedirect(r, store, h)
 	registerCron(r, store, h)
 	registerTransfer(r, store, h)
 	registerBackups(r, store, h)
@@ -230,6 +233,9 @@ func renderedVhost(ctx context.Context, store *state.Store, sv state.Vhost) (ren
 			aliases = append(aliases, d.Name)
 		}
 	}
+	if r := sv.Redirect; r != nil {
+		return render.NewRedirectVhost(sv.N, sv.OwnerID, primary, aliases, r.URL, r.Code, r.KeepPath)
+	}
 	limits, err := store.GetLimits(ctx, sv.OwnerID)
 	if err != nil {
 		return render.Vhost{}, err
@@ -246,6 +252,9 @@ var vhostSubdirs = []struct {
 // createVhost runs the §8 create sequence. Each completed step registers its undo, and a
 // failure runs them in reverse, so a failed create leaves nothing behind but a used number.
 func createVhost(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostCreateArgs) (string, error) {
+	if args.Redirect != nil {
+		return createRedirectVhost(ctx, store, h, actor, args)
+	}
 	return createVhostAs(ctx, store, h, actor, args, 0)
 }
 
@@ -547,6 +556,9 @@ func (h *Host) stopUnit(ctx context.Context, unit string) error {
 }
 
 func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, v render.Vhost) error {
+	if sv.IsRedirect() {
+		return teardownRedirect(ctx, h, v)
+	}
 	id, uid := sv.ID, strconv.Itoa(sv.UID)
 	if err := unmountVhostFromOwnerJail(ctx, store, h, sv); err != nil {
 		return err
@@ -560,22 +572,8 @@ func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 		return err
 	}
 
-	front, err := render.Front(v, render.FrontOptions{TLS: render.TLSACME})
-	if err != nil {
+	if err := removeFront(ctx, h, v); err != nil {
 		return err
-	}
-	if change, err := h.Files.Remove(front.Path); err != nil {
-		return h.applyFailed("removing "+front.Path, err)
-	} else if change.Changed() {
-		if err := h.run(ctx, apachectl, "configtest"); err != nil {
-			if rerr := change.Restore(); rerr != nil {
-				h.logger().Error("restoring the front config failed", "err", rerr)
-			}
-			return h.applyFailed("checking the front config", err)
-		}
-		if err := h.run(ctx, systemctl, "reload", "httpd.service"); err != nil {
-			return h.applyFailed("reloading the front Apache", err)
-		}
 	}
 
 	chain, key := render.CertPaths(v)
@@ -621,6 +619,32 @@ func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vh
 	}
 	if err := h.FS.PruneOlder(BaseArchive, h.now().Add(-ArchiveRetention)); err != nil {
 		h.logger().Error("pruning old archives failed", "err", err)
+	}
+	return nil
+}
+
+// removeFront removes the vhost's front config and reloads Apache; a config already gone
+// means an earlier run got this far.
+func removeFront(ctx context.Context, h *Host, v render.Vhost) error {
+	front, err := render.Front(v, render.FrontOptions{TLS: render.TLSACME})
+	if err != nil {
+		return err
+	}
+	change, err := h.Files.Remove(front.Path)
+	if err != nil {
+		return h.applyFailed("removing "+front.Path, err)
+	}
+	if !change.Changed() {
+		return nil
+	}
+	if err := h.run(ctx, apachectl, "configtest"); err != nil {
+		if rerr := change.Restore(); rerr != nil {
+			h.logger().Error("restoring the front config failed", "err", rerr)
+		}
+		return h.applyFailed("checking the front config", err)
+	}
+	if err := h.run(ctx, systemctl, "reload", "httpd.service"); err != nil {
+		return h.applyFailed("reloading the front Apache", err)
 	}
 	return nil
 }

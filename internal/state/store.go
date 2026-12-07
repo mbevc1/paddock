@@ -144,7 +144,23 @@ func noShellAccounts(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func (s *Store) apply(ctx context.Context, m migration) error {
+// rebuilds are the migrations that rebuild a table other tables reference. They run with
+// foreign keys off, since dropping the old table would otherwise cascade, and check the keys
+// before they commit.
+var rebuilds = map[int]bool{18: true}
+
+func (s *Store) apply(ctx context.Context, m migration) (err error) {
+	if rebuilds[m.version] {
+		// The pragma is a no-op inside a transaction; the store's one connection keeps it.
+		if _, err := s.db.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			return err
+		}
+		defer func() {
+			if _, ferr := s.db.ExecContext(context.WithoutCancel(ctx), `PRAGMA foreign_keys = ON`); ferr != nil {
+				err = errors.Join(err, fmt.Errorf("turning foreign keys back on: %w", ferr))
+			}
+		}()
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM schema_migrations WHERE version = ?`, m.version).Scan(&n); err != nil {
@@ -165,10 +181,35 @@ func (s *Store) apply(ctx context.Context, m migration) error {
 		if _, err := tx.ExecContext(ctx, string(body)); err != nil {
 			return fmt.Errorf("migration %s: %w", m.name, err)
 		}
+		if rebuilds[m.version] {
+			if err := foreignKeyCheck(ctx, tx); err != nil {
+				return fmt.Errorf("migration %s: %w", m.name, err)
+			}
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
 			m.version, s.timestamp())
 		return err
 	})
+}
+
+// foreignKeyCheck fails when a row references a missing parent.
+func foreignKeyCheck(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		var table string
+		var rowid sql.NullInt64
+		var parent string
+		var fkid int
+		if err := rows.Scan(&table, &rowid, &parent, &fkid); err != nil {
+			return err
+		}
+		return fmt.Errorf("a row of %s references a missing %s", table, parent)
+	}
+	return rows.Err()
 }
 
 // SchemaVersion returns the highest applied migration.

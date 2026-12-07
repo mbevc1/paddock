@@ -327,7 +327,7 @@ func registerVhostBackups(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		sv, err := loadVhost(ctx, store, c.Actor, args.VhostID)
+		sv, err := loadSite(ctx, store, c.Actor, args.VhostID)
 		if err != nil {
 			return nil, err
 		}

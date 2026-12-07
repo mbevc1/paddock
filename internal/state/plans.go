@@ -189,8 +189,9 @@ func (s *Store) planTargets(ctx context.Context, id int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
-// PlanVhosts returns the active and suspended vhosts a plan covers, by number; targets that
-// no longer exist are left out. A plan of neither files nor databases covers none.
+// PlanVhosts returns the active and suspended sites a plan covers, by number; targets that
+// no longer exist and redirect vhosts, which hold nothing to back up, are left out. A plan
+// of neither files nor databases covers none.
 func (s *Store) PlanVhosts(ctx context.Context, p BackupPlan) ([]Vhost, error) {
 	if !p.Files && !p.Databases {
 		return nil, nil
@@ -223,7 +224,9 @@ func (s *Store) PlanVhosts(ctx context.Context, p BackupPlan) ([]Vhost, error) {
 			all = append(all, v)
 		}
 	}
-	out := slices.DeleteFunc(all, func(v Vhost) bool { return v.Status != VhostActive && v.Status != VhostSuspended })
+	out := slices.DeleteFunc(all, func(v Vhost) bool {
+		return v.Status != VhostActive && v.Status != VhostSuspended || v.IsRedirect()
+	})
 	slices.SortFunc(out, func(a, b Vhost) int { return a.N - b.N })
 	return out, nil
 }

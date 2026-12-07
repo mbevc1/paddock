@@ -154,6 +154,9 @@ func BackupVhost(ctx context.Context, store *state.Store, h *Host, vhostID strin
 	if err != nil {
 		return BackupView{}, err
 	}
+	if err := requireSite(sv); err != nil {
+		return BackupView{}, err
+	}
 	if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
 		return BackupView{}, api.Errorf(api.CodeConflict, "vhost %s is %s", sv.ID, sv.Status)
 	}
