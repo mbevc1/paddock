@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -124,6 +125,13 @@ type OwnersData struct {
 	LastLogin   map[int64]OwnerLogin
 	NewUser     string
 	NewPassword string
+	// Query is the search text as the form sends it; Any reports whether there are owners at
+	// all, before the search.
+	Query string
+	Any   bool
+	Pager Pager
+	// usernames holds each owner's users' usernames, lowercased, for the search.
+	usernames map[int64][]string
 }
 
 // OwnerLogin is an owner's most recent sign-in and the user who made it.
@@ -145,12 +153,16 @@ func (s *Server) ownersPage(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, "/dashboard", err)
 		return
 	}
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	d.find(q.Get("q"), page)
 	s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Data: d})
 }
 
 // ownersData counts each owner's vhosts and the users with a second factor set.
 func (s *Server) ownersData(r *http.Request, owners []ops.OwnerView) (OwnersData, error) {
-	d := OwnersData{Owners: owners, VhostCounts: map[int64]int{}, MFA: map[int64]MFACount{}, LastLogin: map[int64]OwnerLogin{}}
+	d := OwnersData{Owners: owners, VhostCounts: map[int64]int{}, MFA: map[int64]MFACount{}, LastLogin: map[int64]OwnerLogin{},
+		usernames: map[int64][]string{}}
 	var vhosts []ops.VhostView
 	if err := s.agentCall(r, "vhost.list", ops.VhostListArgs{}, &vhosts); err != nil {
 		return d, err
@@ -170,6 +182,7 @@ func (s *Server) ownersData(r *http.Request, owners []ops.OwnerView) (OwnersData
 		if u.Role != store.RoleOwner {
 			continue
 		}
+		d.usernames[u.OwnerID] = append(d.usernames[u.OwnerID], strings.ToLower(u.Username))
 		if l, ok := last[u.ID]; ok && l.Time.After(d.LastLogin[u.OwnerID].Time) {
 			d.LastLogin[u.OwnerID] = OwnerLogin{Username: u.Username, LoginRecord: l}
 		}
@@ -181,6 +194,26 @@ func (s *Server) ownersData(r *http.Request, owners []ops.OwnerView) (OwnersData
 		d.MFA[u.OwnerID] = c
 	}
 	return d, nil
+}
+
+// userPageSize is how many owners or admins one page of their list shows.
+const userPageSize = 50
+
+// find keeps one page of the owners whose name or users' usernames contain the search text.
+func (d *OwnersData) find(query string, page int) {
+	d.Any = len(d.Owners) > 0
+	d.Query = strings.TrimSpace(query)
+	text := strings.ToLower(d.Query)
+	var matched []ops.OwnerView
+	for _, o := range d.Owners {
+		if strings.Contains(strings.ToLower(o.Name), text) || slices.ContainsFunc(d.usernames[o.ID], func(u string) bool { return strings.Contains(u, text) }) {
+			matched = append(matched, o)
+		}
+	}
+	d.Pager = newPager("/admin/owners", filterValues("q", d.Query), page, len(matched), userPageSize)
+	d.Pager.Label, d.Pager.Noun, d.Pager.One = "Owner pages", "owners", "owner"
+	start := d.Pager.Offset(userPageSize)
+	d.Owners = matched[start:min(start+userPageSize, len(matched))]
 }
 
 // createOwner creates the owner in the agent and the owner's first panel user here, with a
@@ -245,6 +278,7 @@ func (s *Server) createOwner(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("counting vhosts and MFA for the owners list failed", "err", err)
 	}
+	d.find("", slices.IndexFunc(owners, func(o ops.OwnerView) bool { return o.ID == created.OwnerID })/userPageSize+1)
 	if chosen {
 		s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Flash: "Owner created. The user signs in with the password you chose.", Data: d})
 		return
@@ -791,6 +825,11 @@ type AdminRow struct {
 type AdminsData struct {
 	Admins []AdminRow
 	Me     int64
+	// Query is the search text as the form sends it; Any reports whether there are admins at
+	// all, before the search.
+	Query string
+	Any   bool
+	Pager Pager
 }
 
 // adminsPage lists the admins from web.db. Root manages them with paddock admin on the server,
@@ -806,17 +845,29 @@ func (s *Server) adminsPage(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	d := AdminsData{Me: identityFrom(r).User.ID}
+	q := r.URL.Query()
+	d := AdminsData{Me: identityFrom(r).User.ID, Query: strings.TrimSpace(q.Get("q"))}
+	text := strings.ToLower(d.Query)
+	var matched []AdminRow
 	for _, u := range users {
 		if u.Role != store.RoleAdmin {
+			continue
+		}
+		d.Any = true
+		if !strings.Contains(strings.ToLower(u.Username), text) {
 			continue
 		}
 		row := AdminRow{User: u}
 		if l, ok := last[u.ID]; ok {
 			row.Last = &l
 		}
-		d.Admins = append(d.Admins, row)
+		matched = append(matched, row)
 	}
+	page, _ := strconv.Atoi(q.Get("page"))
+	d.Pager = newPager("/admin/admins", filterValues("q", d.Query), page, len(matched), userPageSize)
+	d.Pager.Label, d.Pager.Noun, d.Pager.One = "Admin pages", "admins", "admin"
+	start := d.Pager.Offset(userPageSize)
+	d.Admins = matched[start:min(start+userPageSize, len(matched))]
 	s.render(w, r, http.StatusOK, "admins.html", Page{Title: "Admins", Data: d})
 }
 
