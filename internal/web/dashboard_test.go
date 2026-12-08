@@ -47,7 +47,7 @@ func TestAdminDashboardCountsWhatNeedsAttention(t *testing.T) {
 		`<a class="tile alert" href="/admin/status?problems=1"><span class="tile-label">Health problems</span><span class="tile-value">4</span></a>`,
 		`<a class="tile alert" href="/admin/status?problems=certs"><span class="tile-label">Certificates</span><span class="tile-value">2</span></a>`,
 		`<a class="tile alert" href="/admin/backups"><span class="tile-label">Backups failed</span><span class="tile-value">2</span></a>`,
-		`<a class="tile alert" href="/admin/backups"><span class="tile-label">Not in a backup plan</span><span class="tile-value">1</span></a>`,
+		`<a class="tile warn" href="/admin/backups"><span class="tile-label">Not in a backup plan</span><span class="tile-value">1</span></a>`,
 		`<a class="tile alert" href="/admin/database"><span class="tile-label">MariaDB</span><span class="tile-text">10.11.10 <span class="badge suspended">upgrade needed</span></span></a>`)
 
 	status := b.do("GET", "/admin/status", nil).Body.String()
@@ -64,7 +64,7 @@ func TestAdminDashboardWithNothingWrong(t *testing.T) {
 	wantBody(t, body,
 		`<a class="tile" href="/admin/status?problems=1"><span class="tile-label">Health problems</span><span class="tile-value">0</span></a>`,
 		`<a class="tile" href="/admin/backups"><span class="tile-label">Backups failed</span><span class="tile-value">0</span></a>`)
-	if strings.Contains(body, "tile alert") {
+	if strings.Contains(body, "tile alert") || strings.Contains(body, "tile warn") {
 		t.Error("a dashboard with nothing wrong marks a tile")
 	}
 }

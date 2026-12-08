@@ -22,7 +22,7 @@
   {{end}}
   {{if $a.BackupsOK}}
   {{if .Can "backups.manage"}}<a class="tile{{if $a.BackupsFailed}} alert{{end}}" href="/admin/backups">{{else}}<div class="tile{{if $a.BackupsFailed}} alert{{end}}">{{end}}<span class="tile-label">Backups failed</span><span class="tile-value">{{$a.BackupsFailed}}</span>{{if .Can "backups.manage"}}</a>{{else}}</div>{{end}}
-  {{if .Can "backups.manage"}}<a class="tile{{if $a.Unplanned}} alert{{end}}" href="/admin/backups">{{else}}<div class="tile{{if $a.Unplanned}} alert{{end}}">{{end}}<span class="tile-label">Not in a backup plan</span><span class="tile-value">{{$a.Unplanned}}</span>{{if .Can "backups.manage"}}</a>{{else}}</div>{{end}}
+  {{if .Can "backups.manage"}}<a class="tile{{if $a.Unplanned}} warn{{end}}" href="/admin/backups">{{else}}<div class="tile{{if $a.Unplanned}} warn{{end}}">{{end}}<span class="tile-label">Not in a backup plan</span><span class="tile-value">{{$a.Unplanned}}</span>{{if .Can "backups.manage"}}</a>{{else}}</div>{{end}}
   {{end}}
 </div>{{end}}
 {{if and $a.Locked (.Can "server.view")}}
