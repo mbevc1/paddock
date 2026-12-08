@@ -88,3 +88,26 @@ func TestVhostsPageWithTheAdminWindowClosed(t *testing.T) {
 		t.Error("a closed admin window offers Suspend")
 	}
 }
+
+func TestRowActionsReturnToTheList(t *testing.T) {
+	list := "/vhosts?page=2&status=active"
+	h, b := adminOverviewHarness(t)
+	for _, op := range []string{"vhost.suspend", "vhost.resume"} {
+		h.agent.on(op, func(*api.Actor, string, json.RawMessage) (any, error) {
+			return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, nil
+		})
+	}
+	for _, path := range []string{"/admin/vhosts/v00001/suspend", "/admin/vhosts/v00002/resume"} {
+		wantRedirect(t, b.do("POST", path, url.Values{"next": {list}}), "/jobs/0123456789abcdef0123456789abcdef?next="+url.QueryEscape(list))
+	}
+
+	oh, ob := vhostBrowser(t)
+	for _, op := range []string{"vhost.disable", "vhost.enable"} {
+		oh.agent.on(op, func(*api.Actor, string, json.RawMessage) (any, error) {
+			return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, nil
+		})
+	}
+	for _, path := range []string{"/vhosts/v00006/disable", "/vhosts/v00006/enable"} {
+		wantRedirect(t, ob.do("POST", path, url.Values{"next": {list}}), "/jobs/0123456789abcdef0123456789abcdef?next="+url.QueryEscape(list))
+	}
+}
