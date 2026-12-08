@@ -211,6 +211,9 @@ func (s *Server) agentCall(r *http.Request, op string, args, result any) error {
 	return s.agent.Call(r.Context(), op, identityFrom(r).Actor(), "", args, result)
 }
 
+// agentDown reports an error reaching the agent, as opposed to one the agent answered with.
+func agentDown(err error) bool { return err != nil && api.AsError(err) == nil }
+
 // agentMessage turns an agent error into text for the page. Internal errors stay generic.
 func agentMessage(err error) string {
 	if e := api.AsError(err); e != nil && e.Code != api.CodeInternal {

@@ -162,7 +162,10 @@ type DashboardData struct {
 // health, the MariaDB check and phpMyAdmin are admin operations, so they show only while the
 // admin window is open; Locked says it is not.
 type AdminOverview struct {
-	Locked bool
+	// Version is this Paddock's; AgentDown says the agent did not answer, so nothing else is set.
+	Version   string
+	AgentDown bool
+	Locked    bool
 	// Vhosts counts every vhost, split by status into Active, Suspended and Other.
 	Vhosts, Active, Suspended, Other int
 	Owners, Admins                   int
@@ -836,10 +839,16 @@ func (s *Server) uploadCert(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d DashboardData) {
 	if err := s.agentCall(r, "vhost.list", ops.VhostListArgs{}, &d.Vhosts); err != nil {
+		if agentDown(err) {
+			s.log.Error("the agent is not answering", "err", err)
+			d.Admin = &AdminOverview{Version: Version, AgentDown: true}
+			s.render(w, r, http.StatusOK, "dashboard.html", Page{Title: "Dashboard", Data: d})
+			return
+		}
 		s.agentFailed(w, r, "/security", err)
 		return
 	}
-	ov := &AdminOverview{Vhosts: len(d.Vhosts)}
+	ov := &AdminOverview{Version: Version, Vhosts: len(d.Vhosts)}
 	for _, v := range d.Vhosts {
 		switch v.Status {
 		case state.VhostActive:
