@@ -205,8 +205,8 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
   td code.id { white-space: nowrap; }
 }
 
-.audit-filter { grid-template-columns: minmax(14rem, 2fr) repeat(2, minmax(9rem, 1fr)) auto; max-width: 60rem; margin-bottom: .5rem; }
-.audit-filter > .buttons { grid-column: auto; }
+.list-filter { grid-template-columns: minmax(14rem, 2fr) repeat(2, minmax(9rem, 1fr)) auto; max-width: 60rem; margin-bottom: .5rem; }
+.list-filter > .buttons { grid-column: auto; }
 .page-jump { margin: 0; align-items: center; }
 .page-jump input[type=number] { width: 4.5rem; }
 .narrow-only { display: none; }
@@ -233,8 +233,8 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
   nav.pager > .muted { flex-basis: 100%; }
   .page-jump { gap: .35rem; }
   .page-jump input[type=number] { width: 3.5rem; }
-  .audit-filter { grid-template-columns: 1fr 1fr; }
-  .audit-filter > label:first-child, .audit-filter > .buttons { grid-column: 1 / -1; }
+  .list-filter { grid-template-columns: 1fr 1fr; }
+  .list-filter > label:first-child, .list-filter > label.full, .list-filter > .buttons { grid-column: 1 / -1; }
   table.audit thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   table.audit tbody { display: block; }
   table.audit tr { display: grid; grid-template-columns: 1fr auto; gap: .2rem .75rem; padding: .6rem .75rem; border-bottom: 1px solid var(--line); }

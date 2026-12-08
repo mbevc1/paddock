@@ -1395,12 +1395,87 @@ func TestVhostsPageFiltersByStatus(t *testing.T) {
 	if !strings.Contains(body, "blog.example.org") || strings.Contains(body, "shop.example.com") {
 		t.Errorf("suspended filter shows the wrong vhosts:\n%s", body)
 	}
-	if !strings.Contains(body, `Showing suspended vhosts. <a href="/vhosts">Show all</a>`) {
-		t.Error("filtered page does not say so or link back to all vhosts")
-	}
+	wantBody(t, body, `<option value="suspended" selected>Suspended or disabled</option>`, `<a class="button secondary" href="/vhosts">Clear</a>`,
+		"1 vhost matches.")
 	body = b.do("GET", "/vhosts?status=bogus", nil).Body.String()
-	if !strings.Contains(body, "blog.example.org") || !strings.Contains(body, "shop.example.com") || strings.Contains(body, "Show all") {
+	if !strings.Contains(body, "blog.example.org") || !strings.Contains(body, "shop.example.com") || strings.Contains(body, ">Clear</a>") {
 		t.Error("an unknown status filters the list")
+	}
+}
+
+func TestVhostsPageFindsAndShowsOwners(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{
+			{ID: "v00001", OwnerID: 3, PHPVersion: "8.3", Status: "active", Primary: "shop.example.com", Aliases: []string{"www.shop.example.com"}},
+			{ID: "v00002", OwnerID: 4, PHPVersion: "8.2", Status: "suspended", Primary: "blog.example.org"},
+			{ID: "v00003", OwnerID: 4, Status: "active", Primary: "old.example.net", Redirect: &ops.RedirectView{URL: "https://new.example.com/", Code: 302}},
+			{ID: "v00004", OwnerID: 3, PHPVersion: "8.3", Status: "failed", Primary: "xn--caf-dma.example"},
+		}, nil
+	})
+	find := func(query string) []string {
+		t.Helper()
+		body := b.do("GET", "/vhosts?"+query, nil).Body.String()
+		var got []string
+		for _, id := range []string{"v00001", "v00002", "v00003", "v00004"} {
+			if strings.Contains(body, `<a href="/vhosts/`+id+`">`) {
+				got = append(got, id)
+			}
+		}
+		return got
+	}
+	for query, want := range map[string][]string{
+		"":                      {"v00001", "v00002", "v00003", "v00004"},
+		"q=WWW.SHOP":            {"v00001"},
+		"q=v00002":              {"v00002"},
+		"q=new.example":         {"v00003"},
+		"q=blue+fox":            {"v00002", "v00003"},
+		"q=café":                {"v00004"},
+		"owner=4":               {"v00002", "v00003"},
+		"owner=4&status=active": {"v00003"},
+		"status=other":          {"v00004"},
+		"owner=99":              {"v00001", "v00002", "v00003", "v00004"},
+		"q=nothing-here":        nil,
+	} {
+		if got := find(query); !slices.Equal(got, want) {
+			t.Errorf("%q finds %q, want %q", query, got, want)
+		}
+	}
+	body := b.do("GET", "/vhosts?owner=4", nil).Body.String()
+	wantBody(t, body, `<th class="wide-only">Owner</th>`, `<td class="wide-only"><a href="/admin/owners/4">Blue Fox</a></td>`,
+		`<option value="4" selected>Blue Fox</option>`, `<option value="3">Acme Ltd</option>`,
+		`<input type="hidden" name="next" value="/vhosts?owner=4">`)
+	if body := b.do("GET", "/vhosts?q=nothing-here", nil).Body.String(); !strings.Contains(body, "No vhosts match.") {
+		t.Error("an empty search does not say nothing matched")
+	}
+}
+
+func TestVhostsPagePages(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		var list []ops.VhostView
+		for i := 1; i <= 120; i++ {
+			list = append(list, ops.VhostView{ID: fmt.Sprintf("v%05d", i), OwnerID: 3, PHPVersion: "8.3", Status: "active", Primary: fmt.Sprintf("site%d.example.com", i)})
+		}
+		return list, nil
+	})
+	body := b.do("GET", "/vhosts?status=active&page=3", nil).Body.String()
+	if !strings.Contains(body, `<a href="/vhosts/v00101">`) || strings.Contains(body, `<a href="/vhosts/v00100">`) || !strings.Contains(body, `<a href="/vhosts/v00120">`) {
+		t.Error("page 3 does not hold vhosts 101 to 120")
+	}
+	wantBody(t, body, `value="3" aria-label="Page number"> of 3</label>`, `<span class="muted">120 vhosts</span>`,
+		`<a class="step" href="/vhosts?page=2&amp;status=active" rel="prev" title="Previous">`,
+		`<input type="hidden" name="status" value="active">`, `<input type="hidden" name="next" value="/vhosts?page=3&amp;status=active">`)
+}
+
+func TestOwnerVhostsPageHasNoOwnerFilter(t *testing.T) {
+	h, b := vhostBrowser(t)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com"}}, nil
+	})
+	body := b.do("GET", "/vhosts", nil).Body.String()
+	if strings.Contains(body, `name="owner"`) || strings.Contains(body, `<th class="wide-only">Owner</th>`) || !strings.Contains(body, `<input type="search" name="q"`) {
+		t.Errorf("an owner's vhost list:\n%s", body)
 	}
 }
 
@@ -2250,7 +2325,7 @@ func TestAuditLogFilter(t *testing.T) {
 		`<a class="step" href="/admin/audit?page=3&amp;q=shop.example.com&amp;result=failed&amp;user=`+user+`" rel="next" title="Older">`,
 		`<a class="step" href="/admin/audit?q=shop.example.com&amp;result=failed&amp;user=`+user+`" rel="prev" title="Newer">`,
 		`<option value="root">root</option>`, `>root-admin (admin)</option>`,
-		`<input type="hidden" name="q" value="shop.example.com"><input type="hidden" name="user" value="`+user+`"><input type="hidden" name="result" value="failed">`)
+		`<input type="hidden" name="q" value="shop.example.com"><input type="hidden" name="result" value="failed"><input type="hidden" name="user" value="`+user+`">`)
 
 	counted = nil
 	b.do("GET", "/admin/audit?user=root&result=maybe", nil)

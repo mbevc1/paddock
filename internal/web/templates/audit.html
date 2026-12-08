@@ -1,12 +1,12 @@
 {{define "content"}}{{$d := .Data}}
 <h1>Audit log</h1>
-<form method="get" action="/admin/audit" class="grid audit-filter" role="search">
+<form method="get" action="/admin/audit" class="grid list-filter" role="search">
   <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" placeholder="operation, domain or job"></label>
   <label>User <select name="user"><option value="">Anyone</option>{{range $d.Users}}<option value="{{.Value}}"{{if eq .Value $d.User}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
   <label>Result <select name="result"><option value="">Any</option><option value="ok"{{if eq $d.Result "ok"}} selected{{end}}>Succeeded</option><option value="failed"{{if eq $d.Result "failed"}} selected{{end}}>Failed</option></select></label>
-  <div class="buttons"><button type="submit">Find</button>{{if $d.Filtered}} <a class="button secondary" href="/admin/audit">Clear</a>{{end}}</div>
+  <div class="buttons"><button type="submit">Find</button>{{if $d.Pager.Filtered}} <a class="button secondary" href="/admin/audit">Clear</a>{{end}}</div>
 </form>
-{{template "audit-pager" $d}}
+{{template "pager" $d.Pager}}
 <section class="flush">
 <table class="audit">
   <thead><tr><th>Time</th><th>Operation</th><th>Arguments</th><th>Result</th></tr></thead>
@@ -15,21 +15,8 @@
     <td>{{.Op}}<br><small>{{if .ActorFilter}}<a class="muted" href="{{$d.UserURL .ActorFilter}}" title="Entries by {{.Actor}}">{{.Actor}}</a>{{else}}<span class="muted">{{.Actor}}</span>{{end}}</small></td>
     <td class="wrap">{{range .Args}}<code>{{.}}</code> {{end}}</td>
     <td>{{if .Job}}<span title="job {{.Job}}">job </span>{{end}}<span class="badge {{if .OK}}active{{else}}failed{{end}}">{{.Result}}</span></td>
-  </tr>{{else}}<tr><td colspan="4">{{if $d.Filtered}}No entries match.{{else}}No entries.{{end}}</td></tr>{{end}}</tbody>
+  </tr>{{else}}<tr><td colspan="4">{{if $d.Pager.Filtered}}No entries match.{{else}}No entries.{{end}}</td></tr>{{end}}</tbody>
 </table>
 </section>
-{{template "audit-pager" $d}}
+{{template "pager" $d.Pager}}
 {{end}}
-{{define "audit-pager"}}{{if gt .Pages 1}}
-<nav class="pager" aria-label="Audit log pages">
-  <span class="steps">{{if gt .Page 1}}<a class="step" href="{{.PageURL 1}}" title="Newest">{{template "pager-icon" "first"}}<span class="visually-hidden">Newest</span></a><a class="step" href="{{.PageURL (sub .Page 1)}}" rel="prev" title="Newer">{{template "pager-icon" "prev"}}<span class="visually-hidden">Newer</span></a>{{else}}<span class="step" aria-disabled="true" title="Newest">{{template "pager-icon" "first"}}<span class="visually-hidden">Newest</span></span><span class="step" aria-disabled="true" title="Newer">{{template "pager-icon" "prev"}}<span class="visually-hidden">Newer</span></span>{{end}}</span>
-  <form method="get" action="/admin/audit" class="inline page-jump">
-    {{with .Query}}<input type="hidden" name="q" value="{{.}}">{{end}}{{with .User}}<input type="hidden" name="user" value="{{.}}">{{end}}{{with .Result}}<input type="hidden" name="result" value="{{.}}">{{end}}
-    <label class="check small"><span class="wide-only">Page</span> <input class="small" type="number" name="page" min="1" max="{{.Pages}}" value="{{.Page}}" aria-label="Page number"> of {{.Pages}}</label>
-    <button type="submit" class="secondary small">Go</button>
-  </form>
-  <span class="steps">{{if lt .Page .Pages}}<a class="step" href="{{.PageURL (add .Page 1)}}" rel="next" title="Older">{{template "pager-icon" "next"}}<span class="visually-hidden">Older</span></a><a class="step" href="{{.PageURL .Pages}}" title="Oldest">{{template "pager-icon" "last"}}<span class="visually-hidden">Oldest</span></a>{{else}}<span class="step" aria-disabled="true" title="Older">{{template "pager-icon" "next"}}<span class="visually-hidden">Older</span></span><span class="step" aria-disabled="true" title="Oldest">{{template "pager-icon" "last"}}<span class="visually-hidden">Oldest</span></span>{{end}}</span>
-  <span class="muted">{{.Total}} entries</span>
-</nav>
-{{else if .Filtered}}<p class="muted">{{.Total}} {{if eq .Total 1}}entry matches{{else}}entries match{{end}}.</p>{{end}}{{end}}
-{{define "pager-icon"}}<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">{{if eq . "first"}}<path d="M17 18l-6-6 6-6M7 6v12"/>{{else if eq . "prev"}}<path d="M15 18l-6-6 6-6"/>{{else if eq . "next"}}<path d="M9 18l6-6-6-6"/>{{else}}<path d="M7 18l6-6-6-6M17 6v12"/>{{end}}</svg>{{end}}

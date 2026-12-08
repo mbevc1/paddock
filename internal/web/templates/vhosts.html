@@ -1,21 +1,32 @@
-{{define "content"}}
+{{define "content"}}{{$d := .Data}}
 <div class="page-head">
   <h1>Vhosts</h1>
   {{if .Can "vhost.manage"}}<div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div>{{end}}
 </div>
-{{with .Data.Status}}<p class="muted">Showing {{.}} vhosts. <a href="/vhosts">Show all</a></p>{{end}}
-{{if and .Data.AdminView .Data.Locked}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to manage, suspend or resume vhosts.</p>{{end}}
-{{$next := "/vhosts"}}{{with .Data.Status}}{{$next = printf "/vhosts?status=%s" .}}{{end}}
+{{if and $d.AdminView $d.Locked}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to see owner names and to manage, suspend or resume vhosts.</p>{{end}}
+{{if $d.Any}}
+<form method="get" action="/vhosts" class="grid list-filter" role="search">
+  <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" placeholder="{{if $d.AdminView}}domain, alias, vhost ID or owner{{else}}domain, alias or vhost ID{{end}}"></label>
+  {{if $d.AdminView}}<label>Owner <select name="owner"><option value="">Any owner</option>{{range $d.Owners}}<option value="{{.Value}}"{{if eq .Value $d.Owner}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
+  <label{{if not $d.AdminView}} class="full"{{end}}>Status <select name="status"><option value="">Any status</option><option value="active"{{if eq $d.Status "active"}} selected{{end}}>Active</option><option value="suspended"{{if eq $d.Status "suspended"}} selected{{end}}>Suspended or disabled</option><option value="other"{{if eq $d.Status "other"}} selected{{end}}>Creating, deleting or failed</option></select></label>
+  <div class="buttons"><button type="submit">Find</button>{{if $d.Pager.Filtered}} <a class="button secondary" href="/vhosts">Clear</a>{{end}}</div>
+</form>
+{{template "pager" $d.Pager}}
+{{end}}
+{{$next := $d.Pager.URL $d.Pager.Page}}
 <section class="flush">
 <table>
-  <thead><tr><th>Domain</th><th class="wide-only">PHP</th><th>Status</th><th class="wide-only">Backups</th><th></th></tr></thead>
+  <thead><tr><th>Domain</th>{{if $d.AdminView}}<th class="wide-only">Owner</th>{{end}}<th class="wide-only">PHP</th><th>Status</th><th class="wide-only">Backups</th><th></th></tr></thead>
   <tbody>
-  {{range $v := .Data.Vhosts}}<tr{{with (index $.Data.Backups $v.ID).Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code></td><td class="wide-only">{{template "vhost-php" $v}}</td>
-    <td>{{template "vhost-status" $v}}{{with $.Data.Backups}}<span class="narrow-only"><br>{{template "backup-badge" (index . $v.ID)}}</span>{{end}}</td>
-    <td class="wide-only">{{template "backup-cell" (index $.Data.Backups $v.ID)}}</td>
-    <td class="row-actions">{{template "vhost-actions" (vhostRow $ $v $.Data.AdminView $.Data.Locked $next)}}</td></tr>
-  {{else}}<tr><td colspan="5" class="muted">{{if .Data.Status}}No {{.Data.Status}} vhosts.{{else}}No vhosts yet.{{end}}</td></tr>{{end}}
+  {{range $v := $d.Vhosts}}<tr{{with (index $d.Backups $v.ID).Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code>{{if $d.AdminView}}<span class="narrow-only"><br><small>{{with index $d.OwnerNames $v.OwnerID}}<a href="/admin/owners/{{$v.OwnerID}}">{{.}}</a>{{else}}<span class="muted">owner {{$v.OwnerID}}</span>{{end}}</small></span>{{end}}</td>
+    {{if $d.AdminView}}<td class="wide-only">{{with index $d.OwnerNames $v.OwnerID}}<a href="/admin/owners/{{$v.OwnerID}}">{{.}}</a>{{else}}<span class="muted">owner {{$v.OwnerID}}</span>{{end}}</td>{{end}}
+    <td class="wide-only">{{template "vhost-php" $v}}</td>
+    <td>{{template "vhost-status" $v}}{{with $d.Backups}}<span class="narrow-only"><br>{{template "backup-badge" (index . $v.ID)}}</span>{{end}}</td>
+    <td class="wide-only">{{template "backup-cell" (index $d.Backups $v.ID)}}</td>
+    <td class="row-actions">{{template "vhost-actions" (vhostRow $ $v $d.AdminView $d.Locked $next)}}</td></tr>
+  {{else}}<tr><td colspan="{{if $d.AdminView}}6{{else}}5{{end}}" class="muted">{{if $d.Pager.Filtered}}No vhosts match.{{else}}No vhosts yet.{{end}}</td></tr>{{end}}
   </tbody>
 </table>
 </section>
+{{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
 {{end}}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"io"
 	"mime"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/mbevc1/paddock/internal/mariadb"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
+	"golang.org/x/net/idna"
 )
 
 var jobIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -140,7 +142,7 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request) {
 			redirectFlash(w, r, next, "Done.")
 			return
 		}
-		w.Header().Set("HX-Redirect", next+"?flash="+url.QueryEscape("Done."))
+		w.Header().Set("HX-Redirect", withFlash(next, "Done."))
 	}
 	s.render(w, r, http.StatusOK, "job.html", Page{Title: "Working", Data: JobData{ID: id, Next: next, Job: v, Done: done}})
 }
@@ -191,12 +193,53 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 // is an admin not acting as an owner, who suspends and resumes rather than disables; Locked
 // says the admin window is closed, so those actions are hidden.
 type VhostsData struct {
-	Vhosts    []ops.VhostView
-	Status    state.VhostStatus
-	AdminView bool
-	Locked    bool
+	// Vhosts is the page of vhosts that match the filter.
+	Vhosts []ops.VhostView
+	// Query, Owner and Status are the filter as the form sends it.
+	Query, Owner, Status string
+	// Owners are the owner filter's choices and OwnerNames names owners, for an admin.
+	Owners     []VhostOwner
+	OwnerNames map[int64]string
+	AdminView  bool
+	Locked     bool
 	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
 	Backups map[string]ops.BackupItemView
+	Pager   Pager
+	// Any reports whether the caller has vhosts at all, before the filter.
+	Any bool
+}
+
+// VhostOwner is one choice of the vhosts page's owner filter.
+type VhostOwner struct {
+	Value, Label string
+}
+
+// vhostPageSize is how many vhosts one page of the list shows.
+const vhostPageSize = 50
+
+// vhostStatuses are the status filter's values; "other" covers creating, deleting and failed.
+var vhostStatuses = map[string]func(ops.VhostView) bool{
+	"active":    func(v ops.VhostView) bool { return v.Status == state.VhostActive },
+	"suspended": func(v ops.VhostView) bool { return v.Status == state.VhostSuspended },
+	"other": func(v ops.VhostView) bool {
+		return v.Status != state.VhostActive && v.Status != state.VhostSuspended
+	},
+}
+
+// vhostMatches reports whether the search text, lowercased, appears in the vhost's domains,
+// ID, redirect target or owner name. ascii is the text's IDNA ASCII form, when it differs.
+func vhostMatches(v ops.VhostView, owner, text, ascii string) bool {
+	fields := append([]string{v.Primary, v.ID, owner}, v.Aliases...)
+	if v.Redirect != nil {
+		fields = append(fields, v.Redirect.URL)
+	}
+	for _, f := range fields {
+		f = strings.ToLower(f)
+		if strings.Contains(f, text) || (ascii != "" && strings.Contains(f, ascii)) {
+			return true
+		}
+	}
+	return false
 }
 
 // backupSummary returns the backup status of the vhosts the caller sees, of one owner when an
@@ -221,23 +264,71 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := identityFrom(r)
-	d := VhostsData{Vhosts: list, AdminView: id.Admin() && id.Impersonating() == 0, Backups: s.backupSummary(r, 0)}
+	q := r.URL.Query()
+	d := VhostsData{AdminView: id.Admin() && id.Impersonating() == 0, Backups: s.backupSummary(r, 0), Any: len(list) > 0,
+		Query: strings.TrimSpace(q.Get("q")), OwnerNames: map[int64]string{}}
 	if d.AdminView {
-		locked, err := s.adminLocked(r)
-		if err != nil {
+		var owners []ops.OwnerView
+		err := s.adminCall(r, "owner.list", struct{}{}, &owners)
+		switch {
+		case adminWindowClosed(err):
+			d.Locked = true
+		case err != nil:
 			s.agentFailed(w, r, "/dashboard", err)
 			return
 		}
-		d.Locked = locked
-	}
-	if st := state.VhostStatus(r.URL.Query().Get("status")); st == state.VhostActive || st == state.VhostSuspended {
-		d.Status, d.Vhosts = st, nil
+		for _, o := range owners {
+			d.OwnerNames[o.ID] = o.Name
+		}
+		seen := map[int64]bool{}
 		for _, v := range list {
-			if v.Status == st {
-				d.Vhosts = append(d.Vhosts, v)
+			seen[v.OwnerID] = true
+		}
+		for _, o := range owners {
+			seen[o.ID] = true
+		}
+		ids := make([]int64, 0, len(seen))
+		for oid := range seen {
+			ids = append(ids, oid)
+		}
+		slices.SortFunc(ids, func(a, b int64) int {
+			return cmp.Or(cmp.Compare(strings.ToLower(d.OwnerNames[a]), strings.ToLower(d.OwnerNames[b])), cmp.Compare(a, b))
+		})
+		for _, oid := range ids {
+			label := d.OwnerNames[oid]
+			if label == "" {
+				label = "owner " + strconv.FormatInt(oid, 10)
 			}
+			d.Owners = append(d.Owners, VhostOwner{Value: strconv.FormatInt(oid, 10), Label: label})
+		}
+		if oid, err := strconv.ParseInt(q.Get("owner"), 10, 64); err == nil && seen[oid] {
+			d.Owner = q.Get("owner")
 		}
 	}
+	if _, ok := vhostStatuses[q.Get("status")]; ok {
+		d.Status = q.Get("status")
+	}
+
+	text := strings.ToLower(d.Query)
+	ascii, err := idna.ToASCII(text)
+	if err != nil || ascii == text {
+		ascii = ""
+	}
+	var matched []ops.VhostView
+	for _, v := range list {
+		switch {
+		case d.Owner != "" && strconv.FormatInt(v.OwnerID, 10) != d.Owner,
+			d.Status != "" && !vhostStatuses[d.Status](v),
+			text != "" && !vhostMatches(v, d.OwnerNames[v.OwnerID], text, ascii):
+			continue
+		}
+		matched = append(matched, v)
+	}
+	page, _ := strconv.Atoi(q.Get("page"))
+	d.Pager = newPager("/vhosts", filterValues("q", d.Query, "owner", d.Owner, "status", d.Status), page, len(matched), vhostPageSize)
+	d.Pager.Label, d.Pager.Noun, d.Pager.One = "Vhost pages", "vhosts", "vhost"
+	start := d.Pager.Offset(vhostPageSize)
+	d.Vhosts = matched[start:min(start+vhostPageSize, len(matched))]
 	s.render(w, r, http.StatusOK, "vhosts.html", Page{Title: "Vhosts", Data: d, Error: r.URL.Query().Get("error")})
 }
 
@@ -542,9 +633,15 @@ func (s *Server) enableVhost(w http.ResponseWriter, r *http.Request) {
 	s.startJob(w, r, "vhost.enable", ops.VhostIDArgs{VhostID: r.PathValue("id")}, back, back)
 }
 
+// deleteVhost returns to the list the delete came from, or to the vhosts list: the vhost's own
+// pages are gone once the delete finishes.
 func (s *Server) deleteVhost(w http.ResponseWriter, r *http.Request) {
 	args := ops.VhostDeleteArgs{VhostID: r.PathValue("id"), Confirm: strings.TrimSpace(r.PostFormValue("confirm"))}
-	s.startJob(w, r, "vhost.delete", args, formNext(r, vhostPath(r)), "/vhosts")
+	done := "/vhosts"
+	if next := formNext(r, ""); next == "/dashboard" || next == "/vhosts" || strings.HasPrefix(next, "/vhosts?") {
+		done = next
+	}
+	s.startJob(w, r, "vhost.delete", args, formNext(r, vhostPath(r)), done)
 }
 
 // formNext returns the local page a form asks to return to, or def when it names none.
