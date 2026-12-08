@@ -87,12 +87,12 @@ func (h *Host) slowLogFile(ctx context.Context) (bool, string, error) {
 	return vals["slow_query_log"] == "ON", file, nil
 }
 
-// openSlowLog opens the log for flag without following a link in its path.
-func (h *Host) openSlowLog(file string, flag int) (*os.File, os.FileInfo, error) {
+// openLogFile opens a regular file for flag without following a link in its path.
+func (h *Host) openLogFile(file string, flag int) (*os.File, os.FileInfo, error) {
 	if err := h.FS.noLinksIn(path.Dir(file), false); err != nil {
 		return nil, nil, err
 	}
-	f, err := os.OpenFile(h.FS.hostPath(file), flag|syscall.O_NOFOLLOW, 0) // #nosec G304 -- the path lies in MariaDB's data directory and no link is followed.
+	f, err := os.OpenFile(h.FS.hostPath(file), flag|syscall.O_NOFOLLOW, 0) // #nosec G304 -- callers pass a fixed path or one checked to lie in MariaDB's data directory, and no link is followed.
 	if err != nil {
 		return nil, nil, err
 	}
@@ -116,7 +116,7 @@ func (h *Host) readSlowLog(ctx context.Context) (DBSlowLog, error) {
 		return DBSlowLog{}, h.applyFailed("finding the slow query log", err)
 	}
 	v := DBSlowLog{Enabled: enabled, File: file, Entries: []SlowQuery{}}
-	f, fi, err := h.openSlowLog(file, os.O_RDONLY)
+	f, fi, err := h.openLogFile(file, os.O_RDONLY)
 	if os.IsNotExist(err) {
 		return v, nil
 	}
@@ -220,7 +220,7 @@ func (h *Host) trimSlowLog(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	f, fi, err := h.openSlowLog(file, os.O_WRONLY)
+	f, fi, err := h.openLogFile(file, os.O_WRONLY)
 	if os.IsNotExist(err) {
 		return nil
 	}

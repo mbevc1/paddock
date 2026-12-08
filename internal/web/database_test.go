@@ -217,3 +217,30 @@ func TestDatabaseSlowLog(t *testing.T) {
 		t.Error("a stopped server's page shows the slow log")
 	}
 }
+
+func TestDatabasePageShowsTheErrorLog(t *testing.T) {
+	st := ops.DBServerStatus{Version: "10.11.10", Service: ops.UnitActive, Reachable: true}
+	h, b := databaseHarness(t, st, []string{})
+	h.agent.on("db.server.log", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerLog{Lines: []string{}, ErrorLogFile: "/var/log/mariadb/mariadb.log", ErrorLogRead: true,
+			ErrorLog: []string{"2026-12-08 18:09:19 0 [Note] Server socket created on IP: '127.0.0.1'.", "2026-12-08 18:09:20 0 [Note] mariadbd: ready for connections."}}, nil
+	})
+	body := b.do("GET", "/admin/database", nil).Body.String()
+	wantBody(t, body, "The last 2 lines of <code>/var/log/mariadb/mariadb.log</code>.",
+		"2026-12-08 18:09:20 0 [Note] mariadbd: ready for connections.", "Server socket created on IP: &#39;127.0.0.1&#39;.")
+	if strings.Contains(body, "The journal holds nothing") {
+		t.Error("an empty journal is mentioned next to the error log")
+	}
+
+	h.agent.on("db.server.log", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerLog{Lines: []string{"2026-12-08T18:09:00+0000 host systemd[1]: mariadb.service: Failed with result 'exit-code'."},
+			ErrorLogFile: "/var/log/mariadb/mariadb.log"}, nil
+	})
+	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), "The agent could not read <code>/var/log/mariadb/mariadb.log</code>.",
+		"The last 1 lines of <code>mariadb.service</code>'s journal.", "Failed with result &#39;exit-code&#39;.")
+
+	h.agent.on("db.server.log", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerLog{Lines: []string{}, ErrorLogFile: "/var/log/mariadb/mariadb.log", ErrorLogRead: true}, nil
+	})
+	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), "<code>/var/log/mariadb/mariadb.log</code> is empty or missing.")
+}

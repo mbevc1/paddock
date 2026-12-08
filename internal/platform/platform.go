@@ -30,6 +30,8 @@ type Platform struct {
 	RemiReleaseURL string
 	// MariaDBModule is the dnf argv that enables MariaDB 10.11; empty when no module is needed.
 	MariaDBModule []string
+	// MariaDBErrorLog is the error log the mariadb-server package's configuration names.
+	MariaDBErrorLog string
 	// BasePackages are the host packages Paddock depends on.
 	BasePackages []string
 }
@@ -100,10 +102,11 @@ func ForMajor(major int) (Platform, error) {
 	switch major {
 	case 9:
 		return Platform{
-			Major:          9,
-			RepoPath:       "el9",
-			RemiReleaseURL: "https://rpms.remirepo.net/enterprise/remi-release-9.rpm",
-			MariaDBModule:  []string{"dnf", "-y", "module", "enable", "mariadb:10.11"},
+			Major:           9,
+			RepoPath:        "el9",
+			RemiReleaseURL:  "https://rpms.remirepo.net/enterprise/remi-release-9.rpm",
+			MariaDBModule:   []string{"dnf", "-y", "module", "enable", "mariadb:10.11"},
+			MariaDBErrorLog: "/var/log/mariadb/mariadb.log",
 			BasePackages: []string{
 				"httpd", "mod_ssl", "mod_md", "mariadb-server", "fail2ban", "nftables",
 				"xfsprogs", "policycoreutils-python-utils", "openssh-server",

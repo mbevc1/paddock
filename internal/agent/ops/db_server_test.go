@@ -2,6 +2,9 @@ package ops
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -100,6 +103,49 @@ func TestDBServerLogWithNoEntries(t *testing.T) {
 
 	e.run.On(journalctl, "--unit="+mariadbUnit).Fail("Failed to open journal: Permission denied")
 	wantCode(t, e.client(0).Call(context.Background(), "db.server.log", nil, "", struct{}{}, &log), api.CodeApplyFailed)
+}
+
+func TestDBServerErrorLog(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	e.run.On(journalctl, "--unit="+mariadbUnit).Return(system.Result{Stdout: []byte("2026-12-04T03:00:00+0000 host systemd[1]: Started MariaDB.\n")}, nil)
+	var log DBServerLog
+	if err := e.client(0).Call(ctx, "db.server.log", nil, "", struct{}{}, &log); err != nil {
+		t.Fatal(err)
+	}
+	if log.ErrorLogFile != "/var/log/mariadb/mariadb.log" || !log.ErrorLogRead || len(log.ErrorLog) != 0 || len(log.Lines) != 1 {
+		t.Errorf("a missing error log = %+v", log)
+	}
+
+	dir := filepath.Join(e.root, "var/log/mariadb")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for i := 1; i <= dbLogRows+50; i++ {
+		fmt.Fprintf(&b, "2026-12-08 18:%02d:00 0 [Note] line %d\n", i%60, i)
+	}
+	b.WriteString(strings.Repeat("x", maxLogLine+10) + "\n")
+	if err := os.WriteFile(filepath.Join(dir, "mariadb.log"), []byte(b.String()), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.client(0).Call(ctx, "db.server.log", nil, "", struct{}{}, &log); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(log.ErrorLog); n != dbLogRows || !strings.HasSuffix(log.ErrorLog[n-2], "line 150") || len(log.ErrorLog[n-1]) != maxLogLine+3 {
+		t.Errorf("error log = %d lines, last %q", n, log.ErrorLog[max(0, n-2):])
+	}
+
+	if err := os.Remove(filepath.Join(dir, "mariadb.log")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(e.root, "etc/passwd"), filepath.Join(dir, "mariadb.log")); err != nil {
+		t.Fatal(err)
+	}
+	log = DBServerLog{}
+	if err := e.client(0).Call(ctx, "db.server.log", nil, "", struct{}{}, &log); err != nil || log.ErrorLogRead || len(log.ErrorLog) != 0 || len(log.Lines) != 1 {
+		t.Errorf("an error log behind a link = %+v, %v", log, err)
+	}
 }
 
 func TestDBServerRestart(t *testing.T) {

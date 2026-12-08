@@ -117,9 +117,15 @@
 <section>
   <h2>Log</h2>
   {{if not $d.LogOK}}<p class="muted">The agent could not read MariaDB's journal.</p>
-  {{else}}{{with $d.Log}}<p class="muted">The last {{len .}} lines of <code>mariadb.service</code>'s journal.</p>
+  {{else}}{{$l := $d.Log}}
+  {{with $l.ErrorLogFile}}{{if not $l.ErrorLogRead}}<p class="muted">The agent could not read <code>{{.}}</code>.</p>
+  {{else}}{{with $l.ErrorLog}}<p class="muted">The last {{len .}} lines of <code>{{$l.ErrorLogFile}}</code>.</p>
   <pre class="log"><code>{{range .}}{{.}}
 {{end}}</code></pre>
-  {{else}}<p class="muted">The journal holds nothing for <code>mariadb.service</code>.</p>{{end}}{{end}}
+  {{else}}<p class="muted"><code>{{.}}</code> is empty or missing.</p>{{end}}{{end}}{{end}}
+  {{with $l.Lines}}<p class="muted">The last {{len .}} lines of <code>mariadb.service</code>'s journal.</p>
+  <pre class="log"><code>{{range .}}{{.}}
+{{end}}</code></pre>
+  {{else}}{{if not $l.ErrorLogFile}}<p class="muted">The journal holds nothing for <code>mariadb.service</code>.</p>{{end}}{{end}}{{end}}
 </section>
 {{end}}
