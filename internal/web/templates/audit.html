@@ -1,7 +1,7 @@
 {{define "content"}}{{$d := .Data}}
 <h1>Audit log</h1>
-<form method="get" action="/admin/audit" class="grid list-filter" role="search">
-  <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" placeholder="operation, domain or job"></label>
+<form method="get" action="/admin/audit" class="grid list-filter" role="search" data-filter>
+  <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" autocomplete="off" placeholder="operation, domain or job"></label>
   <label>User <select name="user"><option value="">Anyone</option>{{range $d.Users}}<option value="{{.Value}}"{{if eq .Value $d.User}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
   <label>Result <select name="result"><option value="">Any</option><option value="ok"{{if eq $d.Result "ok"}} selected{{end}}>Succeeded</option><option value="failed"{{if eq $d.Result "failed"}} selected{{end}}>Failed</option></select></label>
   <div class="buttons"><button type="submit">Find</button>{{if $d.Pager.Filtered}} <a class="button secondary" href="/admin/audit">Clear</a>{{end}}</div>
