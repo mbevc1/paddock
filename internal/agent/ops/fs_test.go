@@ -189,14 +189,82 @@ func TestHostFSTail(t *testing.T) {
 	f, _ := testFS(t)
 	me := os.Getuid()
 	writeLog(t, f, "v00001/logs/error.log", "one\ntwo\nthree\n")
-	if got, cut, err := f.Tail(BaseWWW, "v00001/logs/error.log", me, 1024); err != nil || cut || string(got) != "one\ntwo\nthree\n" {
-		t.Errorf("whole file = %q, %v, %v", got, cut, err)
+	if got, cut, pos, err := f.Tail(BaseWWW, "v00001/logs/error.log", me, 1024); err != nil || cut || string(got) != "one\ntwo\nthree\n" || pos.Offset != 14 || pos.Inode == 0 {
+		t.Errorf("whole file = %q, %v, %+v, %v", got, cut, pos, err)
 	}
-	if got, cut, err := f.Tail(BaseWWW, "v00001/logs/error.log", me, 8); err != nil || !cut || string(got) != "three\n" {
+	if got, cut, _, err := f.Tail(BaseWWW, "v00001/logs/error.log", me, 8); err != nil || !cut || string(got) != "three\n" {
 		t.Errorf("tail starts at a whole line: %q, %v, %v", got, cut, err)
 	}
-	if got, cut, err := f.Tail(BaseWWW, "v00001/logs/missing.log", me, 1024); err != nil || cut || got != nil {
-		t.Errorf("missing file = %q, %v, %v", got, cut, err)
+	if got, cut, pos, err := f.Tail(BaseWWW, "v00001/logs/missing.log", me, 1024); err != nil || cut || got != nil || pos != (LogPos{}) {
+		t.Errorf("missing file = %q, %v, %+v, %v", got, cut, pos, err)
+	}
+	writeLog(t, f, "v00001/logs/php-error.log", "done\nhalf")
+	if _, _, pos, err := f.Tail(BaseWWW, "v00001/logs/php-error.log", me, 1024); err != nil || pos.Offset != 5 {
+		t.Errorf("a line being written is read again: %+v, %v", pos, err)
+	}
+}
+
+func TestHostFSReadAfter(t *testing.T) {
+	f, _ := testFS(t)
+	me := os.Getuid()
+	p := writeLog(t, f, "v00001/logs/access.log", "a\nb\n")
+	_, _, pos, err := f.Tail(BaseWWW, "v00001/logs/access.log", me, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(pos LogPos, limit int64) LogRead {
+		t.Helper()
+		got, err := f.ReadAfter(BaseWWW, "v00001/logs/access.log", me, pos, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := read(pos, 1024); got.Data != nil || got.Next != pos || got.Rotated || got.Skipped {
+		t.Errorf("nothing new = %+v", got)
+	}
+	appendLog := func(s string) {
+		t.Helper()
+		file, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if _, err := file.WriteString(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendLog("c\nd")
+	got := read(pos, 1024)
+	if string(got.Data) != "c\n" || got.Next.Offset != 6 || got.Rotated || got.Skipped {
+		t.Errorf("a new line and half of one = %+v", got)
+	}
+	appendLog("\n")
+	if again := read(got.Next, 1024); string(again.Data) != "d\n" || again.Next.Offset != 8 {
+		t.Errorf("the finished line = %+v", again)
+	}
+	appendLog("eeee\nffff\ngggg\n")
+	if got := read(LogPos{Inode: pos.Inode, Offset: 8}, 8); string(got.Data) != "gggg\n" || !got.Skipped || got.Next.Offset != 23 {
+		t.Errorf("more than the limit = %+v", got)
+	}
+
+	// logrotate's create mode renames the log, so the new one gets another inode.
+	if err := os.Rename(p, p+".1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(pos, 1024); got.Data != nil || got.Next != (LogPos{}) || !got.Rotated {
+		t.Errorf("a log moved away = %+v", got)
+	}
+	writeLog(t, f, "v00001/logs/access.log", "new\n")
+	if got := read(pos, 1024); string(got.Data) != "new\n" || !got.Rotated || got.Next.Inode == 0 || got.Next.Offset != 4 {
+		t.Errorf("a rotated log = %+v", got)
+	}
+	if got := read(LogPos{}, 1024); string(got.Data) != "new\n" || got.Rotated {
+		t.Errorf("a log that did not exist before = %+v", got)
+	}
+	cut, err := f.ReadAfter(BaseWWW, "v00001/logs/access.log", me, LogPos{Inode: read(LogPos{}, 1024).Next.Inode, Offset: 99}, 1024)
+	if err != nil || string(cut.Data) != "new\n" || !cut.Rotated {
+		t.Errorf("a log cut shorter = %+v, %v", cut, err)
 	}
 }
 
@@ -217,11 +285,17 @@ func TestHostFSTailRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"v00001/logs/error.log", "v00001/logs/php-error.log", "v00001/logs/php-fpm.log"} {
-		if got, _, err := f.Tail(BaseWWW, rel, me, 1024); err == nil {
+		if got, _, _, err := f.Tail(BaseWWW, rel, me, 1024); err == nil {
 			t.Errorf("%s was read: %q", rel, got)
 		}
+		if got, err := f.ReadAfter(BaseWWW, rel, me, LogPos{}, 1024); err == nil {
+			t.Errorf("%s was read after a position: %q", rel, got.Data)
+		}
 	}
-	if got, _, err := f.Tail(BaseWWW, "v00001/logs/access.log", me+1, 1024); err == nil {
+	if got, _, _, err := f.Tail(BaseWWW, "v00001/logs/access.log", me+1, 1024); err == nil {
 		t.Errorf("a file owned by another user was read: %q", got)
+	}
+	if got, err := f.ReadAfter(BaseWWW, "v00001/logs/access.log", me+1, LogPos{}, 1024); err == nil {
+		t.Errorf("a file owned by another user was read after a position: %q", got.Data)
 	}
 }

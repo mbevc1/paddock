@@ -101,3 +101,120 @@ document.querySelectorAll("form.kind-form").forEach(function (form) {
   });
   show();
 });
+
+// Follow a log: stream its new lines into the page until the user stops, the server ends the
+// stream, or the session goes. Without script the page keeps its Refresh link.
+(function () {
+  "use strict";
+  var section = document.querySelector("section[data-follow]");
+  var button = document.querySelector("button[data-follow-toggle]");
+  if (!section || !button || !window.EventSource) {
+    return;
+  }
+  var status = section.querySelector("[data-follow-status]");
+  var maxLines = 2000;
+  var source = null;
+  var cursor = section.getAttribute("data-cursor");
+  var code = section.querySelector("pre.log code");
+
+  function setStatus(text) {
+    status.textContent = text;
+    status.hidden = text === "";
+  }
+
+  function stop(text) {
+    if (source) {
+      source.close();
+      source = null;
+    }
+    button.textContent = "Follow";
+    button.setAttribute("aria-pressed", "false");
+    setStatus(text);
+  }
+
+  // One node per line, so old lines can be dropped from the top.
+  function ensureLog() {
+    if (!code) {
+      var pre = document.createElement("pre");
+      pre.className = "log";
+      code = document.createElement("code");
+      pre.appendChild(code);
+      var empty = section.querySelector("[data-follow-empty]");
+      if (empty) {
+        empty.replaceWith(pre);
+      } else {
+        section.appendChild(pre);
+      }
+    } else if (code.childNodes.length === 1 && code.firstChild.nodeType === Node.TEXT_NODE) {
+      var lines = code.textContent.replace(/\n$/, "").split("\n");
+      code.textContent = "";
+      lines.forEach(function (l) { code.appendChild(document.createTextNode(l + "\n")); });
+    }
+    return code.parentNode;
+  }
+
+  function add(node) {
+    code.appendChild(node);
+    while (code.childNodes.length > maxLines) {
+      code.removeChild(code.firstChild);
+    }
+  }
+
+  function marker(text) {
+    var span = document.createElement("span");
+    span.className = "marker";
+    span.textContent = text + "\n";
+    return span;
+  }
+
+  function start() {
+    var pre = ensureLog();
+    pre.scrollTop = pre.scrollHeight;
+    var url = section.getAttribute("data-follow");
+    url += (url.indexOf("?") < 0 ? "?" : "&") + "cursor=" + encodeURIComponent(cursor);
+    source = new EventSource(url);
+    button.textContent = "Stop following";
+    button.setAttribute("aria-pressed", "true");
+    setStatus("Following: new lines appear as they are written.");
+    source.addEventListener("open", function () {
+      setStatus("Following: new lines appear as they are written.");
+    });
+    source.addEventListener("lines", function (ev) {
+      var d = JSON.parse(ev.data);
+      var atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+      cursor = ev.lastEventId || cursor;
+      if (d.rotated) {
+        add(marker("[the log was rotated; it continues from its start]"));
+      }
+      if (d.skipped) {
+        add(marker("[more lines arrived than one read takes; the oldest of them are left out]"));
+      }
+      d.lines.forEach(function (l) { add(document.createTextNode(l + "\n")); });
+      if (atEnd) {
+        pre.scrollTop = pre.scrollHeight;
+      }
+    });
+    source.addEventListener("end", function (ev) {
+      stop(JSON.parse(ev.data) + " Follow again to go on.");
+    });
+    source.addEventListener("failed", function (ev) {
+      stop(JSON.parse(ev.data));
+    });
+    source.addEventListener("error", function () {
+      if (source && source.readyState === EventSource.CLOSED) {
+        stop("Following stopped: the panel did not answer. Follow again to retry.");
+      } else if (source) {
+        setStatus("Reconnecting...");
+      }
+    });
+  }
+
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    if (source) {
+      stop("");
+    } else {
+      start();
+    }
+  });
+})();

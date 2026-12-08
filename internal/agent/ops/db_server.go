@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -200,13 +201,38 @@ func (h *Host) readServer(ctx context.Context, st *DBServerStatus, loads map[str
 
 // journal returns the last rows lines of unit's journal, each cut to maxLogLine bytes.
 func (h *Host) journal(ctx context.Context, unit string, rows int) ([]string, error) {
-	res, err := h.Run.Run(ctx, []string{journalctl, "--unit=" + unit, "--lines=" + strconv.Itoa(rows), "--no-pager",
-		"--output=short-iso", "--quiet"}, system.Opts{})
-	if err != nil {
-		return nil, err
+	lines, _, err := h.journalAfter(ctx, unit, "", rows)
+	return lines, err
+}
+
+// journalCursor matches the cursors journalctl --show-cursor prints, such as
+// "s=0123abcd;i=3;b=...;m=f4243;t=644cdabe28ec0;x=dc771fd2".
+var journalCursor = regexp.MustCompile(`^[a-z]=[0-9a-f]{1,64}(;[a-z]=[0-9a-f]{1,64}){0,9}$`)
+
+// journalAfter returns up to rows lines of unit's journal, each cut to maxLogLine bytes, and the
+// cursor after the last of them: the newest lines when after is empty, else the first lines after
+// that cursor. With nothing new the cursor stays after.
+func (h *Host) journalAfter(ctx context.Context, unit, after string, rows int) ([]string, string, error) {
+	argv := []string{journalctl, "--unit=" + unit, "--lines=" + strconv.Itoa(rows), "--no-pager",
+		"--output=short-iso", "--quiet", "--show-cursor"}
+	if after != "" {
+		if !journalCursor.MatchString(after) {
+			return nil, "", api.Errorf(api.CodeInvalidArgument, "bad log cursor")
+		}
+		argv = append(argv, "--after-cursor="+after)
 	}
-	lines := []string{}
+	res, err := h.Run.Run(ctx, argv, system.Opts{})
+	if err != nil {
+		return nil, "", err
+	}
+	lines, cursor := []string{}, after
 	for _, l := range strings.Split(strings.TrimRight(string(res.Stdout), "\n"), "\n") {
+		if c, ok := strings.CutPrefix(l, "-- cursor: "); ok {
+			if journalCursor.MatchString(c) {
+				cursor = c
+			}
+			continue
+		}
 		if l == "" {
 			continue
 		}
@@ -215,7 +241,7 @@ func (h *Host) journal(ctx context.Context, unit string, rows int) ([]string, er
 		}
 		lines = append(lines, l)
 	}
-	return lines, nil
+	return lines, cursor, nil
 }
 
 // DBServerRestart is what db.server.restart did: the version that answered afterwards.

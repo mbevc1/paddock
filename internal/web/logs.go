@@ -21,6 +21,15 @@ var logChoices = []LogChoice{
 
 var logLineChoices = []int{100, 200, 500, 1000}
 
+func validLogChoice(name string) bool {
+	for _, c := range logChoices {
+		if c.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // LogsData is what the logs page shows.
 type LogsData struct {
 	Vhost   ops.VhostDetail

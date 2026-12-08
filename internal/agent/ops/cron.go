@@ -56,10 +56,21 @@ type CronJobView struct {
 	ExitStatus int       `json:"exit_status"`
 }
 
-// CronLogView is the end of a job's journal.
+// CronLogView is the end of a job's journal, and the cursor cron.log.follow picks up at.
 type CronLogView struct {
-	Lines []string `json:"lines"`
+	Lines  []string `json:"lines"`
+	Cursor string   `json:"cursor,omitempty"`
 }
+
+// CronLogFollowArgs are the arguments of cron.log.follow: the job and the cursor that cron.log or
+// the previous follow returned, empty when the journal held nothing for the job.
+type CronLogFollowArgs struct {
+	CronJobRef
+	Cursor string `json:"cursor"`
+}
+
+// cronFollowRows bounds the lines one cron.log.follow returns; the rest wait for the next.
+const cronFollowRows = 200
 
 // registerCron adds cron.list, cron.create, cron.update, cron.delete, cron.run, and cron.log.
 func registerCron(r *agent.Registry, store *state.Store, h *Host) {
@@ -109,6 +120,16 @@ func registerCron(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return cronLog(ctx, store, h, c.Actor, args)
 	}})
+	follow := func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[CronLogFollowArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return followCronLog(ctx, store, h, c.Actor, args)
+	}
+	// A stream's first read is audited, so every stream leaves one entry; the reads after it are quiet.
+	r.Register(agent.Op{Name: "cron.log.follow.start", Class: agent.ClassOwner, Handler: follow})
+	r.Register(agent.Op{Name: "cron.log.follow", Class: agent.ClassOwner, Quiet: true, Handler: follow})
 }
 
 // cronJob validates a job's fields and returns it with its schedule in canonical form.
@@ -391,25 +412,54 @@ func unixProp(v string) time.Time {
 	return time.Unix(sec, 0).UTC()
 }
 
-func cronLog(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args CronJobRef) (CronLogView, error) {
-	sv, err := loadSite(ctx, store, actor, args.VhostID)
+// cronUnitOf returns the service unit of a job of a vhost the actor may see.
+func cronUnitOf(ctx context.Context, store *state.Store, actor *api.Actor, ref CronJobRef) (string, error) {
+	sv, err := loadSite(ctx, store, actor, ref.VhostID)
 	if err != nil {
-		return CronLogView{}, err
+		return "", err
 	}
 	jobs, err := store.ListCronJobs(ctx, sv.N)
 	if err != nil {
-		return CronLogView{}, err
+		return "", err
 	}
-	if _, err := findJob(jobs, args.JobID); err != nil {
-		return CronLogView{}, err
+	if _, err := findJob(jobs, ref.JobID); err != nil {
+		return "", err
 	}
 	v, err := renderedVhost(ctx, store, sv)
 	if err != nil {
+		return "", err
+	}
+	return v.CronUnit(ref.JobID) + ".service", nil
+}
+
+func cronLog(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args CronJobRef) (CronLogView, error) {
+	unit, err := cronUnitOf(ctx, store, actor, args)
+	if err != nil {
 		return CronLogView{}, err
 	}
-	lines, err := h.journal(ctx, v.CronUnit(args.JobID)+".service", cronLogRows)
+	lines, cursor, err := h.journalAfter(ctx, unit, "", cronLogRows)
 	if err != nil {
 		return CronLogView{}, h.applyFailed("reading the log of cron job "+strconv.FormatInt(args.JobID, 10), err)
 	}
-	return CronLogView{Lines: lines}, nil
+	return CronLogView{Lines: lines, Cursor: cursor}, nil
+}
+
+// followCronLog returns the job's journal lines after the cursor. A cursor the journal no longer
+// knows, such as one from entries since vacuumed, starts again at the newest lines. A read that
+// fails returns internal rather than apply_failed, since a follow runs every few seconds and each
+// apply_failed raises an event for the owner.
+func followCronLog(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args CronLogFollowArgs) (LogFollow, error) {
+	unit, err := cronUnitOf(ctx, store, actor, args.CronJobRef)
+	if err != nil {
+		return LogFollow{}, err
+	}
+	lines, cursor, err := h.journalAfter(ctx, unit, args.Cursor, cronFollowRows)
+	if api.AsError(err) != nil {
+		return LogFollow{}, err
+	}
+	if err != nil && args.Cursor != "" {
+		lines, cursor, err = h.journalAfter(ctx, unit, "", cronFollowRows)
+		return LogFollow{Lines: lines, Cursor: cursor, Rotated: true}, err
+	}
+	return LogFollow{Lines: lines, Cursor: cursor}, err
 }
