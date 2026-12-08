@@ -296,6 +296,8 @@ type OwnerData struct {
 	Reset       *PasswordReset
 	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
 	Backups map[string]ops.BackupItemView
+	// Certs holds each vhost's certificate by vhost ID; nil when they could not be read.
+	Certs map[string]CertPill
 	// Account is the owner's SFTP account; nil when it could not be read.
 	Account *OwnerAccountData
 	// LastLogins holds each user's most recent sign-in, by user ID.
@@ -320,6 +322,7 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 		return d, false
 	}
 	d.Backups = s.backupSummary(r, oid)
+	d.Certs = s.certSummary(r, oid)
 	if a, err := s.ownerAccountData(r, oid); err != nil {
 		s.log.Warn("reading the owner's SFTP account failed", "owner", oid, "err", err)
 	} else {
@@ -774,8 +777,10 @@ func certPill(c ops.CertStatus, now time.Time) (label, class string, problem boo
 		label = "issued, activating"
 	case c.NotAfter == nil:
 		label = "pending"
+	case !c.NotAfter.After(now):
+		label, class, problem = "expired "+c.NotAfter.UTC().Format(time.DateOnly), "failed", true
 	case c.NotAfter.Sub(now) < ops.CertWarnWindow:
-		label, class, problem = "expires "+c.NotAfter.UTC().Format(time.DateOnly), "failed", true
+		label, class, problem = "expires "+c.NotAfter.UTC().Format(time.DateOnly), "warn", true
 	default:
 		label, class = "valid until "+c.NotAfter.UTC().Format(time.DateOnly), "active"
 	}
@@ -783,6 +788,48 @@ func certPill(c ops.CertStatus, now time.Time) (label, class string, problem boo
 		label = "uploaded, " + label
 	}
 	return label, class, problem
+}
+
+// CertPill is a certificate in the vhost lists: a short label, its badge class, and the full
+// label or the error as the title.
+type CertPill struct {
+	Label, Class, Title string
+}
+
+func listCertPill(c ops.CertStatus, now time.Time) CertPill {
+	title, class, _ := certPill(c, now)
+	p := CertPill{Class: class, Title: title}
+	switch {
+	case c.Error != "":
+		p.Label, p.Title = "error", c.Error
+	case c.NotAfter == nil && c.Staged:
+		p.Label = "activating"
+	case c.NotAfter == nil:
+		p.Label = "pending"
+	case class == "failed":
+		p.Label = "expired"
+	case class == "warn":
+		p.Label = "expires soon"
+	default:
+		p.Label = "valid"
+	}
+	return p
+}
+
+// certSummary returns the certificates of the vhosts the caller sees, of one owner when an
+// admin names one, by vhost ID; nil when they cannot be read, which the lists show as a dash.
+func (s *Server) certSummary(r *http.Request, owner int64) map[string]CertPill {
+	var certs []ops.VhostCert
+	if err := s.agentCall(r, "cert.summary", ops.VhostListArgs{OwnerID: owner}, &certs); err != nil {
+		s.log.Warn("reading certificate status failed", "owner", owner, "err", err)
+		return nil
+	}
+	now := s.now()
+	out := make(map[string]CertPill, len(certs))
+	for _, c := range certs {
+		out[c.VhostID] = listCertPill(c.Cert, now)
+	}
+	return out
 }
 
 // healthProblems counts what the status page flags: vhosts with a stopped or unknown unit or a
@@ -921,4 +968,10 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 		d.Problems++
 	}
 	s.render(w, r, http.StatusOK, "status.html", Page{Title: "Server status", Data: d})
+}
+
+// List is the owner's vhosts as the vhosts list shows them, without the owner column.
+func (d OwnerData) List() VhostList {
+	return VhostList{Vhosts: d.Vhosts, Backups: d.Backups, Certs: d.Certs, Admin: true,
+		DisabledOwners: map[int64]bool{d.Owner.ID: d.Owner.Disabled}, Next: ownerPath(d.Owner.ID), Empty: "No vhosts yet."}
 }

@@ -1003,7 +1003,7 @@ func TestOwnerPageShowsVhostBackups(t *testing.T) {
 	resp := b.do("GET", "/admin/owners/3", nil)
 	body = resp.Body.String()
 	if resp.Code != http.StatusOK || !strings.Contains(body, `<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`) ||
-		!strings.Contains(body, `<td><span class="muted">–</span></td>`) {
+		!strings.Contains(body, `<td class="wide-only"><span class="muted">–</span></td>`) {
 		t.Errorf("with backups unreadable, owner page = %d:\n%s", resp.Code, body)
 	}
 }
@@ -1118,7 +1118,7 @@ func TestStatusPageShowsVhostHealth(t *testing.T) {
 	for _, want := range []string{
 		`<span class="tile-label">Problems</span><span class="tile-value">3</span>`,
 		`<a class="badge active" href="/vhosts/v00001/cert" title="Certificate status and log">valid until 2027-02-15</a>`,
-		`<a class="badge failed" href="/vhosts/v00003/cert" title="Certificate status and log">expires 2026-11-25</a>`,
+		`<a class="badge warn" href="/vhosts/v00003/cert" title="Certificate status and log">expires 2026-11-25</a>`,
 		`<a class="badge failed" href="/vhosts/v00002/cert" title="Certificate status and log">error</a> <span class="muted">urn:ietf:params:acme:error:dns</span>`,
 		`<a class="badge" href="/vhosts/v00004/cert" title="Certificate status and log">pending</a>`,
 		`<span class="badge active">running</span>`, `<span class="badge failed">stopped</span>`,
@@ -1126,6 +1126,20 @@ func TestStatusPageShowsVhostHealth(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("status page lacks %q", want)
+		}
+	}
+}
+
+func TestCertPillTellsExpiredFromExpiring(t *testing.T) {
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	past, soon := now.Add(-time.Hour), now.Add(3*24*time.Hour)
+	for _, c := range []struct {
+		notAfter     time.Time
+		label, class string
+	}{{past, "expired 2026-11-17", "failed"}, {soon, "expires 2026-11-20", "warn"}} {
+		label, class, problem := certPill(ops.CertStatus{Source: "acme", NotAfter: &c.notAfter}, now)
+		if label != c.label || class != c.class || !problem {
+			t.Errorf("certPill(%v) = %q %q %v", c.notAfter, label, class, problem)
 		}
 	}
 }

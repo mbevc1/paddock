@@ -241,9 +241,37 @@ type VhostsData struct {
 	Locked     bool
 	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
 	Backups map[string]ops.BackupItemView
-	Pager   Pager
+	// Certs holds each vhost's certificate by vhost ID; nil when they could not be read.
+	Certs map[string]CertPill
+	// DisabledOwners are the owners no one can act as, for an admin.
+	DisabledOwners map[int64]bool
+	Pager          Pager
 	// Any reports whether the caller has vhosts at all, before the filter.
 	Any bool
+}
+
+// VhostList is a table of vhosts: the vhosts list's and an owner page's. Owner adds the owner
+// column, from OwnerNames; Admin and Locked choose the row actions, which return to Next.
+type VhostList struct {
+	Vhosts        []ops.VhostView
+	Owner         bool
+	OwnerNames    map[int64]string
+	Backups       map[string]ops.BackupItemView
+	Certs         map[string]CertPill
+	Admin, Locked bool
+	// DisabledOwners hides acting as those owners.
+	DisabledOwners map[int64]bool
+	Next, Empty    string
+}
+
+// List is the page's vhosts as its table shows them.
+func (d VhostsData) List() VhostList {
+	empty := "No vhosts yet."
+	if d.Pager.Filtered() {
+		empty = "No vhosts match."
+	}
+	return VhostList{Vhosts: d.Vhosts, Owner: d.AdminView, OwnerNames: d.OwnerNames, Backups: d.Backups, Certs: d.Certs,
+		Admin: d.AdminView, Locked: d.Locked, DisabledOwners: d.DisabledOwners, Next: d.Pager.URL(d.Pager.Page), Empty: empty}
 }
 
 // VhostOwner is one choice of the vhosts page's owner filter.
@@ -302,7 +330,7 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identityFrom(r)
 	q := r.URL.Query()
-	d := VhostsData{AdminView: id.Admin() && id.Impersonating() == 0, Backups: s.backupSummary(r, 0), Any: len(list) > 0,
+	d := VhostsData{AdminView: id.Admin() && id.Impersonating() == 0, Backups: s.backupSummary(r, 0), Certs: s.certSummary(r, 0), Any: len(list) > 0,
 		Query: strings.TrimSpace(q.Get("q")), OwnerNames: map[int64]string{}}
 	if d.AdminView {
 		var owners []ops.OwnerView
@@ -314,8 +342,12 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 			s.agentFailed(w, r, "/dashboard", err)
 			return
 		}
+		d.DisabledOwners = map[int64]bool{}
 		for _, o := range owners {
 			d.OwnerNames[o.ID] = o.Name
+			if o.Disabled {
+				d.DisabledOwners[o.ID] = true
+			}
 		}
 		seen := map[int64]bool{}
 		for _, v := range list {
@@ -670,12 +702,14 @@ func (s *Server) enableVhost(w http.ResponseWriter, r *http.Request) {
 	s.startJob(w, r, "vhost.enable", ops.VhostIDArgs{VhostID: r.PathValue("id")}, back, back)
 }
 
+var ownerPagePath = regexp.MustCompile(`^/admin/owners/[0-9]+$`)
+
 // deleteVhost returns to the list the delete came from, or to the vhosts list: the vhost's own
 // pages are gone once the delete finishes.
 func (s *Server) deleteVhost(w http.ResponseWriter, r *http.Request) {
 	args := ops.VhostDeleteArgs{VhostID: r.PathValue("id"), Confirm: strings.TrimSpace(r.PostFormValue("confirm"))}
 	done := "/vhosts"
-	if next := formNext(r, ""); next == "/dashboard" || next == "/vhosts" || strings.HasPrefix(next, "/vhosts?") {
+	if next := formNext(r, ""); next == "/dashboard" || next == "/vhosts" || strings.HasPrefix(next, "/vhosts?") || ownerPagePath.MatchString(next) {
 		done = next
 	}
 	s.startJob(w, r, "vhost.delete", args, formNext(r, vhostPath(r)), done)
