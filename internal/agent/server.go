@@ -219,7 +219,9 @@ func (s *Server) handle(ctx context.Context, uid uint32, line []byte) (api.Respo
 		file, result = fr.File, fr.Meta
 	}
 	apiErr := s.toAPIError(op.Name, err)
-	s.audit(ctx, op, call, apiErr)
+	if !op.Quiet {
+		s.audit(ctx, op, call, apiErr)
+	}
 	s.recordFailure(ctx, op, call, apiErr)
 	if apiErr != nil {
 		resp.Error = apiErr

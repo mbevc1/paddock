@@ -55,6 +55,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 ```
 
 - `actor` is recorded in the audit log. The agent re-checks ownership and limits itself; it never trusts `role` or `owner_id` for authorization beyond scoping.
+- Every operation leaves an audit entry except those marked **quiet**: the follow reads a log page repeats every two seconds after an audited `vhost.log.tail` or `cron.log` started it. A quiet operation checks the caller like any other, only reads, and never runs as a job.
 - Operations marked **admin** require `admin_totp`. The agent verifies it against the admin's TOTP secret in `state.db`, rejects reuse of a code, and then opens a 10-minute admin window for that admin user ID. Root can also open a window of up to 24 hours without a code (`paddock admin unlock -for DURATION NAME`, root operation `admin.window.open`) and close one early (`paddock admin lock NAME`); both go to the audit log. While such a window is open, anyone holding the admin's password, or a compromised web process, can act as that admin.
 - **Admin identity lives in the agent.** `state.db` holds the list of admin user IDs and their TOTP secrets; `web.db` never stores an admin's TOTP secret. Admins are created, removed, disabled, and their TOTP reset only with root CLI commands (`paddock admin add`, `remove`, `disable`, `enable`, `totp-reset`); the agent refuses an admin operation from a disabled admin, and refuses to remove or disable the last enabled admin. A web process that marks an owner as admin in `web.db` gains nothing, because the agent does not know that user as an admin.
 - Operations marked **gate** verify a credential and open a window; they are callable by the web process for any user ID.
@@ -87,13 +88,15 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `files.export` | owner | vhost_id, scope (`public` or `site`) |
 | `cron.create`, `cron.update` | owner | vhost_id, job_id (update), schedule, script, args, enabled |
 | `cron.list`, `cron.delete`, `cron.run`, `cron.log` | owner | vhost_id, job_id (not list) |
+| `cron.log.follow` | owner, quiet | vhost_id, job_id, cursor from `cron.log` or the previous follow; up to 200 journal lines after it and the next cursor |
 | `access.create`, `access.delete` | owner | vhost_id, password or keys |
 | `access.key.add`, `access.key.remove` | owner | account, public key |
 | `access.password` | owner | vhost_id, password |
 | `cert.status`, `cert.upload` | owner | vhost_id, PEM chain and key |
 | `cert.acme` | owner | vhost_id; moves a vhost from an uploaded certificate back to `mod_md` and deletes the uploaded files |
 | `cert.log` | owner | vhost_id; the last mod_md lines of the front error log that name the vhost's domains |
-| `vhost.log.tail` | owner | vhost_id, log (`access`, `error`, `php`, `fpm`), lines (1 to 1000); the end of that log, at most 256 KiB |
+| `vhost.log.tail` | owner | vhost_id, log (`access`, `error`, `php`, `fpm`), lines (1 to 1000); the end of that log, at most 256 KiB, and a cursor |
+| `vhost.log.follow` | owner, quiet | vhost_id, log, cursor (`inode:offset`) from `vhost.log.tail` or the previous follow; the whole lines written after it, at most 256 KiB, and the next cursor |
 | `pma.session.create` | owner | vhost_id, database |
 | `usage.get` | owner | vhost_id or owner_id |
 | `job.get` | owner | job_id |
@@ -998,6 +1001,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: the vhosts list gives an admin not acting as an owner Manage (act as the owner, on that vhost's page) and Suspend or Resume while admin actions are unlocked, and Delete, which needs the typed domain and a fresh sign-in like an owner's. An admin's own delete tells the owner (`vhost_deleted`); one made while acting as the owner does not, since starting to act already told them.
     - Done: the status page asks the agent (`db.server.check`, admin only) whether MariaDB's system tables are older than the server, using MariaDB's own `mariadb-upgrade --check-if-upgrade-is-needed`; if so it flags the MariaDB tile, counts a problem and says to run `mariadb-upgrade`, so a MariaDB upgrade after bootstrap does not leave exports broken unnoticed.
     - Done: the audit page shows 25 entries a page, newest first. It finds entries whose operation, arguments or result contain a text (ASCII case ignored), by one panel user or by root, and that succeeded or failed (a job's entry counts by the job's outcome); `audit.list` and `audit.count` take the same filter and the agent applies it in SQL, so pages and totals count only matches. The pager keeps the filter, steps by icon buttons and jumps to a typed page number. Each row names its actor (a username, `root`, or the admin acting as an owner) with a link to that actor's entries, shows the arguments as `key=value` pairs with nested values as dotted keys, and shows a job's outcome; on a phone the rows stack.
+    - Done: the Logs page and the cron job log page follow their log. Follow streams new lines as Server-Sent Events (`/vhosts/{id}/logs/stream`, `/vhosts/{id}/cron/{job}/log/stream`), read through the quiet `vhost.log.follow` and `cron.log.follow` every two seconds from the cursor the page was rendered with; each event's ID is the next cursor, so a reconnecting browser resumes without gaps or repeats. A file log is read by inode and offset, only up to its last whole line; a log renamed away or cut shorter is read again from its start with a marker, and more than 256 KiB at once keeps the newest. A journal is read with `--after-cursor`, 200 lines at a time; a cursor the journal no longer knows starts again at the newest lines. A stream ends after 15 minutes, when the session is gone, or on a failed read, and a user may follow at most four logs at once. The page keeps the last 2000 lines and scrolls only while the reader is at the bottom. Without script the page keeps its Refresh link.
 - [ ] **T1.23 Notifications.** Poll `events.list`, store notifications, stream over SSE, mark as read.
     - Acceptance: an apply failure appears in the owner's browser without reload.
     - Status: `PollEvents` turns agent events into notifications (owner's users, plus admins for apply failures and owner-less events), stores the cursor in `web.db`, and pushes them over Server-Sent Events; a test sees an apply failure arrive on an open stream. `static/app.js` updates the page from the stream; checking that in a real browser is still open.

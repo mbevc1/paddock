@@ -78,6 +78,9 @@ type Op struct {
 	Root bool
 	// Secrets lists argument names to redact from the audit log, on top of the defaults.
 	Secrets []string
+	// Quiet operations leave no audit entry: they only read, repeatedly, where an audited
+	// operation started the reading.
+	Quiet bool
 }
 
 // Registry maps operation names to their descriptions.
@@ -96,6 +99,9 @@ func (r *Registry) Register(op Op) {
 	}
 	if op.Root && op.Class != ClassOwner && op.Class != ClassAdmin {
 		panic(fmt.Sprintf("agent: operation %q of class %s cannot take root as well", op.Name, op.Class))
+	}
+	if op.Quiet && op.Long {
+		panic(fmt.Sprintf("agent: operation %q cannot be both quiet and long", op.Name))
 	}
 	if _, dup := r.ops[op.Name]; dup {
 		panic(fmt.Sprintf("agent: operation %q registered twice", op.Name))

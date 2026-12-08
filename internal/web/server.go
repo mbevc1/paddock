@@ -52,8 +52,11 @@ type Server struct {
 	enroll  *pendingSecrets
 	signons *signons
 	hub     *hub
-	handler http.Handler
-	resolve func(ctx context.Context, host string) ([]string, error)
+	follows follows
+	// followEvery and followFor are followInterval and followMax, shorter in tests.
+	followEvery, followFor time.Duration
+	handler                http.Handler
+	resolve                func(ctx context.Context, host string) ([]string, error)
 }
 
 // Deps are the server's collaborators.
@@ -92,6 +95,7 @@ func New(cfg Config, d Deps) (*Server, error) {
 	s.enroll = newPendingSecrets(s.now)
 	s.signons = newSignons(s.now)
 	s.hub = newHub()
+	s.followEvery, s.followFor = followInterval, followMax
 	pages, err := parsePages()
 	if err != nil {
 		return nil, err

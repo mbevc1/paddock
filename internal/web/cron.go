@@ -178,6 +178,8 @@ type CronLogData struct {
 	Vhost ops.VhostView
 	Job   ops.CronJobView
 	Lines []string
+	// Cursor is where following the log picks up.
+	Cursor string
 }
 
 func (s *Server) cronLogPage(w http.ResponseWriter, r *http.Request) {
@@ -199,6 +201,6 @@ func (s *Server) cronLogPage(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, vhostPath(r), err)
 		return
 	}
-	d.Lines = log.Lines
+	d.Lines, d.Cursor = log.Lines, log.Cursor
 	s.render(w, r, http.StatusOK, "cron_log.html", Page{Title: "Cron log · " + d.Vhost.Primary, Data: d})
 }

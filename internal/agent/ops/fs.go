@@ -378,41 +378,63 @@ func (f *HostFS) CreateFile(base, rel string, data []byte, mode fs.FileMode, uid
 	return true, nil
 }
 
-// Tail returns up to the last limit bytes of base/rel, starting at a whole line, and whether
-// the file holds more. A missing file gives nil and no error. The file must be a regular file
-// with one link, owned by uid: the directory it sits in belongs to that user, who could
-// otherwise put a symlink or a hard link there in place of the log.
-func (f *HostFS) Tail(base, rel string, uid int, limit int64) ([]byte, bool, error) {
+// LogPos is a place in a log: the file's inode and the byte offset after the last whole line
+// read. The zero LogPos stands for a log that did not exist.
+type LogPos struct {
+	Inode  uint64
+	Offset int64
+}
+
+// openLog opens base/rel for reading. A missing file gives a nil file and no error. The file
+// must be a regular file with one link, owned by uid: the directory it sits in belongs to that
+// user, who could otherwise put a symlink or a hard link there in place of the log.
+func (f *HostFS) openLog(base, rel string, uid int) (*os.File, int64, uint64, error) {
 	if err := checkRel(rel); err != nil {
-		return nil, false, err
+		return nil, 0, 0, err
 	}
 	r, err := f.open(base)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, 0, err
 	}
 	defer r.Close()
 	// O_NONBLOCK keeps a FIFO in place of the log from stalling the open.
 	file, err := r.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
+		return nil, 0, 0, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, 0, 0, err
 	}
-	defer file.Close()
 	fi, err := file.Stat()
 	if err != nil {
-		return nil, false, err
+		_ = file.Close()
+		return nil, 0, 0, err
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !fi.Mode().IsRegular() || !ok || int(st.Uid) != uid || st.Nlink != 1 {
-		return nil, false, fmt.Errorf("%w: %s is not a regular file owned by uid %d with one link", validate.ErrInvalid, rel, uid)
+		_ = file.Close()
+		return nil, 0, 0, fmt.Errorf("%w: %s is not a regular file owned by uid %d with one link", validate.ErrInvalid, rel, uid)
 	}
-	size := fi.Size()
+	return file, fi.Size(), st.Ino, nil
+}
+
+// Tail returns up to the last limit bytes of base/rel, starting at a whole line, whether the
+// file holds more, and the position after its last whole line. A missing file gives nil, the
+// zero position and no error. The file must pass openLog's checks.
+func (f *HostFS) Tail(base, rel string, uid int, limit int64) ([]byte, bool, LogPos, error) {
+	file, size, ino, err := f.openLog(base, rel, uid)
+	if file == nil || err != nil {
+		return nil, false, LogPos{}, err
+	}
+	defer file.Close()
 	start := max(0, size-limit)
 	buf := make([]byte, size-start)
 	if _, err := file.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
-		return nil, false, err
+		return nil, false, LogPos{}, err
+	}
+	pos := LogPos{Inode: ino, Offset: start}
+	if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+		pos.Offset = start + int64(i) + 1
 	}
 	if start > 0 {
 		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
@@ -421,5 +443,55 @@ func (f *HostFS) Tail(base, rel string, uid int, limit int64) ([]byte, bool, err
 			buf = nil
 		}
 	}
-	return buf, start > 0, nil
+	return buf, start > 0, pos, nil
+}
+
+// LogRead is what ReadAfter found: whole lines and the position after them. Rotated means the
+// log was replaced or cut shorter, so it was read from its start; Skipped means more was
+// written than one read takes, so the oldest of it was left out.
+type LogRead struct {
+	Data    []byte
+	Next    LogPos
+	Rotated bool
+	Skipped bool
+}
+
+// ReadAfter returns the whole lines written to base/rel after pos, at most limit bytes of the
+// newest of them. A line still being written waits for the next read. The file must pass
+// openLog's checks.
+func (f *HostFS) ReadAfter(base, rel string, uid int, pos LogPos, limit int64) (LogRead, error) {
+	file, size, ino, err := f.openLog(base, rel, uid)
+	if err != nil {
+		return LogRead{}, err
+	}
+	if file == nil {
+		return LogRead{Rotated: pos.Inode != 0}, nil
+	}
+	defer file.Close()
+	var out LogRead
+	start := pos.Offset
+	if ino != pos.Inode || size < pos.Offset {
+		start, out.Rotated = 0, pos.Inode != 0
+	}
+	if size-start > limit {
+		start, out.Skipped = size-limit, true
+	}
+	buf := make([]byte, size-start)
+	if _, err := file.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
+		return LogRead{}, err
+	}
+	if out.Skipped {
+		i := bytes.IndexByte(buf, '\n')
+		if i < 0 {
+			out.Next = LogPos{Inode: ino, Offset: size}
+			return out, nil
+		}
+		start, buf = start+int64(i)+1, buf[i+1:]
+	}
+	out.Next = LogPos{Inode: ino, Offset: start}
+	if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+		out.Data = buf[:i+1]
+		out.Next.Offset = start + int64(i) + 1
+	}
+	return out, nil
 }

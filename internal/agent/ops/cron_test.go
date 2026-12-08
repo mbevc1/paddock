@@ -212,3 +212,82 @@ func TestCronFollowsTheVhost(t *testing.T) {
 		t.Error("the deleted vhost's cron units are still there")
 	}
 }
+
+func TestCronLogFollow(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	if err := web.Call(ctx, "cron.create", owner, "", wpCron(), nil); err != nil {
+		t.Fatal(err)
+	}
+	ref := CronJobRef{VhostID: "v00001", JobID: 1}
+	const c1 = "s=06ebf3358c23468d;i=3;b=0123456789abcdef;m=f4243;t=644cdabe28ec0;x=dc771fd2"
+	const c2 = "s=06ebf3358c23468d;i=5;b=0123456789abcdef;m=f4245;t=644cdac011340;x=837c32e7"
+	isJournal := func(c system.Call) bool { return c.Argv[0] == journalctl }
+	after := func(c system.Call) string {
+		for _, a := range c.Argv {
+			if v, ok := strings.CutPrefix(a, "--after-cursor="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	e.run.OnCall(func(c system.Call) bool { return isJournal(c) && after(c) == "" }).
+		Return(system.Result{Stdout: []byte("2026-11-30T10:00:00+0000 host php[1]: three\n-- cursor: " + c1 + "\n")}, nil).Times(1)
+	var log CronLogView
+	if err := web.Call(ctx, "cron.log", owner, "", ref, &log); err != nil || log.Cursor != c1 || len(log.Lines) != 1 {
+		t.Fatalf("cron.log = %+v, %v", log, err)
+	}
+	audited, _ := e.store.CountAudit(ctx)
+
+	e.run.OnCall(func(c system.Call) bool { return isJournal(c) && after(c) == c1 }).
+		Return(system.Result{Stdout: []byte("2026-11-30T10:00:01+0000 host php[1]: four\n2026-11-30T10:00:02+0000 host php[1]: five\n-- cursor: " + c2 + "\n")}, nil)
+	var got LogFollow
+	follow := CronLogFollowArgs{CronJobRef: ref, Cursor: c1}
+	if err := web.Call(ctx, "cron.log.follow", owner, "", follow, &got); err != nil || got.Cursor != c2 || len(got.Lines) != 2 ||
+		!strings.HasSuffix(got.Lines[1], "five") || got.Rotated {
+		t.Errorf("follow = %+v, %v", got, err)
+	}
+	last := e.run.Calls()[len(e.run.Calls())-1].Argv
+	if !slices.Contains(last, "--lines=200") || !slices.Contains(last, "--show-cursor") || !slices.Contains(last, "--unit=paddock-cron-v00001-1.service") {
+		t.Errorf("follow ran %q", last)
+	}
+
+	// systemd before 255 prints no cursor when nothing is new, so the old one stays.
+	e.run.OnCall(func(c system.Call) bool { return isJournal(c) && after(c) == c2 }).Return(system.Result{}, nil).Times(1)
+	follow.Cursor = c2
+	if err := web.Call(ctx, "cron.log.follow", owner, "", follow, &got); err != nil || got.Cursor != c2 || len(got.Lines) != 0 {
+		t.Errorf("nothing new = %+v, %v", got, err)
+	}
+
+	e.run.OnCall(func(c system.Call) bool { return isJournal(c) && after(c) == c2 }).Fail("Failed to seek to cursor: Invalid argument").Times(1)
+	e.run.OnCall(func(c system.Call) bool { return isJournal(c) && after(c) == "" }).
+		Return(system.Result{Stdout: []byte("2026-11-30T10:05:00+0000 host php[1]: later\n-- cursor: " + c1 + "\n")}, nil).Times(1)
+	if err := web.Call(ctx, "cron.log.follow", owner, "", follow, &got); err != nil || !got.Rotated || got.Cursor != c1 || len(got.Lines) != 1 {
+		t.Errorf("a cursor the journal lost = %+v, %v", got, err)
+	}
+
+	for _, bad := range []string{"--lines=1", "s=xyz", "s=ab;i=1 --since=x", strings.Repeat("s=ab;", 20) + "i=1"} {
+		follow.Cursor = bad
+		wantCode(t, web.Call(ctx, "cron.log.follow", owner, "", follow, nil), api.CodeInvalidArgument)
+	}
+	follow.Cursor = c1
+	wantCode(t, web.Call(ctx, "cron.log.follow", owner, "", CronLogFollowArgs{CronJobRef: CronJobRef{VhostID: "v00001", JobID: 9}, Cursor: c1}, nil), api.CodeNotFound)
+	stranger := &api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: 999}
+	wantCode(t, web.Call(ctx, "cron.log.follow", stranger, "", follow, nil), api.CodeNotFound)
+
+	e.run.OnCall(isJournal).Fail("journal broken")
+	follow.Cursor = ""
+	if err := web.Call(ctx, "cron.log.follow", owner, "", follow, nil); api.AsError(err) == nil || api.AsError(err).Code == api.CodeApplyFailed {
+		t.Errorf("a failed read = %v; want an error other than apply_failed", err)
+	}
+	if n, _ := e.store.CountAudit(ctx); n != audited {
+		t.Errorf("follows left %d audit entries", n-audited)
+	}
+	if events, err := e.store.ListEvents(ctx, 0, 100); err == nil {
+		for _, ev := range events {
+			if ev.Kind == state.EventApplyFailed {
+				t.Errorf("a follow raised %+v", ev)
+			}
+		}
+	}
+}

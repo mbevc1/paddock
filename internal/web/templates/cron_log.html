@@ -3,13 +3,15 @@
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <span aria-current="page">Cron log</span></nav>
 <div class="page-head">
   <h1>Cron log</h1>
-  <div class="actions"><a class="button secondary" href="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/log">Refresh</a></div>
+  <div class="actions"><button type="button" class="secondary" data-follow-toggle aria-pressed="false" hidden>Follow</button>
+    <a class="button secondary" href="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/log">Refresh</a></div>
 </div>
 <p class="meta"><code>{{$j.Script}}{{range $j.Args}} {{.}}{{end}}</code> · {{$j.Schedule}}</p>
-<section>
+<section data-follow="/vhosts/{{$v.ID}}/cron/{{$j.ID}}/log/stream" data-cursor="{{$d.Cursor}}">
+  <p class="muted" data-follow-status hidden></p>
   {{with $d.Lines}}<p class="muted">The last {{len .}} lines of the job's output and systemd's notes on each run.</p>
   <pre class="log"><code>{{range .}}{{.}}
 {{end}}</code></pre>
-  {{else}}<p class="muted">No output yet.</p>{{end}}
+  {{else}}<p class="muted" data-follow-empty>No output yet.</p>{{end}}
 </section>
 {{end}}

@@ -295,6 +295,28 @@ func TestAuditContent(t *testing.T) {
 	}
 }
 
+func TestQuietOperationLeavesNoAuditEntry(t *testing.T) {
+	h := start(t, webUID, func(s *Server) {
+		s.Registry.Register(Op{Name: "log.read", Class: ClassOwner, Quiet: true,
+			Handler: func(context.Context, *Call) (any, error) { return nil, nil }})
+		s.Registry.Register(Op{Name: "log.fail", Class: ClassOwner, Quiet: true,
+			Handler: func(context.Context, *Call) (any, error) { return nil, api.Errorf(api.CodeInvalidArgument, "no") }})
+	})
+	if resp := h.request(api.Request{ID: "q1", Op: "log.read", Actor: owner7}); !resp.OK {
+		t.Fatalf("log.read: %+v", resp)
+	}
+	wantCode(t, h.request(api.Request{ID: "q2", Op: "log.fail", Actor: owner7}), api.CodeInvalidArgument)
+	if entries, err := h.store.ListAudit(context.Background(), 0, 0, 10); err != nil || len(entries) != 0 {
+		t.Errorf("audit = %+v, %v", entries, err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("a quiet long operation was registered")
+		}
+	}()
+	NewRegistry().Register(Op{Name: "x", Class: ClassOwner, Quiet: true, Long: true, Handler: func(context.Context, *Call) (any, error) { return nil, nil }})
+}
+
 func TestLongOperationRunsAsJob(t *testing.T) {
 	release := make(chan struct{})
 	h := start(t, webUID, func(s *Server) {
