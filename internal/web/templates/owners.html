@@ -3,8 +3,16 @@
 {{with .Data.NewPassword}}
 <section class="secret"><p>User <code>{{$.Data.NewUser}}</code>, password <code>{{.}}</code>. Shown only once.</p></section>
 {{end}}
-{{$manage := and (.Can "owner.manage") .Unlocked}}{{$act := and (.Can "impersonate") .Unlocked}}{{$actions := or $manage $act}}
+{{$d := .Data}}{{$manage := and (.Can "owner.manage") .Unlocked}}{{$act := and (.Can "impersonate") .Unlocked}}{{$actions := or $manage $act}}
 {{if and (or (.Can "owner.manage") (.Can "impersonate")) (not .Unlocked)}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to act as, disable or enable owners here.</p>{{end}}
+{{if $d.Any}}
+<form method="get" action="/admin/owners" class="grid list-filter find-only" role="search" data-filter>
+  <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" autocomplete="off" placeholder="name or username"></label>
+  <div class="buttons"><button type="submit">Find</button>{{if $d.Pager.Filtered}} <a class="button secondary" href="/admin/owners">Clear</a>{{end}}</div>
+</form>
+{{template "pager" $d.Pager}}
+{{end}}
+{{$next := $d.Pager.URL $d.Pager.Page}}
 <section class="flush">
 <table>
   <thead><tr><th>Name</th><th>Vhosts</th><th>Disk limit</th><th class="wide-only">Last sign-in</th>{{if $actions}}<th><span class="visually-hidden">Actions</span></th>{{end}}</tr></thead>
@@ -15,12 +23,13 @@
     {{- if and $act (not .Disabled)}}<form method="post" action="/admin/owners/{{.ID}}/impersonate" class="inline">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Act as owner</button></form>{{end}}
     {{- if $manage}}{{if .Disabled}}<form method="post" action="/admin/owners/{{.ID}}/enable" class="inline">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="/admin/owners"><button type="submit" class="go small">Enable</button></form>
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{$next}}"><button type="submit" class="go small">Enable</button></form>
     {{- else}}<form method="post" action="/admin/owners/{{.ID}}/disable" class="inline" data-confirm="Disable {{.Name}}? Their users are signed out and their SFTP accounts are locked until you enable the owner again. Their vhosts keep serving.">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="/admin/owners"><button type="submit" class="warn small">Disable</button></form>{{end}}{{end}}</td>{{end}}</tr>
-  {{else}}<tr><td colspan="{{if $actions}}5{{else}}4{{end}}" class="muted">No owners yet.</td></tr>{{end}}</tbody>
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="next" value="{{$next}}"><button type="submit" class="warn small">Disable</button></form>{{end}}{{end}}</td>{{end}}</tr>
+  {{else}}<tr><td colspan="{{if $actions}}5{{else}}4{{end}}" class="muted">{{if $d.Pager.Filtered}}No owners match.{{else}}No owners yet.{{end}}</td></tr>{{end}}</tbody>
 </table>
 </section>
+{{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
 {{if .Can "owner.manage"}}
 <section>
 <h2>New owner</h2>

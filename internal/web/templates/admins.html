@@ -1,5 +1,12 @@
 {{define "content"}}
-<div class="page-head"><h1>Admins</h1></div>
+<div class="page-head"><h1>Admins</h1></div>{{$d := .Data}}
+{{if $d.Any}}
+<form method="get" action="/admin/admins" class="grid list-filter find-only" role="search" data-filter>
+  <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" autocomplete="off" placeholder="username"></label>
+  <div class="buttons"><button type="submit">Find</button>{{if $d.Pager.Filtered}} <a class="button secondary" href="/admin/admins">Clear</a>{{end}}</div>
+</form>
+{{template "pager" $d.Pager}}
+{{end}}
 <section class="flush">
 <table>
   <thead><tr><th>Username</th><th>Status</th><th>MFA at login</th><th>Last sign-in</th></tr></thead>
@@ -9,10 +16,11 @@
     <td>{{if .User.Disabled}}<span class="badge failed">disabled</span>{{else}}<span class="badge active">active</span>{{end}}</td>
     <td>{{if .User.AdminLoginTOTP}}on{{else}}off{{end}}</td>
     <td>{{with .Last}}{{time .Time}} <span class="muted">from {{.IP}}</span>{{else}}<span class="muted">never</span>{{end}}</td>
-  </tr>{{end}}
+  </tr>{{else}}<tr><td colspan="4" class="muted">No admins match.</td></tr>{{end}}
   </tbody>
 </table>
 </section>
+{{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
 <section>
   <h2>Managing admins</h2>
   <p class="muted">Admins are managed as root on the server, never from the panel, so a compromised panel cannot create or change one.</p>
