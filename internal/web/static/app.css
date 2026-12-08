@@ -234,7 +234,7 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
   .page-jump { gap: .35rem; }
   .page-jump input[type=number] { width: 3.5rem; }
   .list-filter { grid-template-columns: 1fr 1fr; }
-  .list-filter > label:first-child, .list-filter > .buttons { grid-column: 1 / -1; }
+  .list-filter > label:first-child, .list-filter > label.full, .list-filter > .buttons { grid-column: 1 / -1; }
   table.audit thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   table.audit tbody { display: block; }
   table.audit tr { display: grid; grid-template-columns: 1fr auto; gap: .2rem .75rem; padding: .6rem .75rem; border-bottom: 1px solid var(--line); }
