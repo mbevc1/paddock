@@ -111,3 +111,30 @@ func TestAdminsPageFindsAndPages(t *testing.T) {
 		t.Error("an admin search finds an owner's user")
 	}
 }
+
+func TestOwnersPageFindsIgnoringUnicodeCase(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.OwnerView{{ID: 3, Name: "Acme Ltd"}, {ID: 5, Name: "Čebelarstvo Žužek"}}, nil
+	})
+	for _, q := range []string{"čEBEL", "ŽUŽEK", "čebelarstvo žužek"} {
+		body := b.do("GET", "/admin/owners?q="+url.QueryEscape(q), nil).Body.String()
+		if !strings.Contains(body, `href="/admin/owners/5">`) || strings.Contains(body, `href="/admin/owners/3">`) {
+			t.Errorf("%q does not find only the owner named Čebelarstvo Žužek", q)
+		}
+	}
+}
+
+func TestCreatedOwnerIsOnTheListShown(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("owner.create", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerCreated{OwnerID: 121}, nil })
+	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		var list []ops.OwnerView
+		for i := 1; i <= 121; i++ {
+			list = append(list, ops.OwnerView{ID: int64(i), Name: fmt.Sprintf("Owner %d", i)})
+		}
+		return list, nil
+	})
+	body := b.do("POST", "/admin/owners", url.Values{"name": {"Owner 121"}, "username": {"carol"}}).Body.String()
+	wantBody(t, body, "Owner created.", `href="/admin/owners/121">`, `value="3" aria-label="Page number"> of 3</label>`)
+}

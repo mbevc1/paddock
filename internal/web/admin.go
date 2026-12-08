@@ -278,7 +278,7 @@ func (s *Server) createOwner(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("counting vhosts and MFA for the owners list failed", "err", err)
 	}
-	d.find("", 1)
+	d.find("", slices.IndexFunc(owners, func(o ops.OwnerView) bool { return o.ID == created.OwnerID })/userPageSize+1)
 	if chosen {
 		s.render(w, r, http.StatusOK, "owners.html", Page{Title: "Owners", Flash: "Owner created. The user signs in with the password you chose.", Data: d})
 		return
