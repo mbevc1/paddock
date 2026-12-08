@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -61,9 +63,13 @@ type DBVhostLoad struct {
 	LongestSeconds int64  `json:"longest_seconds"`
 }
 
-// DBServerLog is the end of the database server's journal.
+// DBServerLog is the end of the database server's journal and of its error log. ErrorLogRead
+// is false when the error log could not be read; a missing one reads as no lines.
 type DBServerLog struct {
-	Lines []string `json:"lines"`
+	Lines        []string `json:"lines"`
+	ErrorLogFile string   `json:"error_log_file,omitempty"`
+	ErrorLog     []string `json:"error_log,omitempty"`
+	ErrorLogRead bool     `json:"error_log_read,omitempty"`
 }
 
 const defaultDataDir = "/var/lib/mysql"
@@ -77,7 +83,15 @@ func registerDBServer(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, h.applyFailed("reading MariaDB's journal", err)
 		}
-		return DBServerLog{Lines: lines}, nil
+		out := DBServerLog{Lines: lines, ErrorLogFile: h.Platform.MariaDBErrorLog}
+		if out.ErrorLogFile != "" {
+			if out.ErrorLog, err = h.logTail(out.ErrorLogFile, dbLogRows); err != nil {
+				h.logger().Warn("reading MariaDB's error log failed", "file", out.ErrorLogFile, "err", err)
+			} else {
+				out.ErrorLogRead = true
+			}
+		}
+		return out, nil
 	}})
 	registerDBServerActions(r, h)
 	registerDBSettings(r, store, h)
@@ -199,6 +213,44 @@ func (h *Host) readServer(ctx context.Context, st *DBServerStatus, loads map[str
 		}
 	}
 	return nil
+}
+
+// logTailBytes bounds how much of a log's end logTail reads.
+const logTailBytes = 256 << 10
+
+// logTail returns the last rows lines of a log file, each cut to maxLogLine bytes; none when
+// the file does not exist.
+func (h *Host) logTail(file string, rows int) ([]string, error) {
+	f, fi, err := h.openLogFile(file, os.O_RDONLY)
+	if os.IsNotExist(err) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	start := max(0, fi.Size()-logTailBytes)
+	data, err := io.ReadAll(io.NewSectionReader(f, start, fi.Size()-start))
+	if err != nil {
+		return nil, err
+	}
+	if start > 0 {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			data = data[i+1:]
+		}
+	}
+	all := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	lines := []string{}
+	for _, l := range all[max(0, len(all)-rows):] {
+		if l == "" {
+			continue
+		}
+		if len(l) > maxLogLine {
+			l = strings.ToValidUTF8(l[:maxLogLine], "") + "..."
+		}
+		lines = append(lines, l)
+	}
+	return lines, nil
 }
 
 // journal returns the last rows lines of unit's journal, each cut to maxLogLine bytes.

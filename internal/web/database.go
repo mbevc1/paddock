@@ -35,7 +35,7 @@ func (s *Server) changeDatabase(w http.ResponseWriter, r *http.Request) {
 type DatabaseData struct {
 	Status        ops.DBServerStatus
 	QueriesPerSec float64
-	Log           []string
+	Log           ops.DBServerLog
 	LogOK         bool
 	Settings      []SettingRow
 	SettingsOK    bool
@@ -182,7 +182,7 @@ func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
 	}
 	var log ops.DBServerLog
 	if err := s.adminCall(r, "db.server.log", struct{}{}, &log); err == nil {
-		d.Log, d.LogOK = log.Lines, true
+		d.Log, d.LogOK = log, true
 	}
 	if d.Status.Reachable {
 		d.SlowLogOK = s.adminCall(r, "db.server.slowlog", struct{}{}, &d.SlowLog) == nil
