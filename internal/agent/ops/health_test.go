@@ -90,3 +90,39 @@ func TestDBServerCheck(t *testing.T) {
 		t.Errorf("with the check exiting 1, db.server.check = %+v, %v", got, err)
 	}
 }
+
+func TestCertSummary(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	until := time.Date(2027, 1, 30, 10, 0, 0, 0, time.UTC)
+	e.host.MDStatus = func(context.Context) ([]MDDomain, error) {
+		return []MDDomain{{Name: "shop.example.com", State: "certificate(rsa) is valid", NotAfter: until, Log: []MDLogEntry{{Type: "renewed"}}}}, nil
+	}
+	other, err := e.store.CreateOwner(ctx, "other", state.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger := &api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: other.ID}
+
+	var got []VhostCert
+	if err := web.Call(ctx, "cert.summary", owner, "", VhostListArgs{OwnerID: other.ID}, &got); err != nil || len(got) != 1 {
+		t.Fatalf("owner's summary = %+v, %v", got, err)
+	}
+	if c := got[0]; c.VhostID != "v00001" || c.Cert.Source != state.CertACME || c.Cert.NotAfter == nil || !c.Cert.NotAfter.Equal(until) || c.Cert.Log != nil {
+		t.Errorf("summary = %+v", c)
+	}
+	if err := web.Call(ctx, "cert.summary", stranger, "", VhostListArgs{OwnerID: owner.OwnerID}, &got); err != nil || len(got) != 0 {
+		t.Errorf("a stranger's summary = %+v, %v", got, err)
+	}
+	admin := adminSession(t, e, web)
+	for oid, want := range map[int64]int{0: 1, owner.OwnerID: 1, other.ID: 0} {
+		if err := web.Call(ctx, "cert.summary", admin, "", VhostListArgs{OwnerID: oid}, &got); err != nil || len(got) != want {
+			t.Errorf("an admin's summary of owner %d = %+v, %v", oid, got, err)
+		}
+	}
+
+	e.host.MDStatus = func(context.Context) ([]MDDomain, error) { return nil, errors.New("connection refused") }
+	if err := web.Call(ctx, "cert.summary", owner, "", VhostListArgs{}, &got); err != nil || len(got) != 1 || got[0].Cert.Error != "certificate status unavailable" {
+		t.Errorf("summary without md-status = %+v, %v", got, err)
+	}
+}
