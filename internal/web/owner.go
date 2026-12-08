@@ -142,7 +142,7 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request) {
 			redirectFlash(w, r, next, "Done.")
 			return
 		}
-		w.Header().Set("HX-Redirect", next+"?flash="+url.QueryEscape("Done."))
+		w.Header().Set("HX-Redirect", withFlash(next, "Done."))
 	}
 	s.render(w, r, http.StatusOK, "job.html", Page{Title: "Working", Data: JobData{ID: id, Next: next, Job: v, Done: done}})
 }
@@ -633,9 +633,15 @@ func (s *Server) enableVhost(w http.ResponseWriter, r *http.Request) {
 	s.startJob(w, r, "vhost.enable", ops.VhostIDArgs{VhostID: r.PathValue("id")}, back, back)
 }
 
+// deleteVhost returns to the list the delete came from, or to the vhosts list: the vhost's own
+// pages are gone once the delete finishes.
 func (s *Server) deleteVhost(w http.ResponseWriter, r *http.Request) {
 	args := ops.VhostDeleteArgs{VhostID: r.PathValue("id"), Confirm: strings.TrimSpace(r.PostFormValue("confirm"))}
-	s.startJob(w, r, "vhost.delete", args, formNext(r, vhostPath(r)), "/vhosts")
+	done := "/vhosts"
+	if next := formNext(r, ""); next == "/dashboard" || next == "/vhosts" || strings.HasPrefix(next, "/vhosts?") {
+		done = next
+	}
+	s.startJob(w, r, "vhost.delete", args, formNext(r, vhostPath(r)), done)
 }
 
 // formNext returns the local page a form asks to return to, or def when it names none.

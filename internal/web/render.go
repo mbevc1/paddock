@@ -232,6 +232,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 
 // redirectFlash sends the browser to a local path with a message to show.
 func redirectFlash(w http.ResponseWriter, r *http.Request, path, flash string) {
+	http.Redirect(w, r, withFlash(path, flash), http.StatusSeeOther) // #nosec G710 -- withFlash keeps the target a local path.
+}
+
+// withFlash returns the local path with a message to show added to its query.
+func withFlash(path, flash string) string {
 	target := safeNext(path)
 	if flash != "" {
 		sep := "?"
@@ -240,7 +245,7 @@ func redirectFlash(w http.ResponseWriter, r *http.Request, path, flash string) {
 		}
 		target += sep + "flash=" + template.URLQueryEscaper(flash)
 	}
-	http.Redirect(w, r, target, http.StatusSeeOther) // #nosec G710 -- safeNext keeps the target a local path.
+	return target
 }
 
 // actingAs reads the owner's name from the agent on every page, so a rename shows at once.
