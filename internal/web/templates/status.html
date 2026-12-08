@@ -6,13 +6,12 @@
   {{if $.Can "dbserver.manage"}}<a class="tile" href="/admin/database"><span class="tile-label">{{with .Data.DBServer.Product}}{{.}}{{else}}MariaDB{{end}}</span><span class="tile-text">{{with .Data.DBServer.Version}}{{.}}{{else}}<span class="badge failed">not answering</span>{{end}}{{if .Data.DBUpgradeNeeded}} <span class="badge suspended">upgrade needed</span>{{end}}</span></a>
   {{else}}{{with .Data.DBServer.Version}}<div class="tile"><span class="tile-label">{{$.Data.DBServer.Product}}</span><span class="tile-text">{{.}}{{if $.Data.DBUpgradeNeeded}} <span class="badge suspended">upgrade needed</span>{{end}}</span></div>{{end}}{{end}}
   {{if .Can "php.manage"}}<a class="tile" href="/admin/php">{{else}}<div class="tile">{{end}}<span class="tile-label">PHP versions</span><span class="tile-text">{{join .Data.PHPVersions ", "}}</span>{{if .Can "php.manage"}}</a>{{else}}</div>{{end}}
-  {{if .Can "owner.manage"}}<a class="tile" href="/admin/owners">{{else}}<div class="tile">{{end}}<span class="tile-label">Owners</span><span class="tile-value">{{.Data.Owners}}</span>{{if .Can "owner.manage"}}</a>{{else}}</div>{{end}}
-  <a class="tile" href="/admin/admins"><span class="tile-label">Admins</span><span class="tile-value">{{.Data.Admins}}</span></a>
-  {{if .Data.HealthOK}}<div class="tile"><span class="tile-label">Problems</span><span class="tile-value">{{.Data.Problems}}</span></div>{{end}}
+  {{if .Data.HealthOK}}<a class="tile{{if .Data.Problems}} alert{{end}}" href="/admin/status?problems=1"><span class="tile-label">Problems</span><span class="tile-value">{{.Data.Problems}}</span></a>{{end}}
 </div>
 {{if .Data.DBUpgradeNeeded}}<p class="banner">MariaDB's system tables are older than the server, so database exports fail. Run <code>mariadb-upgrade</code> as root on the server; it leaves the databases as they are.</p>{{end}}
 <section class="flush">
   <h2>Vhosts</h2>
+  {{with .Data.Show}}<p class="muted">Showing vhosts {{if eq . "certs"}}whose certificate needs attention{{else}}with a problem{{end}}. <a href="/admin/status">Show all</a></p>{{end}}
   {{with .Data.Health}}
   <table>
     <thead><tr><th>Domain</th><th class="wide-only">Owner</th><th>Certificate</th><th>Backend</th><th>PHP-FPM</th><th class="wide-only">PHP</th></tr></thead>
@@ -24,7 +23,7 @@
     {{end}}
     </tbody>
   </table>
-  {{else}}<p class="muted">{{if .Data.HealthOK}}No vhosts yet.{{else}}The agent could not report vhost health.{{end}}</p>{{end}}
+  {{else}}<p class="muted">{{if not .Data.HealthOK}}The agent could not report vhost health.{{else if eq .Data.Show "certs"}}No certificate needs attention.{{else if .Data.Show}}No vhost has a problem.{{else}}No vhosts yet.{{end}}</p>{{end}}
 </section>
 {{end}}
 {{define "unit"}}{{if eq . "active"}}<span class="badge active">running</span>{{else if eq . "inactive"}}<span class="badge failed">stopped</span>{{else if eq . "unknown"}}<span class="badge">unknown</span>{{else}}<span class="muted">–</span>{{end}}{{end}}

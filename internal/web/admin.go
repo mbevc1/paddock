@@ -700,8 +700,6 @@ type StatusData struct {
 	Version     string
 	AgentOK     bool
 	PHPVersions []string
-	Owners      int
-	Admins      int
 	// DBServer is empty when the agent could not read it.
 	DBServer ops.DBServerView
 	// DBUpgradeNeeded says MariaDB's system tables are older than the server.
@@ -710,15 +708,26 @@ type StatusData struct {
 	HealthOK bool
 	Health   []HealthRow
 	Problems int
+	// Show is the table's filter: "" for every vhost, statusProblems for those with a problem,
+	// statusCerts for those whose certificate needs attention. Problems counts them all.
+	Show string
 }
 
+// The status table's filters, as its problems parameter takes them.
+const (
+	statusProblems = "1"
+	statusCerts    = "certs"
+)
+
 // HealthRow is one vhost on the status page, with its certificate and services summarized.
+// Problem marks any problem; CertProblem marks a certificate that needs attention.
 type HealthRow struct {
 	ops.VhostHealth
-	OwnerName string
-	CertLabel string
-	CertClass string
-	Problem   bool
+	OwnerName   string
+	CertLabel   string
+	CertClass   string
+	Problem     bool
+	CertProblem bool
 }
 
 // certPill summarizes a certificate as a badge label and class, and whether it needs attention.
@@ -741,9 +750,29 @@ func certPill(c ops.CertStatus, now time.Time) (label, class string, problem boo
 	return label, class, problem
 }
 
+// healthProblems counts what the status page flags: vhosts with a stopped or unknown unit or a
+// certificate that needs attention, plus an outdated MariaDB; certs counts the certificates
+// alone.
+func healthProblems(health []ops.VhostHealth, dbUpgrade bool, now time.Time) (problems, certs int) {
+	for _, v := range health {
+		row := healthRow(v, nil, now)
+		if row.Problem {
+			problems++
+		}
+		if row.CertProblem {
+			certs++
+		}
+	}
+	if dbUpgrade {
+		problems++
+	}
+	return problems, certs
+}
+
 func healthRow(v ops.VhostHealth, owners map[int64]string, now time.Time) HealthRow {
 	row := HealthRow{VhostHealth: v, OwnerName: owners[v.OwnerID]}
-	row.CertLabel, row.CertClass, row.Problem = certPill(v.Cert, now)
+	row.CertLabel, row.CertClass, row.CertProblem = certPill(v.Cert, now)
+	row.Problem = row.CertProblem
 	for _, u := range []ops.UnitState{v.Backend, v.FPM} {
 		if u == ops.UnitInactive || u == ops.UnitUnknown {
 			row.Problem = true
@@ -806,17 +835,6 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 	if !s.adminRead(w, r, "owner.list", struct{}{}, &owners) {
 		return
 	}
-	d.Owners = len(owners)
-	users, err := s.store.ListUsers(r.Context(), 0)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	for _, u := range users {
-		if u.Role == store.RoleAdmin {
-			d.Admins++
-		}
-	}
 	var health []ops.VhostHealth
 	if err := s.adminCall(r, "server.health", struct{}{}, &health); err != nil {
 		s.log.Warn("reading server health failed", "err", err)
@@ -826,10 +844,16 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 			names[o.ID] = o.Name
 		}
 		d.HealthOK = true
+		if show := r.URL.Query().Get("problems"); show == statusProblems || show == statusCerts {
+			d.Show = show
+		}
 		for _, v := range health {
 			row := healthRow(v, names, s.now())
 			if row.Problem {
 				d.Problems++
+			}
+			if d.Show == statusProblems && !row.Problem || d.Show == statusCerts && !row.CertProblem {
+				continue
 			}
 			d.Health = append(d.Health, row)
 		}

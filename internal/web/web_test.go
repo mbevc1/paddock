@@ -660,23 +660,33 @@ func adminOverviewHarness(t *testing.T) (*harness, *browser) {
 func TestAdminDashboardShowsTheServer(t *testing.T) {
 	_, b := adminOverviewHarness(t)
 	body := b.do("GET", "/dashboard", nil).Body.String()
-	for _, want := range []string{"shop.example.com", "blog.example.org", "Acme Ltd", "Blue Fox", "8.2, 8.3",
-		`<span class="tile-value">2</span>`, `<span class="tile-value">1</span>`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("admin dashboard lacks %q", want)
+	wantBody(t, body,
+		`<a class="tile" href="/vhosts"><span class="tile-label">All</span><span class="tile-value">2</span></a>`,
+		`<a class="tile" href="/vhosts?status=active"><span class="tile-label">Active</span><span class="tile-value">1</span></a>`,
+		`<a class="tile" href="/vhosts?status=suspended"><span class="tile-label">Suspended or disabled</span><span class="tile-value">1</span></a>`,
+		`<a class="tile" href="/vhosts?status=other"><span class="tile-label">Creating, deleting or failed</span><span class="tile-value">0</span></a>`,
+		`<span class="tile-label">Owners</span><span class="tile-value">2</span>`, `<span class="tile-text">8.2, 8.3</span>`)
+	for _, unwanted := range []string{"<table", "shop.example.com", "Blue Fox"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the admin dashboard repeats the vhosts list: %q", unwanted)
 		}
 	}
 }
 
-func TestAdminDashboardWithoutAWindowStillListsVhosts(t *testing.T) {
+func TestAdminDashboardWithoutAWindow(t *testing.T) {
 	h, b := adminOverviewHarness(t)
 	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
 	})
+	h.agent.on("server.health", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
+	})
 	body := b.do("GET", "/dashboard", nil).Body.String()
-	for _, want := range []string{"shop.example.com", `action="/admin/unlock"`, `name="next" value="/dashboard"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("locked admin dashboard lacks %q", want)
+	wantBody(t, body, `action="/admin/unlock"`, `name="next" value="/dashboard"`,
+		`<span class="tile-label">All</span><span class="tile-value">2</span>`, `<span class="tile-text">8.2, 8.3</span>`)
+	for _, unwanted := range []string{`<span class="tile-label">Owners</span>`, `<span class="tile-label">Health problems</span>`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("a locked admin dashboard shows %q", unwanted)
 		}
 	}
 }
@@ -705,10 +715,10 @@ func TestAdminManagesAVhostAsItsOwner(t *testing.T) {
 	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
 	})
-	body := b.do("GET", "/dashboard", nil).Body.String()
+	body := b.do("GET", "/vhosts", nil).Body.String()
 	for _, want := range []string{`action="/admin/owners/3/impersonate"`, `name="next" value="/vhosts/v00001"`, ">Manage<"} {
 		if !strings.Contains(body, want) {
-			t.Errorf("admin dashboard lacks %q", want)
+			t.Errorf("admin vhosts list lacks %q", want)
 		}
 	}
 	wantRedirect(t, b.do("POST", "/admin/owners/3/impersonate", url.Values{"next": {"/vhosts/v00001"}}), "/vhosts/v00001?")
@@ -872,32 +882,28 @@ func TestAdminsPage(t *testing.T) {
 }
 
 func TestStatusTilesLinkToTheirPages(t *testing.T) {
-	h, b := adminOverviewHarness(t)
-	h.user("ops", store.RoleAdmin, 0)
-	h.user("alice", store.RoleOwner, 3)
+	_, b := adminOverviewHarness(t)
 	body := b.do("GET", "/admin/status", nil).Body.String()
-	for _, want := range []string{
-		`<a class="tile" href="/admin/php"><span class="tile-label">PHP versions</span><span class="tile-text">8.2, 8.3</span></a>`,
-		`<a class="tile" href="/admin/owners"><span class="tile-label">Owners</span><span class="tile-value">2</span></a>`,
-		`<a class="tile" href="/admin/admins"><span class="tile-label">Admins</span><span class="tile-value">2</span></a>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("status page lacks %q", want)
+	wantBody(t, body, `<a class="tile" href="/admin/php"><span class="tile-label">PHP versions</span><span class="tile-text">8.2, 8.3</span></a>`)
+	for _, unwanted := range []string{`<span class="tile-label">Owners</span>`, `<span class="tile-label">Admins</span>`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the status page shows %q, which the dashboard counts", unwanted)
 		}
 	}
 }
 
 func TestDashboardTilesLinkToTheirPages(t *testing.T) {
-	_, b := adminOverviewHarness(t)
+	h, b := adminOverviewHarness(t)
+	h.user("ops", store.RoleAdmin, 0)
+	h.agent.on("db.server.version", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerView{Product: "MariaDB", Version: "10.11.10"}, nil
+	})
 	body := b.do("GET", "/dashboard", nil).Body.String()
-	for _, want := range []string{
-		`<a class="tile" href="/admin/owners"><span class="tile-label">Owners</span>`,
-		`<a class="tile" href="/admin/php"><span class="tile-label">PHP</span>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("admin dashboard lacks %q", want)
-		}
-	}
+	wantBody(t, body,
+		`<a class="tile" href="/admin/owners"><span class="tile-label">Owners</span><span class="tile-value">2</span></a>`,
+		`<a class="tile" href="/admin/admins"><span class="tile-label">Admins</span><span class="tile-value">2</span></a>`,
+		`<a class="tile" href="/admin/php"><span class="tile-label">PHP versions</span><span class="tile-text">8.2, 8.3</span></a>`,
+		`<a class="tile" href="/admin/database"><span class="tile-label">MariaDB</span><span class="tile-text">10.11.10</span></a>`)
 }
 
 func TestOwnerDashboardVhostsTileLinksToVhosts(t *testing.T) {
@@ -1137,17 +1143,17 @@ func TestHealthRowLabelsAnUploadedCertificate(t *testing.T) {
 
 // The domain opens the vhost's page whether or not admin actions are unlocked; acting as the
 // owner is the row's Manage button.
-func TestAdminDashboardDomainsOpenTheVhost(t *testing.T) {
+func TestAdminVhostsListDomainsOpenTheVhost(t *testing.T) {
 	h, b := adminOverviewHarness(t)
-	const want = `<td><a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code></td>`
-	if body := b.do("GET", "/dashboard", nil).Body.String(); !strings.Contains(body, want) {
-		t.Errorf("admin dashboard lacks %q", want)
+	const want = `<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`
+	if body := b.do("GET", "/vhosts", nil).Body.String(); !strings.Contains(body, want) {
+		t.Errorf("admin vhosts list lacks %q", want)
 	}
 	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
 	})
-	if body := b.do("GET", "/dashboard", nil).Body.String(); !strings.Contains(body, want) {
-		t.Errorf("locked admin dashboard lacks %q", want)
+	if body := b.do("GET", "/vhosts", nil).Body.String(); !strings.Contains(body, want) {
+		t.Errorf("locked admin vhosts list lacks %q", want)
 	}
 }
 
@@ -1197,10 +1203,9 @@ func TestVhostListsShowTheDomainBeforeTheID(t *testing.T) {
 		path string
 		want string
 	}{
-		{admin, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
+		{admin, "/vhosts", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 		{admin, "/admin/owners/3", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 		{admin, "/admin/status", `<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
-		{owner, "/dashboard", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 		{owner, "/vhosts", `shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`},
 	} {
 		if body := tc.b.do("GET", tc.path, nil).Body.String(); !strings.Contains(body, tc.want) {
@@ -1235,15 +1240,11 @@ func TestScriptCopiesToTheClipboard(t *testing.T) {
 func TestAdminDashboardVhostTilesLink(t *testing.T) {
 	_, b := adminOverviewHarness(t)
 	body := b.do("GET", "/dashboard", nil).Body.String()
-	for _, want := range []string{
-		`<a class="tile" href="/vhosts"><span class="tile-label">Vhosts</span>`,
+	wantBody(t, body,
+		`<a class="tile" href="/vhosts"><span class="tile-label">All</span>`,
 		`<a class="tile" href="/vhosts?status=active"><span class="tile-label">Active</span>`,
-		`<a class="tile" href="/vhosts?status=suspended"><span class="tile-label">Suspended</span>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("admin dashboard lacks %q", want)
-		}
-	}
+		`<a class="tile" href="/vhosts?status=suspended"><span class="tile-label">Suspended or disabled</span>`,
+		`<a class="tile" href="/vhosts?status=other"><span class="tile-label">Creating, deleting or failed</span>`)
 }
 
 func TestVhostsListActionsForOwners(t *testing.T) {
@@ -1324,16 +1325,16 @@ func TestVhostsListActionsForAdmins(t *testing.T) {
 	}
 }
 
-func TestDashboardsShareTheVhostRowActions(t *testing.T) {
+func TestVhostListsHaveTheRowActions(t *testing.T) {
 	_, admin := adminOverviewHarness(t)
-	body := admin.do("GET", "/dashboard", nil).Body.String()
+	body := admin.do("GET", "/vhosts", nil).Body.String()
 	for _, want := range []string{
 		`action="/admin/vhosts/v00001/suspend"`, `action="/admin/vhosts/v00002/resume"`,
 		`data-confirm-typed="shop.example.com"`, `data-confirm-typed="blog.example.org"`,
-		`<input type="hidden" name="next" value="/dashboard">`,
+		`<input type="hidden" name="next" value="/vhosts">`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("admin dashboard lacks %q", want)
+			t.Errorf("admin vhosts list lacks %q", want)
 		}
 	}
 
@@ -1347,19 +1348,19 @@ func TestDashboardsShareTheVhostRowActions(t *testing.T) {
 	})
 	owner := h.browser()
 	owner.login("alice", ownerPassword)
-	body = owner.do("GET", "/dashboard", nil).Body.String()
+	body = owner.do("GET", "/vhosts", nil).Body.String()
 	for _, want := range []string{
 		`action="/vhosts/v00001/disable"`, `action="/vhosts/v00002/enable"`,
 		`<span class="badge suspended">disabled</span>`,
 		`data-confirm="Delete blog.example.com with its files and databases? Type blog.example.com to confirm."`,
-		`<input type="hidden" name="next" value="/dashboard">`,
+		`<input type="hidden" name="next" value="/vhosts">`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("owner dashboard lacks %q", want)
+			t.Errorf("owner vhosts list lacks %q", want)
 		}
 	}
 	if strings.Contains(body, "/admin/vhosts/") {
-		t.Error("the owner dashboard offers admin actions")
+		t.Error("the owner vhosts list offers admin actions")
 	}
 }
 
@@ -1737,15 +1738,15 @@ func TestOwnerDisablesAndEnablesFromTheVhostPage(t *testing.T) {
 	}
 }
 
-func TestAdminDashboardSuspendsAndResumesVhosts(t *testing.T) {
+func TestAdminVhostsListSuspendsAndResumesVhosts(t *testing.T) {
 	h, b := adminOverviewHarness(t)
-	body := b.do("GET", "/dashboard", nil).Body.String()
+	body := b.do("GET", "/vhosts", nil).Body.String()
 	for _, want := range []string{
 		`action="/admin/vhosts/v00001/suspend" class="inline" data-confirm="Suspend shop.example.com?`,
 		`action="/admin/vhosts/v00002/resume" class="inline"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("admin dashboard lacks %q", want)
+			t.Errorf("admin vhosts list lacks %q", want)
 		}
 	}
 	if strings.Contains(body, "/admin/vhosts/v00001/resume") || strings.Contains(body, "/admin/vhosts/v00002/suspend") {
