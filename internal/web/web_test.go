@@ -39,6 +39,8 @@ type fakeAgent struct {
 	calls    []agentCall
 	// files answers CallFile with an open file and its result.
 	files map[string]func(args json.RawMessage) (*os.File, any, error)
+	// down, when set, fails every call as a socket with no agent behind it does.
+	down error
 }
 
 type agentCall struct {
@@ -64,8 +66,11 @@ func (f *fakeAgent) Call(_ context.Context, op string, actor *api.Actor, totp st
 	}
 	f.mu.Lock()
 	f.calls = append(f.calls, agentCall{Op: op, Actor: actor, TOTP: totp, Args: string(raw)})
-	h := f.handlers[op]
+	h, down := f.handlers[op], f.down
 	f.mu.Unlock()
+	if down != nil {
+		return down
+	}
 	if h == nil {
 		return api.Errorf(api.CodeNotFound, "no fake for %s", op)
 	}

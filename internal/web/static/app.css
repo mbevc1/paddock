@@ -164,6 +164,7 @@ ul.items > li > .actions input.small { width: 11rem; }
 .muted { color: var(--muted); }
 pre { margin: .5rem 0; padding: .5rem .75rem; background: var(--bg); border: 1px solid var(--line); border-radius: .35rem; overflow-x: auto; }
 pre code { word-break: normal; }
+.banner code { word-break: normal; }
 pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 pre.log { max-height: 70vh; overflow: auto; font-size: .82rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre.log .marker { color: var(--muted); font-style: italic; }
