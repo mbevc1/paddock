@@ -120,13 +120,16 @@ func registerCron(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return cronLog(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "cron.log.follow", Class: agent.ClassOwner, Quiet: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	follow := func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[CronLogFollowArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return followCronLog(ctx, store, h, c.Actor, args)
-	}})
+	}
+	// A stream's first read is audited, so every stream leaves one entry; the reads after it are quiet.
+	r.Register(agent.Op{Name: "cron.log.follow.start", Class: agent.ClassOwner, Handler: follow})
+	r.Register(agent.Op{Name: "cron.log.follow", Class: agent.ClassOwner, Quiet: true, Handler: follow})
 }
 
 // cronJob validates a job's fields and returns it with its schedule in canonical form.

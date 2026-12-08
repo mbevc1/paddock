@@ -111,7 +111,7 @@ func registerLogs(r *agent.Registry, store *state.Store, h *Host) {
 		out, more := logLines(data, cut, lines)
 		return VhostLog{Lines: out, Truncated: more, Cursor: fileCursor(pos)}, nil
 	}})
-	r.Register(agent.Op{Name: "vhost.log.follow", Class: agent.ClassOwner, Quiet: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	follow := func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostLogFollowArgs](c)
 		if err != nil {
 			return nil, err
@@ -134,7 +134,10 @@ func registerLogs(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		out, more := logLines(read.Data, false, maxLogLines)
 		return LogFollow{Lines: out, Cursor: fileCursor(read.Next), Rotated: read.Rotated, Skipped: read.Skipped || more}, nil
-	}})
+	}
+	// A stream's first read is audited, so every stream leaves one entry; the reads after it are quiet.
+	r.Register(agent.Op{Name: "vhost.log.follow.start", Class: agent.ClassOwner, Handler: follow})
+	r.Register(agent.Op{Name: "vhost.log.follow", Class: agent.ClassOwner, Quiet: true, Handler: follow})
 }
 
 // logLines returns the last n lines of data; the result is truncated when data was cut short

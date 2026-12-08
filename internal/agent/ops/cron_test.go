@@ -283,6 +283,10 @@ func TestCronLogFollow(t *testing.T) {
 	if n, _ := e.store.CountAudit(ctx); n != audited {
 		t.Errorf("follows left %d audit entries", n-audited)
 	}
+	wantCode(t, web.Call(ctx, "cron.log.follow.start", owner, "", follow, nil), api.CodeInternal)
+	if entries, err := e.store.ListAudit(ctx, 0, 0, 1); err != nil || len(entries) != 1 || entries[0].Op != "cron.log.follow.start" {
+		t.Errorf("the start read was not audited: %+v, %v", entries, err)
+	}
 	if events, err := e.store.ListEvents(ctx, 0, 100); err == nil {
 		for _, ev := range events {
 			if ev.Kind == state.EventApplyFailed {

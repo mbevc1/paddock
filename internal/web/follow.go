@@ -55,11 +55,12 @@ type followEvent struct {
 	Skipped bool     `json:"skipped,omitempty"`
 }
 
-// followStream sends a log's new lines as Server-Sent Events, reading them with read every
-// s.followEvery from cursor on. Each event's ID is the cursor after it, so a browser that
+// followStream sends a log's new lines as Server-Sent Events, reading them with read at once and
+// then every s.followEvery from cursor on; the first read of each stream goes through the audited
+// start operation. Each event's ID is the cursor after it, so a browser that
 // reconnects resumes where it left off. The stream ends with an "end" event after s.followFor or
 // once the session is gone, and with a "failed" event when a read fails.
-func (s *Server) followStream(w http.ResponseWriter, r *http.Request, cursor string, read func(context.Context, string) (ops.LogFollow, error)) {
+func (s *Server) followStream(w http.ResponseWriter, r *http.Request, cursor string, read func(ctx context.Context, cursor string, first bool) (ops.LogFollow, error)) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -93,6 +94,28 @@ func (s *Server) followStream(w http.ResponseWriter, r *http.Request, cursor str
 		flusher.Flush()
 		return err == nil
 	}
+	// poll reads once and sends what it found; false ends the stream.
+	poll := func(first bool) bool {
+		if _, err := s.store.GetSession(r.Context(), id.Session.TokenHash); errors.Is(err, store.ErrNotFound) {
+			send("end", "", "Signed out.")
+			return false
+		} else if err != nil {
+			return false
+		}
+		got, err := read(r.Context(), cursor, first)
+		if err != nil {
+			send("failed", "", agentMessage(err))
+			return false
+		}
+		cursor = got.Cursor
+		if len(got.Lines) == 0 && !got.Rotated && !got.Skipped {
+			return true
+		}
+		return send("lines", cursor, followEvent{Lines: got.Lines, Rotated: got.Rotated, Skipped: got.Skipped})
+	}
+	if !poll(true) {
+		return
+	}
 	tick := time.NewTicker(s.followEvery)
 	defer tick.Stop()
 	keep := time.NewTicker(sseKeepAlive)
@@ -112,27 +135,19 @@ func (s *Server) followStream(w http.ResponseWriter, r *http.Request, cursor str
 			}
 			flusher.Flush()
 		case <-tick.C:
-			if _, err := s.store.GetSession(r.Context(), id.Session.TokenHash); errors.Is(err, store.ErrNotFound) {
-				send("end", "", "Signed out.")
-				return
-			} else if err != nil {
-				return
-			}
-			got, err := read(r.Context(), cursor)
-			if err != nil {
-				send("failed", "", agentMessage(err))
-				return
-			}
-			if len(got.Lines) == 0 && !got.Rotated && !got.Skipped {
-				cursor = got.Cursor
-				continue
-			}
-			cursor = got.Cursor
-			if !send("lines", cursor, followEvent{Lines: got.Lines, Rotated: got.Rotated, Skipped: got.Skipped}) {
+			if !poll(false) {
 				return
 			}
 		}
 	}
+}
+
+// followOp names the audited start operation for a stream's first read, else the quiet one.
+func followOp(op string, first bool) string {
+	if first {
+		return op + ".start"
+	}
+	return op
 }
 
 func (s *Server) vhostLogStream(w http.ResponseWriter, r *http.Request) {
@@ -142,9 +157,9 @@ func (s *Server) vhostLogStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vhost := r.PathValue("id")
-	s.followStream(w, r, r.URL.Query().Get("cursor"), func(ctx context.Context, cursor string) (ops.LogFollow, error) {
+	s.followStream(w, r, r.URL.Query().Get("cursor"), func(ctx context.Context, cursor string, first bool) (ops.LogFollow, error) {
 		var got ops.LogFollow
-		err := s.agentCall(r.WithContext(ctx), "vhost.log.follow", ops.VhostLogFollowArgs{VhostID: vhost, Log: log, Cursor: cursor}, &got)
+		err := s.agentCall(r.WithContext(ctx), followOp("vhost.log.follow", first), ops.VhostLogFollowArgs{VhostID: vhost, Log: log, Cursor: cursor}, &got)
 		return got, err
 	})
 }
@@ -155,9 +170,9 @@ func (s *Server) cronLogStream(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.followStream(w, r, r.URL.Query().Get("cursor"), func(ctx context.Context, cursor string) (ops.LogFollow, error) {
+	s.followStream(w, r, r.URL.Query().Get("cursor"), func(ctx context.Context, cursor string, first bool) (ops.LogFollow, error) {
 		var got ops.LogFollow
-		err := s.agentCall(r.WithContext(ctx), "cron.log.follow", ops.CronLogFollowArgs{CronJobRef: ref, Cursor: cursor}, &got)
+		err := s.agentCall(r.WithContext(ctx), followOp("cron.log.follow", first), ops.CronLogFollowArgs{CronJobRef: ref, Cursor: cursor}, &got)
 		return got, err
 	})
 }

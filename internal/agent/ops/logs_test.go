@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mbevc1/paddock/internal/api"
@@ -70,6 +71,18 @@ func TestVhostLogFollow(t *testing.T) {
 	wantCode(t, web.Call(ctx, "vhost.log.follow", owner, "", follow, nil), api.CodeInvalidArgument)
 	if n, err := e.store.CountAudit(ctx); err != nil || n != audited {
 		t.Errorf("follow left %d audit entries, %v", n-audited, err)
+	}
+	if err := web.Call(ctx, "vhost.log.follow.start", owner, "", follow, &got); err == nil {
+		t.Error("the start read took a log owned by another user")
+	}
+	follow.Log = "error"
+	if err := web.Call(ctx, "vhost.log.follow.start", owner, "", follow, &got); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := e.store.ListAudit(ctx, 0, 0, 2)
+	if err != nil || len(entries) != 2 || entries[0].Op != "vhost.log.follow.start" || entries[0].Result != "ok" ||
+		!strings.Contains(entries[0].Args, `"log":"error"`) || entries[1].Op != "vhost.log.follow.start" || entries[1].Result != "invalid_argument" {
+		t.Errorf("start reads audited as %+v, %v", entries, err)
 	}
 }
 
