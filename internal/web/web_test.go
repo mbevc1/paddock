@@ -1442,7 +1442,8 @@ func TestVhostsPageFindsAndShowsOwners(t *testing.T) {
 		}
 	}
 	body := b.do("GET", "/vhosts?owner=4", nil).Body.String()
-	wantBody(t, body, `<th class="wide-only">Owner</th>`, `<td class="wide-only"><a href="/admin/owners/4">Blue Fox</a></td>`,
+	wantBody(t, body, `<form method="get" action="/vhosts" class="grid list-filter" role="search" data-filter>`,
+		`<input type="search" name="q" value="" maxlength="200" autocomplete="off"`, `<th class="wide-only">Owner</th>`, `<td class="wide-only"><a href="/admin/owners/4">Blue Fox</a></td>`,
 		`<option value="4" selected>Blue Fox</option>`, `<option value="3">Acme Ltd</option>`,
 		`<input type="hidden" name="next" value="/vhosts?owner=4">`)
 	if body := b.do("GET", "/vhosts?q=nothing-here", nil).Body.String(); !strings.Contains(body, "No vhosts match.") {
@@ -2282,7 +2283,7 @@ func TestAuditLogPages(t *testing.T) {
 		return []state.AuditEntry{{ID: int64(120 - a.Offset), Op: "vhost.create", Actor: "{}", Args: "{}", Result: "ok"}}, nil
 	})
 	body := b.do("GET", "/admin/audit", nil).Body.String()
-	wantBody(t, body, `<input class="small" type="number" name="page" min="1" max="5" value="1" aria-label="Page number"> of 5</label>`,
+	wantBody(t, body, `<input class="small" type="number" name="page" autocomplete="off" min="1" max="5" value="1" aria-label="Page number"> of 5</label>`,
 		`<span class="muted">120 entries</span>`, `<a class="step" href="/admin/audit?page=2" rel="next" title="Older">`, `<a class="step" href="/admin/audit?page=5" title="Oldest">`,
 		`<span class="step" aria-disabled="true" title="Newer">`)
 	body = b.do("GET", "/admin/audit?page=2", nil).Body.String()
@@ -2320,7 +2321,8 @@ func TestAuditLogFilter(t *testing.T) {
 	if len(counted) != 1 || counted[0] != want || len(listed) != 1 || listed[0].AuditFilterArgs != want || listed[0].Offset != 25 {
 		t.Errorf("count %+v, list %+v; want filter %+v at offset 25", counted, listed, want)
 	}
-	wantBody(t, body, `<input type="search" name="q" value="shop.example.com"`, `<option value="`+user+`" selected>alice</option>`,
+	wantBody(t, body, `<form method="get" action="/admin/audit" class="grid list-filter" role="search" data-filter>`,
+		`<input type="search" name="q" value="shop.example.com" maxlength="200" autocomplete="off"`, `<option value="`+user+`" selected>alice</option>`,
 		`<option value="failed" selected>Failed</option>`, `<a class="button secondary" href="/admin/audit">Clear</a>`, "No entries match.",
 		`<a class="step" href="/admin/audit?page=3&amp;q=shop.example.com&amp;result=failed&amp;user=`+user+`" rel="next" title="Older">`,
 		`<a class="step" href="/admin/audit?q=shop.example.com&amp;result=failed&amp;user=`+user+`" rel="prev" title="Newer">`,

@@ -218,3 +218,40 @@ document.querySelectorAll("form.kind-form").forEach(function (form) {
     }
   });
 })();
+
+// Apply a list filter's dropdown as soon as it changes when it was picked with the mouse or by
+// touch. A dropdown changed from the keyboard applies on Enter or once focus leaves it, since
+// arrow keys on a closed dropdown change it one option at a time. The Find button stays for the
+// search box and for pages without script.
+document.querySelectorAll("form[data-filter]").forEach(function (form) {
+  "use strict";
+  var submit = function () {
+    if (form.requestSubmit) {
+      form.requestSubmit();
+    } else {
+      form.submit();
+    }
+  };
+  form.querySelectorAll("select").forEach(function (select) {
+    var initial = select.value;
+    var keyboard = false;
+    select.addEventListener("pointerdown", function () { keyboard = false; });
+    select.addEventListener("keydown", function (ev) {
+      keyboard = true;
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        submit();
+      }
+    });
+    select.addEventListener("change", function () {
+      if (!keyboard) {
+        submit();
+      }
+    });
+    select.addEventListener("blur", function () {
+      if (keyboard && select.value !== initial) {
+        submit();
+      }
+    });
+  });
+});

@@ -5,8 +5,8 @@
 </div>
 {{if and $d.AdminView $d.Locked}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to see owner names and to manage, suspend or resume vhosts.</p>{{end}}
 {{if $d.Any}}
-<form method="get" action="/vhosts" class="grid list-filter" role="search">
-  <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" placeholder="{{if $d.AdminView}}domain, alias, vhost ID or owner{{else}}domain, alias or vhost ID{{end}}"></label>
+<form method="get" action="/vhosts" class="grid list-filter" role="search" data-filter>
+  <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" autocomplete="off" placeholder="{{if $d.AdminView}}domain, alias, vhost ID or owner{{else}}domain, alias or vhost ID{{end}}"></label>
   {{if $d.AdminView}}<label>Owner <select name="owner"><option value="">Any owner</option>{{range $d.Owners}}<option value="{{.Value}}"{{if eq .Value $d.Owner}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
   <label{{if not $d.AdminView}} class="full"{{end}}>Status <select name="status"><option value="">Any status</option><option value="active"{{if eq $d.Status "active"}} selected{{end}}>Active</option><option value="suspended"{{if eq $d.Status "suspended"}} selected{{end}}>Suspended or disabled</option><option value="other"{{if eq $d.Status "other"}} selected{{end}}>Creating, deleting or failed</option></select></label>
   <div class="buttons"><button type="submit">Find</button>{{if $d.Pager.Filtered}} <a class="button secondary" href="/vhosts">Clear</a>{{end}}</div>
