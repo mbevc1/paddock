@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,8 +44,8 @@ func TestAdminDashboardCountsWhatNeedsAttention(t *testing.T) {
 	body := b.do("GET", "/dashboard", nil).Body.String()
 	// Expiring, stopped FPM and certificate error make three vhosts, and the outdated MariaDB a fourth.
 	wantBody(t, body,
-		`<a class="tile alert" href="/admin/status"><span class="tile-label">Health problems</span><span class="tile-value">4</span></a>`,
-		`<a class="tile alert" href="/admin/status"><span class="tile-label">Certificates</span><span class="tile-value">2</span></a>`,
+		`<a class="tile alert" href="/admin/status?problems=1"><span class="tile-label">Health problems</span><span class="tile-value">4</span></a>`,
+		`<a class="tile alert" href="/admin/status?problems=certs"><span class="tile-label">Certificates</span><span class="tile-value">2</span></a>`,
 		`<a class="tile alert" href="/admin/backups"><span class="tile-label">Backups failed</span><span class="tile-value">2</span></a>`,
 		`<a class="tile alert" href="/admin/backups"><span class="tile-label">Not in a backup plan</span><span class="tile-value">1</span></a>`,
 		`<a class="tile alert" href="/admin/database"><span class="tile-label">MariaDB</span><span class="tile-text">10.11.10 <span class="badge suspended">upgrade needed</span></span></a>`)
@@ -61,7 +62,7 @@ func TestAdminDashboardWithNothingWrong(t *testing.T) {
 	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.BackupItemView{}, nil })
 	body := b.do("GET", "/dashboard", nil).Body.String()
 	wantBody(t, body,
-		`<a class="tile" href="/admin/status"><span class="tile-label">Health problems</span><span class="tile-value">0</span></a>`,
+		`<a class="tile" href="/admin/status?problems=1"><span class="tile-label">Health problems</span><span class="tile-value">0</span></a>`,
 		`<a class="tile" href="/admin/backups"><span class="tile-label">Backups failed</span><span class="tile-value">0</span></a>`)
 	if strings.Contains(body, "tile alert") {
 		t.Error("a dashboard with nothing wrong marks a tile")
@@ -123,4 +124,49 @@ func TestOwnerDashboardWithNoFailedBackups(t *testing.T) {
 	if body := b.do("GET", "/dashboard", nil).Body.String(); strings.Contains(body, "Backups failed") {
 		t.Error("an unreadable backup status shows a count")
 	}
+}
+
+func TestStatusPageShowsOnlyProblems(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	soon, later := h.now.Add(3*24*time.Hour), h.now.Add(60*24*time.Hour)
+	h.agent.on("server.health", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostHealth{
+			{ID: "v00001", OwnerID: 3, Primary: "shop.example.com", Status: "active", Cert: ops.CertStatus{NotAfter: &soon}, Backend: ops.UnitActive, FPM: ops.UnitActive},
+			{ID: "v00002", OwnerID: 4, Primary: "blog.example.org", Status: "active", Cert: ops.CertStatus{NotAfter: &later}, Backend: ops.UnitActive, FPM: ops.UnitInactive},
+			{ID: "v00003", OwnerID: 3, Primary: "ok.example.com", Status: "active", Cert: ops.CertStatus{NotAfter: &later}, Backend: ops.UnitActive, FPM: ops.UnitActive},
+		}, nil
+	})
+	rows := func(query string) []string {
+		t.Helper()
+		body := b.do("GET", "/admin/status"+query, nil).Body.String()
+		var got []string
+		for _, id := range []string{"v00001", "v00002", "v00003"} {
+			if strings.Contains(body, `<a href="/vhosts/`+id+`">`) {
+				got = append(got, id)
+			}
+		}
+		return got
+	}
+	for query, want := range map[string][]string{
+		"":                {"v00001", "v00002", "v00003"},
+		"?problems=1":     {"v00001", "v00002"},
+		"?problems=certs": {"v00001"},
+		"?problems=other": {"v00001", "v00002", "v00003"},
+	} {
+		if got := rows(query); !slices.Equal(got, want) {
+			t.Errorf("%q shows %q, want %q", query, got, want)
+		}
+	}
+	body := b.do("GET", "/admin/status?problems=certs", nil).Body.String()
+	wantBody(t, body, `<a class="tile alert" href="/admin/status?problems=1"><span class="tile-label">Problems</span><span class="tile-value">2</span></a>`,
+		`Showing vhosts whose certificate needs attention. <a href="/admin/status">Show all</a>`)
+	if body := b.do("GET", "/admin/status", nil).Body.String(); strings.Contains(body, "Show all") {
+		t.Error("the unfiltered status page offers Show all")
+	}
+
+	h.agent.on("server.health", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostHealth{{ID: "v00003", OwnerID: 3, Primary: "ok.example.com", Status: "active", Cert: ops.CertStatus{NotAfter: &later}, Backend: ops.UnitActive, FPM: ops.UnitActive}}, nil
+	})
+	wantBody(t, b.do("GET", "/admin/status?problems=1", nil).Body.String(), "No vhost has a problem.")
+	wantBody(t, b.do("GET", "/admin/status?problems=certs", nil).Body.String(), "No certificate needs attention.")
 }

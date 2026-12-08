@@ -708,15 +708,26 @@ type StatusData struct {
 	HealthOK bool
 	Health   []HealthRow
 	Problems int
+	// Show is the table's filter: "" for every vhost, statusProblems for those with a problem,
+	// statusCerts for those whose certificate needs attention. Problems counts them all.
+	Show string
 }
 
+// The status table's filters, as its problems parameter takes them.
+const (
+	statusProblems = "1"
+	statusCerts    = "certs"
+)
+
 // HealthRow is one vhost on the status page, with its certificate and services summarized.
+// Problem marks any problem; CertProblem marks a certificate that needs attention.
 type HealthRow struct {
 	ops.VhostHealth
-	OwnerName string
-	CertLabel string
-	CertClass string
-	Problem   bool
+	OwnerName   string
+	CertLabel   string
+	CertClass   string
+	Problem     bool
+	CertProblem bool
 }
 
 // certPill summarizes a certificate as a badge label and class, and whether it needs attention.
@@ -744,10 +755,11 @@ func certPill(c ops.CertStatus, now time.Time) (label, class string, problem boo
 // alone.
 func healthProblems(health []ops.VhostHealth, dbUpgrade bool, now time.Time) (problems, certs int) {
 	for _, v := range health {
-		if healthRow(v, nil, now).Problem {
+		row := healthRow(v, nil, now)
+		if row.Problem {
 			problems++
 		}
-		if _, _, bad := certPill(v.Cert, now); bad {
+		if row.CertProblem {
 			certs++
 		}
 	}
@@ -759,7 +771,8 @@ func healthProblems(health []ops.VhostHealth, dbUpgrade bool, now time.Time) (pr
 
 func healthRow(v ops.VhostHealth, owners map[int64]string, now time.Time) HealthRow {
 	row := HealthRow{VhostHealth: v, OwnerName: owners[v.OwnerID]}
-	row.CertLabel, row.CertClass, row.Problem = certPill(v.Cert, now)
+	row.CertLabel, row.CertClass, row.CertProblem = certPill(v.Cert, now)
+	row.Problem = row.CertProblem
 	for _, u := range []ops.UnitState{v.Backend, v.FPM} {
 		if u == ops.UnitInactive || u == ops.UnitUnknown {
 			row.Problem = true
@@ -831,10 +844,16 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 			names[o.ID] = o.Name
 		}
 		d.HealthOK = true
+		if show := r.URL.Query().Get("problems"); show == statusProblems || show == statusCerts {
+			d.Show = show
+		}
 		for _, v := range health {
 			row := healthRow(v, names, s.now())
 			if row.Problem {
 				d.Problems++
+			}
+			if d.Show == statusProblems && !row.Problem || d.Show == statusCerts && !row.CertProblem {
+				continue
 			}
 			d.Health = append(d.Health, row)
 		}

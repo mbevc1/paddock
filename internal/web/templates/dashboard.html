@@ -17,8 +17,8 @@
 <h2>Needs attention</h2>
 {{if or $a.HealthOK $a.BackupsOK}}<div class="tiles">
   {{if $a.HealthOK}}
-  {{if .Can "server.view"}}<a class="tile{{if $a.Problems}} alert{{end}}" href="/admin/status">{{else}}<div class="tile{{if $a.Problems}} alert{{end}}">{{end}}<span class="tile-label">Health problems</span><span class="tile-value">{{$a.Problems}}</span>{{if .Can "server.view"}}</a>{{else}}</div>{{end}}
-  {{if .Can "server.view"}}<a class="tile{{if $a.CertProblems}} alert{{end}}" href="/admin/status">{{else}}<div class="tile{{if $a.CertProblems}} alert{{end}}">{{end}}<span class="tile-label">Certificates</span><span class="tile-value">{{$a.CertProblems}}</span>{{if .Can "server.view"}}</a>{{else}}</div>{{end}}
+  {{if .Can "server.view"}}<a class="tile{{if $a.Problems}} alert{{end}}" href="/admin/status?problems=1">{{else}}<div class="tile{{if $a.Problems}} alert{{end}}">{{end}}<span class="tile-label">Health problems</span><span class="tile-value">{{$a.Problems}}</span>{{if .Can "server.view"}}</a>{{else}}</div>{{end}}
+  {{if .Can "server.view"}}<a class="tile{{if $a.CertProblems}} alert{{end}}" href="/admin/status?problems=certs">{{else}}<div class="tile{{if $a.CertProblems}} alert{{end}}">{{end}}<span class="tile-label">Certificates</span><span class="tile-value">{{$a.CertProblems}}</span>{{if .Can "server.view"}}</a>{{else}}</div>{{end}}
   {{end}}
   {{if $a.BackupsOK}}
   {{if .Can "backups.manage"}}<a class="tile{{if $a.BackupsFailed}} alert{{end}}" href="/admin/backups">{{else}}<div class="tile{{if $a.BackupsFailed}} alert{{end}}">{{end}}<span class="tile-label">Backups failed</span><span class="tile-value">{{$a.BackupsFailed}}</span>{{if .Can "backups.manage"}}</a>{{else}}</div>{{end}}
