@@ -170,3 +170,36 @@ func TestStatusPageShowsOnlyProblems(t *testing.T) {
 	wantBody(t, b.do("GET", "/admin/status?problems=1", nil).Body.String(), "No vhost has a problem.")
 	wantBody(t, b.do("GET", "/admin/status?problems=certs", nil).Body.String(), "No certificate needs attention.")
 }
+
+func TestAdminDashboardGroupsUsersAndServer(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("pma.status", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.PMAView{Enabled: true, Current: "5.2.1", Latest: "5.2.2", UpdateAvailable: true}, nil
+	})
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, "<h2>Users</h2>", "<h2>Server</h2>",
+		`<a class="tile" href="/admin/phpmyadmin"><span class="tile-label">phpMyAdmin</span><span class="tile-text">5.2.1 <span class="badge warn">update available</span></span></a>`)
+	users, server := strings.Index(body, "<h2>Users</h2>"), strings.Index(body, "<h2>Server</h2>")
+	if owners := strings.Index(body, `<span class="tile-label">Owners</span>`); owners < users || owners > server {
+		t.Error("Owners is not under Users")
+	}
+	if php := strings.Index(body, `<span class="tile-label">PHP versions</span>`); php < server {
+		t.Error("PHP versions is not under Server")
+	}
+	for _, unwanted := range []string{`<a class="button" href="/admin/owners">`, `<a class="button secondary" href="/admin/php">`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the dashboard still has the button %q", unwanted)
+		}
+	}
+
+	h.agent.on("pma.status", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.PMAView{}, nil })
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
+		`<span class="tile-label">phpMyAdmin</span><span class="tile-text"><span class="muted">off</span></span>`)
+
+	h.agent.on("owner.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeTOTPRequired, "admin code required")
+	})
+	if body := b.do("GET", "/dashboard", nil).Body.String(); strings.Contains(body, `<span class="tile-label">phpMyAdmin</span>`) {
+		t.Error("a locked dashboard shows phpMyAdmin")
+	}
+}

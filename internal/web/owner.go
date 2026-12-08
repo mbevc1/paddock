@@ -159,8 +159,8 @@ type DashboardData struct {
 }
 
 // AdminOverview is the admin's dashboard: counts that link to the pages with the detail. Owners,
-// health and the MariaDB check are admin operations, so they count only while the admin window
-// is open; Locked says it is not.
+// health, the MariaDB check and phpMyAdmin are admin operations, so they show only while the
+// admin window is open; Locked says it is not.
 type AdminOverview struct {
 	Locked bool
 	// Vhosts counts every vhost, split by status into Active, Suspended and Other.
@@ -170,6 +170,8 @@ type AdminOverview struct {
 	// DBServer is empty when the agent could not read it.
 	DBServer        ops.DBServerView
 	DBUpgradeNeeded bool
+	// PMA is phpMyAdmin's state, nil while the window is closed or when it could not be read.
+	PMA *ops.PMAView
 	// HealthOK says Problems and CertProblems were counted, as the status page counts them.
 	HealthOK               bool
 	Problems, CertProblems int
@@ -884,6 +886,12 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 			s.log.Warn("checking MariaDB's system tables failed", "err", err)
 		}
 		ov.DBUpgradeNeeded = check.UpgradeNeeded
+		var pma ops.PMAView
+		if err := s.adminCall(r, "pma.status", struct{}{}, &pma); err != nil {
+			s.log.Warn("reading phpMyAdmin's state failed", "err", err)
+		} else {
+			ov.PMA = &pma
+		}
 		var health []ops.VhostHealth
 		if err := s.adminCall(r, "server.health", struct{}{}, &health); err != nil {
 			s.log.Warn("reading server health failed", "err", err)

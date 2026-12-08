@@ -1,12 +1,6 @@
 {{define "content"}}
 {{if .Data.AdminHome}}{{$a := .Data.Admin}}
-<div class="page-head">
-  <h1>Dashboard</h1>
-  <div class="actions">
-    {{if .Can "owner.manage"}}<a class="button" href="/admin/owners">Owners</a>{{end}}
-    {{if .Can "php.manage"}}<a class="button secondary" href="/admin/php">PHP versions</a>{{end}}
-  </div>
-</div>
+<div class="page-head"><h1>Dashboard</h1></div>
 <h2>Vhosts</h2>
 <div class="tiles">
   <a class="tile" href="/vhosts"><span class="tile-label">All</span><span class="tile-value">{{$a.Vhosts}}</span></a>
@@ -28,7 +22,7 @@
 {{if and $a.Locked (.Can "server.view")}}
 <section>
   <h2>Unlock admin actions</h2>
-  <p class="muted">Owners, health and the MariaDB check need a current code from your authenticator. One code unlocks admin actions for 10 minutes.</p>
+  <p class="muted">Owners, health, the MariaDB check and phpMyAdmin need a current code from your authenticator. One code unlocks admin actions for 10 minutes.</p>
   <form method="post" action="/admin/unlock" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="next" value="/dashboard">
@@ -37,12 +31,16 @@
   </form>
 </section>
 {{end}}
-<h2>Server</h2>
+<h2>Users</h2>
 <div class="tiles">
   {{if not $a.Locked}}{{if .Can "owner.manage"}}<a class="tile" href="/admin/owners">{{else}}<div class="tile">{{end}}<span class="tile-label">Owners</span><span class="tile-value">{{$a.Owners}}</span>{{if .Can "owner.manage"}}</a>{{else}}</div>{{end}}{{end}}
   {{if .Can "server.view"}}<a class="tile" href="/admin/admins">{{else}}<div class="tile">{{end}}<span class="tile-label">Admins</span><span class="tile-value">{{$a.Admins}}</span>{{if .Can "server.view"}}</a>{{else}}</div>{{end}}
+</div>
+<h2>Server</h2>
+<div class="tiles">
   {{if .Can "php.manage"}}<a class="tile" href="/admin/php">{{else}}<div class="tile">{{end}}<span class="tile-label">PHP versions</span><span class="tile-text">{{with $a.PHPVersions}}{{join . ", "}}{{else}}none{{end}}</span>{{if .Can "php.manage"}}</a>{{else}}</div>{{end}}
   {{if .Can "dbserver.manage"}}<a class="tile{{if $a.DBUpgradeNeeded}} alert{{end}}" href="/admin/database">{{else}}<div class="tile{{if $a.DBUpgradeNeeded}} alert{{end}}">{{end}}<span class="tile-label">{{with $a.DBServer.Product}}{{.}}{{else}}MariaDB{{end}}</span><span class="tile-text">{{with $a.DBServer.Version}}{{.}}{{else}}<span class="badge failed">not answering</span>{{end}}{{if $a.DBUpgradeNeeded}} <span class="badge suspended">upgrade needed</span>{{end}}</span>{{if .Can "dbserver.manage"}}</a>{{else}}</div>{{end}}
+  {{with $a.PMA}}{{if $.Can "pma.manage"}}<a class="tile" href="/admin/phpmyadmin">{{else}}<div class="tile">{{end}}<span class="tile-label">phpMyAdmin</span><span class="tile-text">{{if .Enabled}}{{with .Current}}{{.}}{{else}}on{{end}}{{else}}<span class="muted">off</span>{{end}}{{if .UpdateAvailable}} <span class="badge warn">update available</span>{{end}}</span>{{if $.Can "pma.manage"}}</a>{{else}}</div>{{end}}{{end}}
 </div>
 {{else}}{{$c := .Data.Counts}}
 <div class="page-head">
