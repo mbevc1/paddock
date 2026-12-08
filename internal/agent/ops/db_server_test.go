@@ -89,6 +89,19 @@ func TestDBServerLog(t *testing.T) {
 	}
 }
 
+// systemd 252, on EL9, exits 1 without a message when --show-cursor finds no entry to place.
+func TestDBServerLogWithNoEntries(t *testing.T) {
+	e, _, _, _ := activeVhost(t)
+	e.run.On(journalctl, "--unit="+mariadbUnit).Fail("").Times(1)
+	var log DBServerLog
+	if err := e.client(0).Call(context.Background(), "db.server.log", nil, "", struct{}{}, &log); err != nil || len(log.Lines) != 0 {
+		t.Fatalf("an empty journal = %+v, %v", log, err)
+	}
+
+	e.run.On(journalctl, "--unit="+mariadbUnit).Fail("Failed to open journal: Permission denied")
+	wantCode(t, e.client(0).Call(context.Background(), "db.server.log", nil, "", struct{}{}, &log), api.CodeApplyFailed)
+}
+
 func TestDBServerRestart(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, mark := activeVhost(t)

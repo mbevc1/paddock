@@ -1,7 +1,9 @@
 package ops
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strconv"
@@ -223,6 +225,12 @@ func (h *Host) journalAfter(ctx context.Context, unit, after string, rows int) (
 	}
 	res, err := h.Run.Run(ctx, argv, system.Opts{})
 	if err != nil {
+		// systemd 252 (EL9) exits 1 without a message when --show-cursor finds no entry, which
+		// means the unit has no journal yet.
+		var exitErr *system.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode == 1 && strings.TrimSpace(exitErr.Stderr) == "" && len(bytes.TrimSpace(res.Stdout)) == 0 {
+			return []string{}, after, nil
+		}
 		return nil, "", err
 	}
 	lines, cursor := []string{}, after

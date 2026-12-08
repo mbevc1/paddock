@@ -165,6 +165,25 @@ func TestCronRunListAndLog(t *testing.T) {
 	wantCode(t, web.Call(ctx, "cron.log", owner, "", CronJobRef{VhostID: "v00001", JobID: 9}, nil), api.CodeNotFound)
 }
 
+// A job that has not run has no journal entries, which systemd 252 reports as a silent exit 1.
+func TestCronLogOfAJobThatNeverRan(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	if err := web.Call(ctx, "cron.create", owner, "", wpCron(), nil); err != nil {
+		t.Fatal(err)
+	}
+	ref := CronJobRef{VhostID: "v00001", JobID: 1}
+	e.run.OnCall(func(c system.Call) bool { return c.Argv[0] == journalctl }).Fail("")
+	var log CronLogView
+	if err := web.Call(ctx, "cron.log", owner, "", ref, &log); err != nil || len(log.Lines) != 0 || log.Cursor != "" {
+		t.Errorf("cron.log = %+v, %v", log, err)
+	}
+	var follow LogFollow
+	if err := web.Call(ctx, "cron.log.follow", owner, "", CronLogFollowArgs{CronJobRef: ref}, &follow); err != nil || len(follow.Lines) != 0 || follow.Rotated {
+		t.Errorf("cron.log.follow = %+v, %v", follow, err)
+	}
+}
+
 func TestCronFollowsTheVhost(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, _ := activeVhost(t)
