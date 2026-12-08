@@ -3,7 +3,6 @@ package web
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,11 +16,10 @@ import (
 // auditPageSize is how many audit entries one page shows.
 const auditPageSize = 25
 
-// AuditData is one page of the audit entries that match the filter, newest first: page Page
-// of Pages, out of Total matching entries.
+// AuditData is one page of the audit entries that match the filter, newest first.
 type AuditData struct {
-	Rows               []AuditRow
-	Page, Pages, Total int
+	Rows  []AuditRow
+	Pager Pager
 	// Query, User and Result are the filter as the form sends it.
 	Query, User, Result string
 	Users               []AuditUser
@@ -44,30 +42,10 @@ type AuditRow struct {
 	OK  bool
 }
 
-// Filtered reports whether the page shows only some entries.
-func (d AuditData) Filtered() bool { return d.Query != "" || d.User != "" || d.Result != "" }
-
-// PageURL returns the address of page n with the same filter.
-func (d AuditData) PageURL(n int) string { return d.url(d.User, n) }
-
 // UserURL returns the address of the first page of entries for user, with the rest of the
 // filter kept.
-func (d AuditData) UserURL(user string) string { return d.url(user, 1) }
-
-func (d AuditData) url(user string, n int) string {
-	v := url.Values{}
-	for k, val := range map[string]string{"q": d.Query, "user": user, "result": d.Result} {
-		if val != "" {
-			v.Set(k, val)
-		}
-	}
-	if n > 1 {
-		v.Set("page", strconv.Itoa(n))
-	}
-	if len(v) == 0 {
-		return "/admin/audit"
-	}
-	return "/admin/audit?" + v.Encode()
+func (d AuditData) UserURL(user string) string {
+	return Pager{Path: "/admin/audit", Filter: filterValues("q", d.Query, "user", user, "result", d.Result)}.URL(1)
 }
 
 func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
@@ -88,12 +66,11 @@ func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 	if !s.adminRead(w, r, "audit.count", f, &count) {
 		return
 	}
-	d.Total = count.Total
-	d.Pages = max(1, (count.Total+auditPageSize-1)/auditPageSize)
-	d.Page, _ = strconv.Atoi(q.Get("page"))
-	d.Page = min(max(d.Page, 1), d.Pages)
+	page, _ := strconv.Atoi(q.Get("page"))
+	d.Pager = newPager("/admin/audit", filterValues("q", d.Query, "user", d.User, "result", d.Result), page, count.Total, auditPageSize)
+	d.Pager.Label, d.Pager.Noun, d.Pager.One, d.Pager.Steps = "Audit log pages", "entries", "entry", auditSteps
 	var entries []state.AuditEntry
-	if !s.adminRead(w, r, "audit.list", ops.AuditListArgs{AuditFilterArgs: f, Offset: (d.Page - 1) * auditPageSize, Limit: auditPageSize}, &entries) {
+	if !s.adminRead(w, r, "audit.list", ops.AuditListArgs{AuditFilterArgs: f, Offset: d.Pager.Offset(auditPageSize), Limit: auditPageSize}, &entries) {
 		return
 	}
 	var owners []ops.OwnerView
