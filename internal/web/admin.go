@@ -700,8 +700,6 @@ type StatusData struct {
 	Version     string
 	AgentOK     bool
 	PHPVersions []string
-	Owners      int
-	Admins      int
 	// DBServer is empty when the agent could not read it.
 	DBServer ops.DBServerView
 	// DBUpgradeNeeded says MariaDB's system tables are older than the server.
@@ -739,6 +737,24 @@ func certPill(c ops.CertStatus, now time.Time) (label, class string, problem boo
 		label = "uploaded, " + label
 	}
 	return label, class, problem
+}
+
+// healthProblems counts what the status page flags: vhosts with a stopped or unknown unit or a
+// certificate that needs attention, plus an outdated MariaDB; certs counts the certificates
+// alone.
+func healthProblems(health []ops.VhostHealth, dbUpgrade bool, now time.Time) (problems, certs int) {
+	for _, v := range health {
+		if healthRow(v, nil, now).Problem {
+			problems++
+		}
+		if _, _, bad := certPill(v.Cert, now); bad {
+			certs++
+		}
+	}
+	if dbUpgrade {
+		problems++
+	}
+	return problems, certs
 }
 
 func healthRow(v ops.VhostHealth, owners map[int64]string, now time.Time) HealthRow {
@@ -805,17 +821,6 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 	var owners []ops.OwnerView
 	if !s.adminRead(w, r, "owner.list", struct{}{}, &owners) {
 		return
-	}
-	d.Owners = len(owners)
-	users, err := s.store.ListUsers(r.Context(), 0)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	for _, u := range users {
-		if u.Role == store.RoleAdmin {
-			d.Admins++
-		}
 	}
 	var health []ops.VhostHealth
 	if err := s.adminCall(r, "server.health", struct{}{}, &health); err != nil {

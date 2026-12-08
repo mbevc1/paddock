@@ -18,6 +18,7 @@ import (
 	"github.com/mbevc1/paddock/internal/mariadb"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
+	"github.com/mbevc1/paddock/internal/web/store"
 	"golang.org/x/net/idna"
 )
 
@@ -154,17 +155,36 @@ type DashboardData struct {
 	Owner     *ops.OwnerView
 	AdminHome bool
 	Admin     *AdminOverview
+	Counts    OwnerOverview
 }
 
-// AdminOverview is the admin's dashboard. Owners and PHP versions are admin operations, so
-// they show only while the admin window is open; Locked says it is not.
+// AdminOverview is the admin's dashboard: counts that link to the pages with the detail. Owners,
+// health and the MariaDB check are admin operations, so they count only while the admin window
+// is open; Locked says it is not.
 type AdminOverview struct {
-	Locked      bool
-	OwnerNames  map[int64]string
-	PHPVersions []string
-	Active      int
-	Suspended   int
-	Other       int
+	Locked bool
+	// Vhosts counts every vhost, split by status into Active, Suspended and Other.
+	Vhosts, Active, Suspended, Other int
+	Owners, Admins                   int
+	PHPVersions                      []string
+	// DBServer is empty when the agent could not read it.
+	DBServer        ops.DBServerView
+	DBUpgradeNeeded bool
+	// HealthOK says Problems and CertProblems were counted, as the status page counts them.
+	HealthOK               bool
+	Problems, CertProblems int
+	// BackupsOK says BackupsFailed and Unplanned were counted from backup.summary: items whose
+	// last backup failed, and items no enabled plan covers.
+	BackupsOK                bool
+	BackupsFailed, Unplanned int
+}
+
+// OwnerOverview is an owner's dashboard: their vhost counts and failed backups. BackupsOK says
+// BackupsFailed was counted.
+type OwnerOverview struct {
+	Active, Suspended int
+	BackupsOK         bool
+	BackupsFailed     int
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -185,6 +205,18 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	var usage ops.OwnerUsage
 	if err := s.agentCall(r, "usage.get", ops.UsageArgs{OwnerID: id.OwnerID()}, &usage); err == nil {
 		d.Usage = &usage
+	}
+	for _, v := range d.Vhosts {
+		switch v.Status {
+		case state.VhostActive:
+			d.Counts.Active++
+		case state.VhostSuspended:
+			d.Counts.Suspended++
+		}
+	}
+	if backups := s.backupSummary(r, 0); backups != nil {
+		d.Counts.BackupsOK = true
+		d.Counts.BackupsFailed, _ = backupProblems(backups)
 	}
 	s.render(w, r, http.StatusOK, "dashboard.html", Page{Title: "Dashboard", Data: d, Error: r.URL.Query().Get("error")})
 }
@@ -805,19 +837,40 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 		s.agentFailed(w, r, "/security", err)
 		return
 	}
-	ov := &AdminOverview{OwnerNames: map[int64]string{}}
+	ov := &AdminOverview{Vhosts: len(d.Vhosts)}
 	for _, v := range d.Vhosts {
 		switch v.Status {
-		case "active":
+		case state.VhostActive:
 			ov.Active++
-		case "suspended":
+		case state.VhostSuspended:
 			ov.Suspended++
 		default:
 			ov.Other++
 		}
 	}
+	users, err := s.store.ListUsers(r.Context(), 0)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	for _, u := range users {
+		if u.Role == store.RoleAdmin {
+			ov.Admins++
+		}
+	}
+	if err := s.agentCall(r, "php.version.list", struct{}{}, &ov.PHPVersions); err != nil {
+		s.log.Warn("reading PHP versions failed", "err", err)
+	}
+	if err := s.agentCall(r, "db.server.version", struct{}{}, &ov.DBServer); err != nil {
+		s.log.Warn("reading the MariaDB version failed", "err", err)
+	}
+	if backups := s.backupSummary(r, 0); backups != nil {
+		ov.BackupsOK = true
+		ov.BackupsFailed, ov.Unplanned = backupProblems(backups)
+	}
+
 	var owners []ops.OwnerView
-	err := s.adminCall(r, "owner.list", struct{}{}, &owners)
+	err = s.adminCall(r, "owner.list", struct{}{}, &owners)
 	switch {
 	case adminWindowClosed(err):
 		ov.Locked = true
@@ -825,16 +878,36 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 		s.agentFailed(w, r, "/security", err)
 		return
 	default:
-		for _, o := range owners {
-			ov.OwnerNames[o.ID] = o.Name
+		ov.Owners = len(owners)
+		var check ops.DBServerCheck
+		if err := s.adminCall(r, "db.server.check", struct{}{}, &check); err != nil {
+			s.log.Warn("checking MariaDB's system tables failed", "err", err)
 		}
-		if err := s.adminCall(r, "php.version.list", struct{}{}, &ov.PHPVersions); err != nil {
-			s.agentFailed(w, r, "/security", err)
-			return
+		ov.DBUpgradeNeeded = check.UpgradeNeeded
+		var health []ops.VhostHealth
+		if err := s.adminCall(r, "server.health", struct{}{}, &health); err != nil {
+			s.log.Warn("reading server health failed", "err", err)
+		} else {
+			ov.HealthOK = true
+			ov.Problems, ov.CertProblems = healthProblems(health, ov.DBUpgradeNeeded, s.now())
 		}
 	}
 	d.Admin = ov
 	s.render(w, r, http.StatusOK, "dashboard.html", Page{Title: "Dashboard", Data: d})
+}
+
+// backupProblems counts the backup items whose last backup failed and those no enabled plan
+// covers.
+func backupProblems(items map[string]ops.BackupItemView) (failed, unplanned int) {
+	for _, it := range items {
+		if it.Last != nil && it.Last.Result == state.BackupFailed {
+			failed++
+		}
+		if len(it.Plans) == 0 {
+			unplanned++
+		}
+	}
+	return failed, unplanned
 }
 
 // CertData is what the certificate page shows.

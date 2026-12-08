@@ -1,0 +1,126 @@
+package web
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mbevc1/paddock/internal/agent/ops"
+	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/web/store"
+)
+
+func TestAdminDashboardCountsWhatNeedsAttention(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	soon, later := h.now.Add(3*24*time.Hour), h.now.Add(60*24*time.Hour)
+	h.agent.on("server.health", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostHealth{
+			{ID: "v00001", OwnerID: 3, Primary: "shop.example.com", Status: "active", Cert: ops.CertStatus{NotAfter: &soon},
+				Backend: ops.UnitActive, FPM: ops.UnitActive},
+			{ID: "v00002", OwnerID: 4, Primary: "blog.example.org", Status: "active", Cert: ops.CertStatus{NotAfter: &later},
+				Backend: ops.UnitActive, FPM: ops.UnitInactive},
+			{ID: "v00003", OwnerID: 4, Primary: "old.example.net", Status: "active", Cert: ops.CertStatus{Error: "rate limited"}, Redirect: true},
+			{ID: "v00004", OwnerID: 3, Primary: "ok.example.com", Status: "active", Cert: ops.CertStatus{NotAfter: &later},
+				Backend: ops.UnitActive, FPM: ops.UnitActive},
+		}, nil
+	})
+	h.agent.on("db.server.check", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerCheck{UpgradeNeeded: true}, nil
+	})
+	h.agent.on("db.server.version", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerView{Product: "MariaDB", Version: "10.11.10"}, nil
+	})
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.BackupItemView{
+			{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: state.BackupFailed}},
+			{VhostID: "v00002", Plans: []string{}},
+			{VhostID: "library-o00003", Library: true, Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: state.BackupFailed}},
+			{VhostID: "v00004", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "ok"}},
+		}, nil
+	})
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	// Expiring, stopped FPM and certificate error make three vhosts, and the outdated MariaDB a fourth.
+	wantBody(t, body,
+		`<a class="tile alert" href="/admin/status"><span class="tile-label">Health problems</span><span class="tile-value">4</span></a>`,
+		`<a class="tile alert" href="/admin/status"><span class="tile-label">Certificates</span><span class="tile-value">2</span></a>`,
+		`<a class="tile alert" href="/admin/backups"><span class="tile-label">Backups failed</span><span class="tile-value">2</span></a>`,
+		`<a class="tile alert" href="/admin/backups"><span class="tile-label">Not in a backup plan</span><span class="tile-value">1</span></a>`,
+		`<a class="tile alert" href="/admin/database"><span class="tile-label">MariaDB</span><span class="tile-text">10.11.10 <span class="badge suspended">upgrade needed</span></span></a>`)
+
+	status := b.do("GET", "/admin/status", nil).Body.String()
+	if !strings.Contains(status, `<span class="tile-label">Problems</span><span class="tile-value">4</span>`) {
+		t.Error("the status page counts problems differently from the dashboard")
+	}
+}
+
+func TestAdminDashboardWithNothingWrong(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("server.health", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.VhostHealth{}, nil })
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.BackupItemView{}, nil })
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body,
+		`<a class="tile" href="/admin/status"><span class="tile-label">Health problems</span><span class="tile-value">0</span></a>`,
+		`<a class="tile" href="/admin/backups"><span class="tile-label">Backups failed</span><span class="tile-value">0</span></a>`)
+	if strings.Contains(body, "tile alert") {
+		t.Error("a dashboard with nothing wrong marks a tile")
+	}
+}
+
+func TestOwnerDashboardShowsCounts(t *testing.T) {
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{
+			{ID: "v00001", OwnerID: 3, Status: "active", Primary: "shop.example.com"},
+			{ID: "v00002", OwnerID: 3, Status: "suspended", SuspendedBy: "owner", Primary: "blog.example.com"},
+			{ID: "v00003", OwnerID: 3, Status: "active", Primary: "api.example.com"},
+		}, nil
+	})
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd", Limits: ops.LimitsView{MaxVhosts: 5, MaxDatabases: 10}}, nil
+	})
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.BackupItemView{{VhostID: "v00001", Last: &ops.BackupRecordView{Result: state.BackupFailed}}}, nil
+	})
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body,
+		`<a class="tile" href="/vhosts"><span class="tile-label">Vhosts</span><span class="tile-value">3<small> / 5</small></span></a>`,
+		`<a class="tile" href="/vhosts?status=active"><span class="tile-label">Active</span><span class="tile-value">2</span></a>`,
+		`<a class="tile" href="/vhosts?status=suspended"><span class="tile-label">Suspended or disabled</span><span class="tile-value">1</span></a>`,
+		`<a class="tile alert" href="/vhosts"><span class="tile-label">Backups failed</span><span class="tile-value">1</span></a>`,
+		`<span class="tile-label">Databases</span>`)
+	for _, unwanted := range []string{"<table", "shop.example.com", "/disable"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the owner dashboard repeats the vhosts list: %q", unwanted)
+		}
+	}
+}
+
+func TestOwnerDashboardWithNoFailedBackups(t *testing.T) {
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{{ID: "v00001", OwnerID: 3, Status: "active", Primary: "shop.example.com"}}, nil
+	})
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.BackupItemView{{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "ok"}}}, nil
+	})
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<a class="tile" href="/vhosts"><span class="tile-label">Backups failed</span><span class="tile-value">0</span></a>`)
+	if strings.Contains(body, "tile alert") {
+		t.Error("no failed backups marks a tile")
+	}
+
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeInternal, "boom")
+	})
+	if body := b.do("GET", "/dashboard", nil).Body.String(); strings.Contains(body, "Backups failed") {
+		t.Error("an unreadable backup status shows a count")
+	}
+}
