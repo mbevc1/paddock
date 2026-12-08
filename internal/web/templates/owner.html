@@ -43,17 +43,7 @@
 </section>
 <section class="flush">
   <h2>Vhosts</h2>
-  {{with .Data.Vhosts}}<table>
-    <thead><tr><th>Vhost</th><th>Status</th><th>Backups</th></tr></thead>
-    <tbody>
-    {{range .}}{{$b := index $.Data.Backups .ID}}<tr{{with $b.Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}>
-      <td><a href="/vhosts/{{.ID}}">{{template "domain" .Primary}}</a> <code class="muted id">{{.ID}}</code></td>
-      <td>{{template "vhost-status" .}}</td>
-      <td>{{template "backup-cell" $b}}</td></tr>
-    {{end}}
-    </tbody>
-  </table>
-  {{else}}<p class="muted">None.</p>{{end}}
+  {{template "vhost-table" (vhostTable $ .Data.List)}}
 </section>
 {{with .Data.Account}}
 <section>

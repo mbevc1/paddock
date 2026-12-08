@@ -1,5 +1,6 @@
 {{/* Shared by every vhost list. Called with vhostRow: .Page, .V (the vhost), .Admin (an admin
-not acting as an owner), .Locked (admin actions need an authenticator code) and .Next (the page to return to). */}}
+not acting as an owner), .Locked (admin actions need an authenticator code), .OwnerDisabled
+(no one can act as the owner) and .Next (the page to return to). */}}
 {{/* A domain that may wrap after each dot on narrow screens. */}}
 {{define "domain"}}{{range $i, $l := labels .}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}{{end}}
 
@@ -30,7 +31,7 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
 
 {{define "vhost-actions"}}{{$p := .Page}}{{$v := .V}}{{$deletable := or (eq $v.Status "active") (eq $v.Status "suspended")}}
 {{- if .Admin}}
-  {{- if and (not .Locked) ($p.Can "impersonate")}}<form method="post" action="/admin/owners/{{$v.OwnerID}}/impersonate" class="inline">
+  {{- if and (not .Locked) (not .OwnerDisabled) ($p.Can "impersonate")}}<form method="post" action="/admin/owners/{{$v.OwnerID}}/impersonate" class="inline">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="next" value="/vhosts/{{$v.ID}}"><button type="submit" class="secondary small">Manage</button></form>{{end}}
   {{- if and (not .Locked) ($p.Can "owner.manage")}}
     {{- if eq $v.Status "active"}}<form method="post" action="/admin/vhosts/{{$v.ID}}/suspend" class="inline" data-confirm="Suspend {{$v.Primary}}? Its site answers 503 and its PHP stops until an admin resumes it.">
@@ -50,3 +51,25 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><input type="hidden" name="confirm" value="">
     <button type="submit" class="danger small">Delete</button></form>{{end}}
 {{- end}}{{end}}
+
+{{/* A table of vhosts, called with vhostTable: the vhosts list's and an owner page's. */}}
+{{define "vhost-table"}}{{$t := .}}{{$p := .Page}}
+<table>
+  <thead><tr><th>Domain</th>{{if $t.Owner}}<th class="wide-only">Owner</th>{{end}}<th class="wide-only">PHP</th><th>Status</th><th class="wide-only">Certificate</th><th class="wide-only">Backups</th><th></th></tr></thead>
+  <tbody>
+  {{range $v := $t.Vhosts}}<tr{{with (index $t.Backups $v.ID).Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code>{{if $t.Owner}}<span class="narrow-only"><br><small>{{template "vhost-owner" (vhostOwner $t $v)}}</small></span>{{end}}</td>
+    {{if $t.Owner}}<td class="wide-only">{{template "vhost-owner" (vhostOwner $t $v)}}</td>{{end}}
+    <td class="wide-only">{{template "vhost-php" $v}}</td>
+    <td>{{template "vhost-status" $v}}{{with $t.Certs}}<span class="narrow-only"><br>{{template "cert-pill" (certCell $p $v.ID (index . $v.ID) "cert ")}}</span>{{end}}{{with $t.Backups}}<span class="narrow-only"><br>{{template "backup-badge" (index . $v.ID)}}</span>{{end}}</td>
+    <td class="wide-only">{{with $t.Certs}}{{template "cert-pill" (certCell $p $v.ID (index . $v.ID) "")}}{{else}}<span class="muted">–</span>{{end}}</td>
+    <td class="wide-only">{{template "backup-cell" (index $t.Backups $v.ID)}}</td>
+    <td class="row-actions">{{template "vhost-actions" (vhostRow $t $v)}}</td></tr>
+  {{else}}<tr><td colspan="{{if $t.Owner}}7{{else}}6{{end}}" class="muted">{{$t.Empty}}</td></tr>{{end}}
+  </tbody>
+</table>{{end}}
+
+{{define "vhost-owner"}}{{with .Name}}<a href="/admin/owners/{{$.ID}}">{{.}}</a>{{else}}<span class="muted">owner {{.ID}}</span>{{end}}{{end}}
+
+{{/* A vhost's certificate, linked to its certificate page; a dash for a vhost the summary
+missed. Prefix names the pill where no column header does. */}}
+{{define "cert-pill"}}{{with .Pill.Label}}{{if $.Page.Can "cert.manage"}}<a class="badge{{with $.Pill.Class}} {{.}}{{end}}" href="/vhosts/{{$.ID}}/cert" title="{{$.Pill.Title}}">{{$.Prefix}}{{.}}</a>{{else}}<span class="badge{{with $.Pill.Class}} {{.}}{{end}}" title="{{$.Pill.Title}}">{{$.Prefix}}{{.}}</span>{{end}}{{else}}<span class="muted">–</span>{{end}}{{end}}

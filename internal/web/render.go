@@ -109,8 +109,15 @@ var funcs = template.FuncMap{
 	"sftpSection": func(p Page, d OwnerAccountData, base string, own bool) SFTPSection {
 		return SFTPSection{Page: p, Data: d, Base: base, Own: own}
 	},
-	"vhostRow": func(p Page, v ops.VhostView, admin, locked bool, next string) VhostRow {
-		return VhostRow{Page: p, V: v, Admin: admin, Locked: locked, Next: next}
+	"vhostRow": func(t VhostTable, v ops.VhostView) VhostRow {
+		return VhostRow{Page: t.Page, V: v, Admin: t.Admin, Locked: t.Locked, OwnerDisabled: t.DisabledOwners[v.OwnerID], Next: t.Next}
+	},
+	"vhostTable": func(p Page, l VhostList) VhostTable { return VhostTable{Page: p, VhostList: l} },
+	"vhostOwner": func(t VhostTable, v ops.VhostView) VhostOwnerCell {
+		return VhostOwnerCell{ID: v.OwnerID, Name: t.OwnerNames[v.OwnerID]}
+	},
+	"certCell": func(p Page, id string, pill CertPill, prefix string) CertCell {
+		return CertCell{Page: p, ID: id, Pill: pill, Prefix: prefix}
 	},
 	// suffix returns the part of a database or DB user name after "<vhost id>_".
 	"suffix": func(name, vhostID string) string { return strings.TrimPrefix(name, vhostID+"_") },
@@ -148,15 +155,36 @@ func humanSize(b int64) string {
 	return fmt.Sprintf("%.1f %s", v, suffix)
 }
 
-// VhostRow is what the shared vhost row buttons in _vhost_row.html need. Admin is an admin
-// not acting as an owner; Locked says admin actions need a TOTP code; Next is the page to
-// return to.
-type VhostRow struct {
+// VhostOwnerCell is a vhost's owner in a vhost table; Name is empty while it is unknown.
+type VhostOwnerCell struct {
+	ID   int64
+	Name string
+}
+
+// CertCell is a vhost's certificate pill on a page; Prefix comes before its label.
+type CertCell struct {
 	Page   Page
-	V      ops.VhostView
-	Admin  bool
-	Locked bool
-	Next   string
+	ID     string
+	Pill   CertPill
+	Prefix string
+}
+
+// VhostTable is a VhostList with the page it is drawn on.
+type VhostTable struct {
+	Page Page
+	VhostList
+}
+
+// VhostRow is what the shared vhost row buttons in _vhost_row.html need. Admin is an admin
+// not acting as an owner; Locked says admin actions need a TOTP code; OwnerDisabled hides
+// acting as the owner; Next is the page to return to.
+type VhostRow struct {
+	Page          Page
+	V             ops.VhostView
+	Admin         bool
+	Locked        bool
+	OwnerDisabled bool
+	Next          string
 }
 
 // parsePages builds one template set per page, each with the shared layout and partials.

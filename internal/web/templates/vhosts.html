@@ -13,20 +13,6 @@
 </form>
 {{template "pager" $d.Pager}}
 {{end}}
-{{$next := $d.Pager.URL $d.Pager.Page}}
-<section class="flush">
-<table>
-  <thead><tr><th>Domain</th>{{if $d.AdminView}}<th class="wide-only">Owner</th>{{end}}<th class="wide-only">PHP</th><th>Status</th><th class="wide-only">Backups</th><th></th></tr></thead>
-  <tbody>
-  {{range $v := $d.Vhosts}}<tr{{with (index $d.Backups $v.ID).Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code>{{if $d.AdminView}}<span class="narrow-only"><br><small>{{with index $d.OwnerNames $v.OwnerID}}<a href="/admin/owners/{{$v.OwnerID}}">{{.}}</a>{{else}}<span class="muted">owner {{$v.OwnerID}}</span>{{end}}</small></span>{{end}}</td>
-    {{if $d.AdminView}}<td class="wide-only">{{with index $d.OwnerNames $v.OwnerID}}<a href="/admin/owners/{{$v.OwnerID}}">{{.}}</a>{{else}}<span class="muted">owner {{$v.OwnerID}}</span>{{end}}</td>{{end}}
-    <td class="wide-only">{{template "vhost-php" $v}}</td>
-    <td>{{template "vhost-status" $v}}{{with $d.Backups}}<span class="narrow-only"><br>{{template "backup-badge" (index . $v.ID)}}</span>{{end}}</td>
-    <td class="wide-only">{{template "backup-cell" (index $d.Backups $v.ID)}}</td>
-    <td class="row-actions">{{template "vhost-actions" (vhostRow $ $v $d.AdminView $d.Locked $next)}}</td></tr>
-  {{else}}<tr><td colspan="{{if $d.AdminView}}6{{else}}5{{end}}" class="muted">{{if $d.Pager.Filtered}}No vhosts match.{{else}}No vhosts yet.{{end}}</td></tr>{{end}}
-  </tbody>
-</table>
-</section>
+{{template "vhost-table" (vhostTable $ $d.List)}}
 {{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
 {{end}}
