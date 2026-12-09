@@ -1,6 +1,6 @@
 {{define "content"}}
 {{if .Data.AdminHome}}{{$a := .Data.Admin}}
-<div class="page-head"><h1>Dashboard</h1></div>
+<h1 class="visually-hidden">Dashboard</h1>
 {{if $a.AgentDown}}
 {{template "agent-down"}}
 <div class="tiles">{{template "paddock-tile" $}}</div>
@@ -47,24 +47,22 @@
   {{if .Can "dbserver.manage"}}<a class="tile{{if $a.DBUpgradeNeeded}} alert{{end}}" href="/admin/database">{{else}}<div class="tile{{if $a.DBUpgradeNeeded}} alert{{end}}">{{end}}<span class="tile-label">{{with $a.DBServer.Product}}{{.}}{{else}}MariaDB{{end}}</span><span class="tile-text">{{with $a.DBServer.Version}}{{.}}{{else}}<span class="badge failed">not answering</span>{{end}}{{if $a.DBUpgradeNeeded}} <span class="badge suspended">upgrade needed</span>{{end}}</span>{{if .Can "dbserver.manage"}}</a>{{else}}</div>{{end}}
   {{with $a.PMA}}{{if $.Can "pma.manage"}}<a class="tile" href="/admin/phpmyadmin">{{else}}<div class="tile">{{end}}<span class="tile-label">phpMyAdmin</span><span class="tile-text">{{if .Enabled}}{{with .Current}}{{.}}{{else}}on{{end}}{{else}}<span class="muted">off</span>{{end}}{{if .UpdateAvailable}} <span class="badge warn">update available</span>{{end}}</span>{{if $.Can "pma.manage"}}</a>{{else}}</div>{{end}}{{end}}
   {{with $a.Load}}<div class="tile wide{{with .Class}} {{.}}{{end}}"><span class="tile-label">Load and memory</span>
-    <span class="tile-text" title="Averages over 1, 5 and 15 minutes">Load {{printf "%.2f" (index .Load 0)}}, {{printf "%.2f" (index .Load 1)}}, {{printf "%.2f" (index .Load 2)}} on {{.CPUs}} CPU{{if ne .CPUs 1}}s{{end}}</span><span class="meter{{with .LoadClass}} {{.}}{{end}}" title="{{.LoadPercent}}% of {{.CPUs}} CPU{{if ne .CPUs 1}}s{{end}} over 5 minutes"><span style="width: {{.LoadWidth}}%"></span></span>
-    <span class="tile-text">Memory: {{size64 .MemAvailable}} available of {{size64 .MemTotal}}</span><span class="meter{{with .MemClass}} {{.}}{{end}}" title="{{.MemPercent}}% used"><span style="width: {{.MemPercent}}%"></span></span></div>{{end}}
+    <span class="tile-text" title="Averages over 1, 5 and 15 minutes">Load {{printf "%.2f" (index .Load 0)}}, {{printf "%.2f" (index .Load 1)}}, {{printf "%.2f" (index .Load 2)}} on {{.CPUs}} CPU{{if ne .CPUs 1}}s{{end}}</span><progress class="meter{{with .LoadClass}} {{.}}{{end}}" max="100" value="{{.LoadWidth}}" title="{{.LoadPercent}}% of {{.CPUs}} CPU{{if ne .CPUs 1}}s{{end}} over 5 minutes">{{.LoadPercent}}%</progress>
+    <span class="tile-text">Memory: {{size64 .MemAvailable}} available of {{size64 .MemTotal}}</span><progress class="meter{{with .MemClass}} {{.}}{{end}}" max="100" value="{{.MemPercent}}" title="{{.MemPercent}}% used">{{.MemPercent}}%</progress></div>{{end}}
   {{with $a.Disks}}<div class="tile wide{{with $a.DiskClass}} {{.}}{{end}}"><span class="tile-label">Disks</span>
     {{- range .}}
-    <span class="tile-text">{{.Label}}: {{size64 .Avail}} free of {{size64 .Size}}</span><span class="meter{{with .Class}} {{.}}{{end}}" title="{{.Percent}}% used"><span style="width: {{.Percent}}%"></span></span>
+    <span class="tile-text">{{.Label}}: {{size64 .Avail}} free of {{size64 .Size}}</span><progress class="meter{{with .Class}} {{.}}{{end}}" max="100" value="{{.Percent}}" title="{{.Percent}}% used">{{.Percent}}%</progress>
     {{- end}}</div>{{end}}
 </div>
 {{end}}
 {{else}}{{$c := .Data.Counts}}
-<div class="page-head">
-  <h1>Dashboard</h1>
-  {{if .Can "vhost.manage"}}<div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div>{{end}}
-</div>
+<h1 class="visually-hidden">Dashboard</h1>
+{{if .Can "vhost.manage"}}<div class="page-head"><div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div></div>{{end}}
 <div class="tiles">
   {{with .Data.Usage}}
   <div class="tile wide"><span class="tile-label">Disk</span>
     <span class="tile-text">{{mb .TotalBytes}} of {{mb .LimitBytes}}</span>
-    <span class="meter"><span style="width: {{.Percent}}%"></span></span></div>
+    <progress class="meter" max="100" value="{{.Percent}}" title="{{.Percent}}% used">{{.Percent}}%</progress></div>
   {{end}}
   <a class="tile" href="/vhosts"><span class="tile-label">Vhosts</span><span class="tile-value">{{len .Data.Vhosts}}{{with .Data.Owner}}<small> / {{.Limits.MaxVhosts}}</small>{{end}}</span></a>
   <a class="tile" href="/vhosts?status=active"><span class="tile-label">Active</span><span class="tile-value">{{$c.Active}}</span></a>

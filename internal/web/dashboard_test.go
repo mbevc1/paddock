@@ -214,14 +214,14 @@ func TestAdminDashboardShowsDisks(t *testing.T) {
 	})
 	body := b.do("GET", "/dashboard", nil).Body.String()
 	wantBody(t, body, `<div class="tile wide alert"><span class="tile-label">Disks</span>`,
-		`<span class="tile-text">Vhost files and databases: 30.0 GB free of 200.0 GB</span><span class="meter warn" title="85% used"><span style="width: 85%"></span></span>`,
-		`<span class="tile-text">Backups: 5.0 GB free of 100.0 GB</span><span class="meter alert" title="95% used"><span style="width: 95%"></span></span>`)
+		`<span class="tile-text">Vhost files and databases: 30.0 GB free of 200.0 GB</span><progress class="meter warn" max="100" value="85" title="85% used">85%</progress>`,
+		`<span class="tile-text">Backups: 5.0 GB free of 100.0 GB</span><progress class="meter alert" max="100" value="95" title="95% used">95%</progress>`)
 
 	h.agent.on("server.disks", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return []ops.DiskView{{Holds: []string{ops.DiskVhosts, ops.DiskDatabases, ops.DiskBackups}, Avail: 150 << 30, Size: 200 << 30}}, nil
 	})
 	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(), `<div class="tile wide"><span class="tile-label">Disks</span>`,
-		`<span class="tile-text">Vhost files, databases and backups: 150.0 GB free of 200.0 GB</span><span class="meter" title="25% used">`)
+		`<span class="tile-text">Vhost files, databases and backups: 150.0 GB free of 200.0 GB</span><progress class="meter" max="100" value="25" title="25% used">`)
 
 	h.agent.on("server.disks", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeInternal, "boom")
@@ -238,28 +238,50 @@ func TestAdminDashboardShowsLoad(t *testing.T) {
 	})
 	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
 		`<div class="tile wide"><span class="tile-label">Load and memory</span>`,
-		`<span class="tile-text" title="Averages over 1, 5 and 15 minutes">Load 0.42, 1.50, 2.30 on 4 CPUs</span><span class="meter" title="37% of 4 CPUs over 5 minutes"><span style="width: 37%"></span></span>`,
-		`<span class="tile-text">Memory: 1.0 GB available of 4.0 GB</span><span class="meter" title="75% used"><span style="width: 75%"></span></span>`)
+		`<span class="tile-text" title="Averages over 1, 5 and 15 minutes">Load 0.42, 1.50, 2.30 on 4 CPUs</span><progress class="meter" max="100" value="37" title="37% of 4 CPUs over 5 minutes">37%</progress>`,
+		`<span class="tile-text">Memory: 1.0 GB available of 4.0 GB</span><progress class="meter" max="100" value="75" title="75% used">75%</progress>`)
 
 	h.agent.on("server.load", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.LoadView{Load: [3]float64{9, 4.5, 3}, CPUs: 4, MemTotal: 10 << 30, MemAvailable: 1 << 30}, nil
 	})
 	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
 		`<div class="tile wide alert"><span class="tile-label">Load and memory</span>`,
-		`<span class="meter warn" title="112% of 4 CPUs over 5 minutes"><span style="width: 100%"></span></span>`,
-		`<span class="meter alert" title="90% used">`)
+		`<progress class="meter warn" max="100" value="100" title="112% of 4 CPUs over 5 minutes">112%</progress>`,
+		`<progress class="meter alert" max="100" value="90" title="90% used">`)
 
 	h.agent.on("server.load", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.LoadView{Load: [3]float64{9, 8, 3}, CPUs: 4, MemTotal: 10 << 30, MemAvailable: 5 << 30}, nil
 	})
 	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
 		`<div class="tile wide alert"><span class="tile-label">Load and memory</span>`,
-		`<span class="meter alert" title="200% of 4 CPUs over 5 minutes">`)
+		`<progress class="meter alert" max="100" value="100" title="200% of 4 CPUs over 5 minutes">200%</progress>`)
 
 	h.agent.on("server.load", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeInternal, "boom")
 	})
 	if strings.Contains(b.do("GET", "/dashboard", nil).Body.String(), ">Load and memory<") {
 		t.Error("the dashboard shows a load tile it could not read")
+	}
+}
+
+func TestDashboardHidesItsTitle(t *testing.T) {
+	_, b := adminOverviewHarness(t)
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<h1 class="visually-hidden">Dashboard</h1>`)
+	if strings.Contains(body, `<h1>Dashboard</h1>`) {
+		t.Error("the admin dashboard shows its title")
+	}
+
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.VhostView{}, nil })
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerView{ID: 3}, nil })
+	h.agent.on("usage.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerUsage{}, nil })
+	o := h.browser()
+	o.login("alice", ownerPassword)
+	body = o.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<h1 class="visually-hidden">Dashboard</h1>`, `<a class="button" href="/vhosts/new">New vhost</a>`)
+	if strings.Contains(body, `<h1>Dashboard</h1>`) {
+		t.Error("the owner dashboard shows its title")
 	}
 }
