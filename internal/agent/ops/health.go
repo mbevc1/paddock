@@ -2,7 +2,12 @@ package ops
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
 	"path"
+	"runtime"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -64,6 +69,9 @@ func registerHealth(r *agent.Registry, store *state.Store, h *Host) {
 	}})
 	r.Register(agent.Op{Name: "server.disks", Class: agent.ClassAdmin, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		return serverDisks(ctx, store, h)
+	}})
+	r.Register(agent.Op{Name: "server.load", Class: agent.ClassAdmin, Handler: func(context.Context, *agent.Call) (any, error) {
+		return serverLoad(h)
 	}})
 	// Owners see their own vhosts; admins any owner's, or every owner's with none named.
 	r.Register(agent.Op{Name: "cert.summary", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
@@ -233,6 +241,68 @@ func (d DiskView) UsedPercent() int {
 		return 0
 	}
 	return int(float64(d.Size-d.Avail) / float64(d.Size) * 100)
+}
+
+// LoadView is the server's load averages over 1, 5 and 15 minutes and its memory in bytes.
+type LoadView struct {
+	Load         [3]float64 `json:"load"`
+	CPUs         int        `json:"cpus"`
+	MemTotal     uint64     `json:"mem_total"`
+	MemAvailable uint64     `json:"mem_available"`
+}
+
+func serverLoad(h *Host) (LoadView, error) {
+	v := LoadView{CPUs: runtime.NumCPU()}
+	if h.NumCPU != nil {
+		v.CPUs = h.NumCPU()
+	}
+	data, err := h.proc("loadavg")
+	if err != nil {
+		return LoadView{}, h.applyFailed("reading the load average", err)
+	}
+	f := strings.Fields(string(data))
+	if len(f) < 3 {
+		return LoadView{}, h.applyFailed("reading the load average", fmt.Errorf("/proc/loadavg reads %q", data))
+	}
+	for i := range v.Load {
+		if v.Load[i], err = strconv.ParseFloat(f[i], 64); err != nil {
+			return LoadView{}, h.applyFailed("reading the load average", err)
+		}
+	}
+	data, err = h.proc("meminfo")
+	if err != nil {
+		return LoadView{}, h.applyFailed("reading the server's memory", err)
+	}
+	mem := meminfo(data)
+	var ok [2]bool
+	v.MemTotal, ok[0] = mem["MemTotal"]
+	v.MemAvailable, ok[1] = mem["MemAvailable"]
+	if !ok[0] || !ok[1] {
+		return LoadView{}, h.applyFailed("reading the server's memory", errors.New("/proc/meminfo lacks MemTotal or MemAvailable"))
+	}
+	return v, nil
+}
+
+func (h *Host) proc(name string) ([]byte, error) {
+	if h.Proc != nil {
+		return h.Proc(name)
+	}
+	return os.ReadFile("/proc/" + name) // #nosec G304 -- callers pass a fixed name.
+}
+
+// meminfo reads /proc/meminfo's "Name: value kB" lines into bytes.
+func meminfo(data []byte) map[string]uint64 {
+	out := map[string]uint64{}
+	for line := range strings.Lines(string(data)) {
+		f := strings.Fields(line)
+		if len(f) != 3 || f[2] != "kB" {
+			continue
+		}
+		if kb, err := strconv.ParseUint(f[1], 10, 64); err == nil {
+			out[strings.TrimSuffix(f[0], ":")] = kb << 10
+		}
+	}
+	return out
 }
 
 var diskHolds = map[string]string{DiskVhosts: "vhost files", DiskDatabases: "databases", DiskBackups: "backups"}

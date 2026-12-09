@@ -1,15 +1,11 @@
 package ops
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"strconv"
-	"strings"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/mariadb"
@@ -65,17 +61,12 @@ func (h *Host) memTotal() (uint64, error) {
 	if h.MemTotal != nil {
 		return h.MemTotal()
 	}
-	data, err := os.ReadFile("/proc/meminfo")
+	data, err := h.proc("meminfo")
 	if err != nil {
 		return 0, err
 	}
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) == 3 && f[0] == "MemTotal:" && f[2] == "kB" {
-			kb, err := strconv.ParseUint(f[1], 10, 64)
-			return kb * 1024, err
-		}
+	if total, ok := meminfo(data)["MemTotal"]; ok {
+		return total, nil
 	}
 	return 0, errors.New("/proc/meminfo has no MemTotal")
 }

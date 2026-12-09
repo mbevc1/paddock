@@ -185,10 +185,12 @@ type AdminOverview struct {
 	// Disks are the disks holding vhost files, databases and backups; DiskClass marks the fullest.
 	Disks     []DiskRow
 	DiskClass string
+	// Load is the server's load and memory; nil when they could not be read.
+	Load *LoadTile
 }
 
 // DiskRow is one disk on the admin dashboard: what it holds, its space, how full it is and
-// the badge class that marks it, "warn" from diskWarnPct and "alert" from diskAlertPct.
+// the class that marks it, "warn" from meterWarnPct and "alert" from meterAlertPct.
 type DiskRow struct {
 	Label       string
 	Avail, Size uint64
@@ -197,9 +199,53 @@ type DiskRow struct {
 }
 
 const (
-	diskWarnPct  = 80
-	diskAlertPct = 90
+	meterWarnPct  = 80
+	meterAlertPct = 90
 )
+
+func meterClass(pct, warn, alert int) string {
+	switch {
+	case pct >= alert:
+		return "alert"
+	case pct >= warn:
+		return "warn"
+	}
+	return ""
+}
+
+func worse(a, b string) string {
+	if a == "alert" || b == "" {
+		return a
+	}
+	if b == "alert" || a == "" {
+		return b
+	}
+	return a
+}
+
+// LoadTile is the server's load and memory on the admin dashboard. LoadPercent is the 5-minute
+// load average as a share of the CPUs, amber from one per CPU and red from two; MemPercent is
+// the memory in use, colored like a disk.
+type LoadTile struct {
+	ops.LoadView
+	LoadPercent, LoadWidth int
+	MemPercent             int
+	LoadClass, MemClass    string
+	Class                  string
+}
+
+func loadTile(v ops.LoadView) *LoadTile {
+	t := &LoadTile{LoadView: v}
+	if v.CPUs > 0 {
+		t.LoadPercent = int(v.Load[1] / float64(v.CPUs) * 100)
+	}
+	t.LoadWidth = min(t.LoadPercent, 100)
+	t.MemPercent = ops.DiskView{Avail: v.MemAvailable, Size: v.MemTotal}.UsedPercent()
+	t.LoadClass = meterClass(t.LoadPercent, 100, 200)
+	t.MemClass = meterClass(t.MemPercent, meterWarnPct, meterAlertPct)
+	t.Class = worse(t.LoadClass, t.MemClass)
+	return t
+}
 
 // diskRows labels each disk by what it holds and returns the class of the fullest.
 func diskRows(disks []ops.DiskView) (rows []DiskRow, worst string) {
@@ -209,15 +255,8 @@ func diskRows(disks []ops.DiskView) (rows []DiskRow, worst string) {
 			continue
 		}
 		row := DiskRow{Label: strings.ToUpper(label[:1]) + label[1:], Avail: d.Avail, Size: d.Size, Percent: d.UsedPercent()}
-		switch {
-		case row.Percent >= diskAlertPct:
-			row.Class, worst = "alert", "alert"
-		case row.Percent >= diskWarnPct:
-			row.Class = "warn"
-			if worst == "" {
-				worst = "warn"
-			}
-		}
+		row.Class = meterClass(row.Percent, meterWarnPct, meterAlertPct)
+		worst = worse(worst, row.Class)
 		rows = append(rows, row)
 	}
 	return rows, worst
@@ -998,6 +1037,12 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 			s.log.Warn("reading disk space failed", "err", err)
 		} else {
 			ov.Disks, ov.DiskClass = diskRows(disks)
+		}
+		var load ops.LoadView
+		if err := s.adminCall(r, "server.load", struct{}{}, &load); err != nil {
+			s.log.Warn("reading the server's load failed", "err", err)
+		} else {
+			ov.Load = loadTile(load)
 		}
 		var pma ops.PMAView
 		if err := s.adminCall(r, "pma.status", struct{}{}, &pma); err != nil {

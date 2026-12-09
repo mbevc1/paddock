@@ -168,3 +168,39 @@ func TestServerDisks(t *testing.T) {
 		t.Errorf("with the backup location unreadable, disks = %+v, %v", got, err)
 	}
 }
+
+func TestServerLoad(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	files := map[string]string{
+		"loadavg": "0.42 1.35 2.30 2/345 6789\n",
+		"meminfo": "MemTotal:        4000000 kB\nMemFree:          100000 kB\nMemAvailable:    1000000 kB\nBuffers:            2048 kB\n",
+	}
+	e.host.Proc = func(name string) ([]byte, error) {
+		if f, ok := files[name]; ok {
+			return []byte(f), nil
+		}
+		return nil, errors.New("no such file or directory")
+	}
+	e.host.NumCPU = func() int { return 4 }
+
+	wantCode(t, web.Call(ctx, "server.load", owner, "", struct{}{}, nil), api.CodeForbidden)
+	admin := adminSession(t, e, web)
+	var got LoadView
+	if err := web.Call(ctx, "server.load", admin, "", struct{}{}, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := LoadView{Load: [3]float64{0.42, 1.35, 2.30}, CPUs: 4, MemTotal: 4000000 << 10, MemAvailable: 1000000 << 10}
+	if got != want {
+		t.Errorf("load = %+v, want %+v", got, want)
+	}
+
+	for name, bad := range map[string]string{"loadavg": "0.42 x 2.30 2/345 6789\n", "meminfo": "MemTotal:        4000000 kB\n"} {
+		good := files[name]
+		files[name] = bad
+		if err := web.Call(ctx, "server.load", admin, "", struct{}{}, &got); err == nil {
+			t.Errorf("an unreadable %s gives %+v, no error", name, got)
+		}
+		files[name] = good
+	}
+}

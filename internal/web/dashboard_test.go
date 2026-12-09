@@ -230,3 +230,36 @@ func TestAdminDashboardShowsDisks(t *testing.T) {
 		t.Error("the dashboard shows a Disks tile it could not read")
 	}
 }
+
+func TestAdminDashboardShowsLoad(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("server.load", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.LoadView{Load: [3]float64{0.42, 1.5, 2.3}, CPUs: 4, MemTotal: 4 << 30, MemAvailable: 1 << 30}, nil
+	})
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
+		`<div class="tile wide"><span class="tile-label">Load and memory</span>`,
+		`<span class="tile-text" title="Averages over 1, 5 and 15 minutes">Load 0.42, 1.50, 2.30 on 4 CPUs</span><span class="meter" title="37% of 4 CPUs over 5 minutes"><span style="width: 37%"></span></span>`,
+		`<span class="tile-text">Memory: 1.0 GB available of 4.0 GB</span><span class="meter" title="75% used"><span style="width: 75%"></span></span>`)
+
+	h.agent.on("server.load", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.LoadView{Load: [3]float64{9, 4.5, 3}, CPUs: 4, MemTotal: 10 << 30, MemAvailable: 1 << 30}, nil
+	})
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
+		`<div class="tile wide alert"><span class="tile-label">Load and memory</span>`,
+		`<span class="meter warn" title="112% of 4 CPUs over 5 minutes"><span style="width: 100%"></span></span>`,
+		`<span class="meter alert" title="90% used">`)
+
+	h.agent.on("server.load", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.LoadView{Load: [3]float64{9, 8, 3}, CPUs: 4, MemTotal: 10 << 30, MemAvailable: 5 << 30}, nil
+	})
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
+		`<div class="tile wide alert"><span class="tile-label">Load and memory</span>`,
+		`<span class="meter alert" title="200% of 4 CPUs over 5 minutes">`)
+
+	h.agent.on("server.load", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeInternal, "boom")
+	})
+	if strings.Contains(b.do("GET", "/dashboard", nil).Body.String(), ">Load and memory<") {
+		t.Error("the dashboard shows a load tile it could not read")
+	}
+}
