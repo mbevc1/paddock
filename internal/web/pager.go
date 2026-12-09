@@ -19,6 +19,8 @@ type Pager struct {
 	Label, Noun, One string
 	// Steps titles the first, previous, next and last buttons.
 	Steps [4]string
+	// Fragment, when set, is the id of the list on the page, so its pages open at the list.
+	Fragment string
 }
 
 // HiddenField is one filter value the page-number form sends again.
@@ -50,10 +52,22 @@ func (p Pager) URL(n int) string {
 	if n > 1 {
 		v.Set("page", strconv.Itoa(n))
 	}
-	if len(v) == 0 {
-		return p.Path
+	out := p.Path
+	if len(v) > 0 {
+		out += "?" + v.Encode()
 	}
-	return p.Path + "?" + v.Encode()
+	if p.Fragment != "" {
+		out += "#" + p.Fragment
+	}
+	return out
+}
+
+// Action is where the page-number form goes.
+func (p Pager) Action() string {
+	if p.Fragment != "" {
+		return p.Path + "#" + p.Fragment
+	}
+	return p.Path
 }
 
 // Hidden returns the filter as form fields, in name order.

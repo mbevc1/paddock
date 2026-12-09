@@ -83,9 +83,17 @@
   <p class="muted">Save applies the changed values at once, without a restart, and keeps them in <code>/etc/my.cnf.d/paddock-tuning.cnf</code> for the next one; MariaDB's default drops a value from it. A restart afterwards checks that MariaDB starts with them and lets a new buffer pool size settle in one go.</p>
 </section>
 {{end}}
-<section class="flush">
+<section class="flush" id="vhosts">
   <h2>Vhosts</h2>
-  {{with $st.Vhosts}}
+  {{if $st.Vhosts}}
+  <form method="get" action="/admin/database#vhosts" class="grid list-filter" role="search" data-filter>
+    <label>Find <input type="search" name="q" value="{{$d.Query}}" maxlength="200" autocomplete="off" placeholder="domain, vhost ID or owner"></label>
+    {{template "owner-filter" (ownerFilter $d.Owners $d.Owner)}}
+    <div class="buttons"><button type="submit">Find</button>{{if $d.Pager.Filtered}} <a class="button secondary" href="/admin/database#vhosts">Clear</a>{{end}}</div>
+  </form>
+  {{end}}
+  {{template "pager" $d.Pager}}
+  {{with $d.Vhosts}}
   <table>
     <thead><tr><th>Vhost</th><th class="wide-only">Owner</th><th>Databases</th><th>Connections</th></tr></thead>
     <tbody>
@@ -95,7 +103,8 @@
     {{end}}
     </tbody>
   </table>
-  {{else}}<p class="muted">No vhosts yet.</p>{{end}}
+  {{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
+  {{else}}<p class="muted">{{if $d.Pager.Filtered}}No vhosts match.{{else}}No vhosts yet.{{end}}</p>{{end}}
 </section>
 {{if $d.SlowLogOK}}{{$sl := $d.SlowLog}}
 <section class="flush">

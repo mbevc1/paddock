@@ -3,7 +3,7 @@ and nothing when none did, which the list itself says. */}}
 {{define "pager"}}{{if gt .Pages 1}}
 <nav class="pager" aria-label="{{.Label}}">
   <span class="steps">{{if gt .Page 1}}<a class="step" href="{{.URL 1}}" title="{{index .Steps 0}}">{{template "pager-icon" "first"}}<span class="visually-hidden">{{index .Steps 0}}</span></a><a class="step" href="{{.URL (sub .Page 1)}}" rel="prev" title="{{index .Steps 1}}">{{template "pager-icon" "prev"}}<span class="visually-hidden">{{index .Steps 1}}</span></a>{{else}}<span class="step" aria-disabled="true" title="{{index .Steps 0}}">{{template "pager-icon" "first"}}<span class="visually-hidden">{{index .Steps 0}}</span></span><span class="step" aria-disabled="true" title="{{index .Steps 1}}">{{template "pager-icon" "prev"}}<span class="visually-hidden">{{index .Steps 1}}</span></span>{{end}}</span>
-  <form method="get" action="{{.Path}}" class="inline page-jump">
+  <form method="get" action="{{.Action}}" class="inline page-jump">
     {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
     <label class="check small"><span class="wide-only">Page</span> <input class="small" type="number" name="page" autocomplete="off" min="1" max="{{.Pages}}" value="{{.Page}}" aria-label="Page number"> of {{.Pages}}</label>
     <button type="submit" class="secondary small">Go</button>

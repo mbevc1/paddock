@@ -41,7 +41,7 @@ func TestDBServerStatus(t *testing.T) {
 		st.DataDir != "/var/lib/mysql" || st.DataBytes != 1048581 || st.Avail != 30<<30 {
 		t.Errorf("status = %+v", st)
 	}
-	want := DBVhostLoad{VhostID: "v00001", Primary: "shop.example.com", Owner: "acme", Databases: 2, Bytes: 1 << 20, Connections: 3, LongestSeconds: 40}
+	want := DBVhostLoad{VhostID: "v00001", Primary: "shop.example.com", OwnerID: owner.OwnerID, Owner: "acme", Databases: 2, Bytes: 1 << 20, Connections: 3, LongestSeconds: 40}
 	if len(st.Vhosts) != 1 || st.Vhosts[0] != want {
 		t.Errorf("vhosts = %+v", st.Vhosts)
 	}
