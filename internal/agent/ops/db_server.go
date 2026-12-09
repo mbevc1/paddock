@@ -4,8 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -70,6 +69,14 @@ type DBServerLog struct {
 	ErrorLogFile string   `json:"error_log_file,omitempty"`
 	ErrorLog     []string `json:"error_log,omitempty"`
 	ErrorLogRead bool     `json:"error_log_read,omitempty"`
+	// ErrorLogCursor is where db.server.log.follow picks up.
+	ErrorLogCursor string `json:"error_log_cursor,omitempty"`
+}
+
+// DBLogFollowArgs are the arguments of db.server.log.follow: the cursor db.server.log or the
+// previous follow returned.
+type DBLogFollowArgs struct {
+	Cursor string `json:"cursor"`
 }
 
 const defaultDataDir = "/var/lib/mysql"
@@ -85,7 +92,7 @@ func registerDBServer(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		out := DBServerLog{Lines: lines, ErrorLogFile: h.Platform.MariaDBErrorLog}
 		if out.ErrorLogFile != "" {
-			if out.ErrorLog, err = h.logTail(out.ErrorLogFile, dbLogRows); err != nil {
+			if out.ErrorLog, out.ErrorLogCursor, err = h.errorLogTail(dbLogRows); err != nil {
 				h.logger().Warn("reading MariaDB's error log failed", "file", out.ErrorLogFile, "err", err)
 			} else {
 				out.ErrorLogRead = true
@@ -93,6 +100,27 @@ func registerDBServer(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return out, nil
 	}})
+	follow := func(_ context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[DBLogFollowArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		pos, err := parseFileCursor(args.Cursor)
+		if err != nil {
+			return nil, err
+		}
+		base, rel := h.errorLogPath()
+		read, err := h.FS.ReadAfter(base, rel, DirOwner, pos, maxLogBytes)
+		if err != nil {
+			h.logger().Warn("following MariaDB's error log failed", "err", err)
+			return nil, api.Errorf(api.CodeInvalidArgument, "MariaDB's error log cannot be read")
+		}
+		out, more := logLines(read.Data, false, maxLogLines)
+		return LogFollow{Lines: cutLines(out), Cursor: fileCursor(read.Next), Rotated: read.Rotated, Skipped: read.Skipped || more}, nil
+	}
+	// A stream's first read is audited, so every stream leaves one entry; the reads after it are quiet.
+	r.Register(agent.Op{Name: "db.server.log.follow.start", Class: agent.ClassAdmin, Handler: follow})
+	r.Register(agent.Op{Name: "db.server.log.follow", Class: agent.ClassAdmin, Quiet: true, Handler: follow})
 	registerDBServerActions(r, h)
 	registerDBSettings(r, store, h)
 	registerDBSlowLog(r, h)
@@ -215,42 +243,31 @@ func (h *Host) readServer(ctx context.Context, st *DBServerStatus, loads map[str
 	return nil
 }
 
-// logTailBytes bounds how much of a log's end logTail reads.
-const logTailBytes = 256 << 10
+// errorLogPath splits the platform's MariaDB error log into its folder and name.
+func (h *Host) errorLogPath() (base, rel string) {
+	return path.Dir(h.Platform.MariaDBErrorLog), path.Base(h.Platform.MariaDBErrorLog)
+}
 
-// logTail returns the last rows lines of a log file, each cut to maxLogLine bytes; none when
-// the file does not exist.
-func (h *Host) logTail(file string, rows int) ([]string, error) {
-	f, fi, err := h.openLogFile(file, os.O_RDONLY)
-	if os.IsNotExist(err) {
-		return []string{}, nil
-	}
+// errorLogTail returns the last rows lines of MariaDB's error log, each cut to maxLogLine
+// bytes, and the cursor after them; none when the log does not exist.
+func (h *Host) errorLogTail(rows int) ([]string, string, error) {
+	base, rel := h.errorLogPath()
+	data, cut, pos, err := h.FS.Tail(base, rel, DirOwner, maxLogBytes)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	defer f.Close()
-	start := max(0, fi.Size()-logTailBytes)
-	data, err := io.ReadAll(io.NewSectionReader(f, start, fi.Size()-start))
-	if err != nil {
-		return nil, err
-	}
-	if start > 0 {
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			data = data[i+1:]
-		}
-	}
-	all := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	lines := []string{}
-	for _, l := range all[max(0, len(all)-rows):] {
-		if l == "" {
-			continue
-		}
+	lines, _ := logLines(data, cut, rows)
+	return cutLines(lines), fileCursor(pos), nil
+}
+
+// cutLines cuts each line to maxLogLine bytes.
+func cutLines(lines []string) []string {
+	for i, l := range lines {
 		if len(l) > maxLogLine {
-			l = strings.ToValidUTF8(l[:maxLogLine], "") + "..."
+			lines[i] = strings.ToValidUTF8(l[:maxLogLine], "") + "..."
 		}
-		lines = append(lines, l)
 	}
-	return lines, nil
+	return lines
 }
 
 // journal returns the last rows lines of unit's journal, each cut to maxLogLine bytes.

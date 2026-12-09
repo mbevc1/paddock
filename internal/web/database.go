@@ -14,6 +14,7 @@ import (
 func (s *Server) databaseRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/database", Perm: PermDatabase, Handler: s.databasePage})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/database", Perm: PermDatabase, Handler: s.changeDatabase})
+	rt.Handle(Route{Method: "GET", Pattern: "/admin/database/log/stream", Perm: PermDatabase, Handler: s.databaseLogStream})
 }
 
 func (s *Server) changeDatabase(w http.ResponseWriter, r *http.Request) {
