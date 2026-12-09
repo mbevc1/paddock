@@ -83,9 +83,10 @@
   <p class="muted">Save applies the changed values at once, without a restart, and keeps them in <code>/etc/my.cnf.d/paddock-tuning.cnf</code> for the next one; MariaDB's default drops a value from it. A restart afterwards checks that MariaDB starts with them and lets a new buffer pool size settle in one go.</p>
 </section>
 {{end}}
-<section class="flush">
+<section class="flush" id="vhosts">
   <h2>Vhosts</h2>
-  {{with $st.Vhosts}}
+  {{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
+  {{with $d.Vhosts}}
   <table>
     <thead><tr><th>Vhost</th><th class="wide-only">Owner</th><th>Databases</th><th>Connections</th></tr></thead>
     <tbody>
@@ -95,6 +96,7 @@
     {{end}}
     </tbody>
   </table>
+  {{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
   {{else}}<p class="muted">No vhosts yet.</p>{{end}}
 </section>
 {{if $d.SlowLogOK}}{{$sl := $d.SlowLog}}

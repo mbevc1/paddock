@@ -45,6 +45,9 @@ type DatabaseData struct {
 	Crowded   bool
 	SlowLog   ops.DBSlowLog
 	SlowLogOK bool
+	// Vhosts is one page of Status.Vhosts.
+	Vhosts []ops.DBVhostLoad
+	Pager  Pager
 }
 
 // SettingRow is one setting on the page, its values in the units the form takes: MB for
@@ -192,6 +195,11 @@ func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
 		d.Settings, d.SettingsOK = settingRows(d.View), true
 		d.Crowded = d.Status.MaxConnections > 0 && d.View.OwnerConnections >= d.Status.MaxConnections
 	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	d.Pager = newPager("/admin/database", nil, page, len(d.Status.Vhosts), vhostPageSize)
+	d.Pager.Label, d.Pager.Noun, d.Pager.One, d.Pager.Fragment = "Vhost pages", "vhosts", "vhost", "vhosts"
+	start := d.Pager.Offset(vhostPageSize)
+	d.Vhosts = d.Status.Vhosts[start:min(start+vhostPageSize, len(d.Status.Vhosts))]
 	s.render(w, r, http.StatusOK, "database.html", Page{Title: "Database server", Data: d, Error: r.URL.Query().Get("error")})
 }
 

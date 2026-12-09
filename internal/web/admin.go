@@ -748,7 +748,8 @@ type StatusData struct {
 	Problems int
 	// Show is the table's filter: "" for every vhost, statusProblems for those with a problem,
 	// statusCerts for those whose certificate needs attention. Problems counts them all.
-	Show string
+	Show  string
+	Pager Pager
 }
 
 // The status table's filters, as its problems parameter takes them.
@@ -967,6 +968,11 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 	if d.DBUpgradeNeeded {
 		d.Problems++
 	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	d.Pager = newPager("/admin/status", filterValues("problems", d.Show), page, len(d.Health), vhostPageSize)
+	d.Pager.Label, d.Pager.Noun, d.Pager.One = "Vhost pages", "vhosts", "vhost"
+	start := d.Pager.Offset(vhostPageSize)
+	d.Health = d.Health[start:min(start+vhostPageSize, len(d.Health))]
 	s.render(w, r, http.StatusOK, "status.html", Page{Title: "Server status", Data: d})
 }
 

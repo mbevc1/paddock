@@ -15,6 +15,7 @@
 <section class="flush">
   <h2>Vhosts</h2>
   {{with .Data.Show}}<p class="muted">Showing vhosts {{if eq . "certs"}}whose certificate needs attention{{else}}with a problem{{end}}. <a href="/admin/status">Show all</a></p>{{end}}
+  {{if gt .Data.Pager.Pages 1}}{{template "pager" .Data.Pager}}{{end}}
   {{with .Data.Health}}
   <table>
     <thead><tr><th>Domain</th><th class="wide-only">Owner</th><th>Certificate</th><th>Backend</th><th>PHP-FPM</th><th class="wide-only">PHP</th></tr></thead>
@@ -26,6 +27,7 @@
     {{end}}
     </tbody>
   </table>
+  {{if gt $.Data.Pager.Pages 1}}{{template "pager" $.Data.Pager}}{{end}}
   {{else}}<p class="muted">{{if not .Data.HealthOK}}The agent could not report vhost health.{{else if eq .Data.Show "certs"}}No certificate needs attention.{{else if .Data.Show}}No vhost has a problem.{{else}}No vhosts yet.{{end}}</p>{{end}}
 </section>
 {{end}}
