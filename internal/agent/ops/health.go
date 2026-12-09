@@ -2,6 +2,9 @@ package ops
 
 import (
 	"context"
+	"path"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
@@ -39,9 +42,27 @@ type VhostCert struct {
 	Cert    CertStatus `json:"cert"`
 }
 
+// What a disk holds, as server.disks names it.
+const (
+	DiskVhosts    = "vhosts"
+	DiskDatabases = "databases"
+	DiskBackups   = "backups"
+)
+
+// DiskView is one filesystem: what of Paddock's it holds, the bytes available to root and its
+// size.
+type DiskView struct {
+	Holds []string `json:"holds"`
+	Avail uint64   `json:"avail"`
+	Size  uint64   `json:"size"`
+}
+
 func registerHealth(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "server.health", Class: agent.ClassAdmin, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		return serverHealth(ctx, store, h)
+	}})
+	r.Register(agent.Op{Name: "server.disks", Class: agent.ClassAdmin, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		return serverDisks(ctx, store, h)
 	}})
 	// Owners see their own vhosts; admins any owner's, or every owner's with none named.
 	r.Register(agent.Op{Name: "cert.summary", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
@@ -160,4 +181,62 @@ func (h *Host) unitState(ctx context.Context, unit string) UnitState {
 		h.logger().Warn("checking a unit failed", "unit", unit, "err", err)
 		return UnitUnknown
 	}
+}
+
+// serverDisks reports the filesystems holding the vhosts' files, MariaDB's data directory and
+// the backup location, once each: paths on one filesystem share its entry. A path whose space
+// cannot be read is left out.
+func serverDisks(ctx context.Context, store *state.Store, h *Host) ([]DiskView, error) {
+	settings, err := store.GetBackupSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []DiskView{}
+	seen := map[uint64]int{}
+	for _, d := range []struct{ holds, path string }{
+		{DiskVhosts, BaseWWW}, {DiskDatabases, defaultDataDir}, {DiskBackups, settings.Location},
+	} {
+		if d.path == "" {
+			continue
+		}
+		dev, avail, size, ok := h.diskNear(d.path)
+		if !ok {
+			h.logger().Warn("reading disk space failed", "path", d.path)
+			continue
+		}
+		if i, ok := seen[dev]; ok {
+			out[i].Holds = append(out[i].Holds, d.holds)
+			continue
+		}
+		seen[dev] = len(out)
+		out = append(out, DiskView{Holds: []string{d.holds}, Avail: avail, Size: size})
+	}
+	return out, nil
+}
+
+// diskNear returns the device and space of the filesystem holding p, or its nearest existing
+// parent; ok is false when none can be read.
+func (h *Host) diskNear(p string) (dev, avail, size uint64, ok bool) {
+	for {
+		if a, s, err := h.diskSpace(p); err == nil {
+			if d, err := h.diskDevice(p); err == nil {
+				return d, a, s, true
+			}
+		}
+		if p == "/" || p == "." {
+			return 0, 0, 0, false
+		}
+		p = path.Dir(p)
+	}
+}
+
+func (h *Host) diskDevice(p string) (uint64, error) {
+	if h.DiskDevice != nil {
+		return h.DiskDevice(p)
+	}
+	var st unix.Stat_t
+	if err := unix.Stat(p, &st); err != nil {
+		return 0, err
+	}
+	return st.Dev, nil
 }

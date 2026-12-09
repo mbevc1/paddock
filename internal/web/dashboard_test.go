@@ -203,3 +203,30 @@ func TestAdminDashboardGroupsUsersAndServer(t *testing.T) {
 		t.Error("a locked dashboard shows phpMyAdmin")
 	}
 }
+
+func TestAdminDashboardShowsDisks(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("server.disks", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.DiskView{
+			{Holds: []string{ops.DiskVhosts, ops.DiskDatabases}, Avail: 30 << 30, Size: 200 << 30},
+			{Holds: []string{ops.DiskBackups}, Avail: 5 << 30, Size: 100 << 30},
+		}, nil
+	})
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<div class="tile wide alert"><span class="tile-label">Disks</span>`,
+		`<span class="tile-text">Vhost files and databases: 30.0 GB free of 200.0 GB</span><span class="meter warn" title="85% used"><span style="width: 85%"></span></span>`,
+		`<span class="tile-text">Backups: 5.0 GB free of 100.0 GB</span><span class="meter alert" title="95% used"><span style="width: 95%"></span></span>`)
+
+	h.agent.on("server.disks", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.DiskView{{Holds: []string{ops.DiskVhosts, ops.DiskDatabases, ops.DiskBackups}, Avail: 150 << 30, Size: 200 << 30}}, nil
+	})
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(), `<div class="tile wide"><span class="tile-label">Disks</span>`,
+		`<span class="tile-text">Vhost files, databases and backups: 150.0 GB free of 200.0 GB</span><span class="meter" title="25% used">`)
+
+	h.agent.on("server.disks", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeInternal, "boom")
+	})
+	if strings.Contains(b.do("GET", "/dashboard", nil).Body.String(), ">Disks<") {
+		t.Error("the dashboard shows a Disks tile it could not read")
+	}
+}
