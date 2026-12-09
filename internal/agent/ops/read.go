@@ -3,8 +3,11 @@ package ops
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/net/idna"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
@@ -120,7 +123,13 @@ func (a AuditFilterArgs) filter() (state.AuditFilter, error) {
 	case a.Result != "" && a.Result != state.AuditOK && a.Result != state.AuditFailed:
 		return state.AuditFilter{}, api.Errorf(api.CodeInvalidArgument, "result must be %s or %s", state.AuditOK, state.AuditFailed)
 	}
-	return state.AuditFilter{Text: a.Query, UserID: a.UserID, Root: a.Root, Result: a.Result}, nil
+	f := state.AuditFilter{Text: a.Query, UserID: a.UserID, Root: a.Root, Result: a.Result}
+	if lower := strings.ToLower(a.Query); lower != "" {
+		if ascii, err := idna.ToASCII(lower); err == nil && ascii != lower {
+			f.ASCII = ascii
+		}
+	}
+	return f, nil
 }
 
 // AuditListArgs page through the audit entries that match the filter, newest first: entries

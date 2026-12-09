@@ -125,3 +125,16 @@ func TestDBServerVersion(t *testing.T) {
 		t.Errorf("db.server.version = %+v, %v", v, err)
 	}
 }
+
+func TestAuditFilterSearchesTheASCIIForm(t *testing.T) {
+	for q, want := range map[string]state.AuditFilter{
+		"Café.example": {Text: "Café.example", ASCII: "xn--caf-dma.example"},
+		"shop":         {Text: "shop"},
+		"":             {},
+	} {
+		got, err := AuditFilterArgs{Query: q}.filter()
+		if err != nil || got != want {
+			t.Errorf("filter(%q) = %+v, %v; want %+v", q, got, err, want)
+		}
+	}
+}
