@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -28,7 +29,15 @@ const (
 	// BaseMailSpool holds the spool useradd makes for each user, which userdel leaves behind.
 	BaseMailSpool = "/var/spool/mail"
 	BasePMA       = render.PMABase
+	// BaseMariaDBLog holds MariaDB's error log, which the agent only reads.
+	BaseMariaDBLog = "/var/log/mariadb"
 )
+
+// logBases are folders whose logs openLog may read but HostFS never changes.
+var logBases = map[string]bool{BaseMariaDBLog: true}
+
+// DirOwner is openLog's uid that accepts a log owned by its folder's owner or by root.
+const DirOwner = -1
 
 var allowedBases = map[string]bool{BaseWWW: true, BaseJail: true, BaseFPMRun: true, BaseArchive: true, BasePMA: true, BaseMailSpool: true, BaseLibView: true}
 
@@ -392,11 +401,32 @@ func (f *HostFS) openLog(base, rel string, uid int) (*os.File, int64, uint64, er
 	if err := checkRel(rel); err != nil {
 		return nil, 0, 0, err
 	}
-	r, err := f.open(base)
+	var r *os.Root
+	var err error
+	if logBases[base] {
+		r, err = os.OpenRoot(f.hostPath(base))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, 0, 0, nil
+		}
+	} else {
+		r, err = f.open(base)
+	}
 	if err != nil {
 		return nil, 0, 0, err
 	}
 	defer r.Close()
+	owners := []int{uid}
+	if uid == DirOwner {
+		di, err := r.Stat(".")
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		dst, ok := di.Sys().(*syscall.Stat_t)
+		if !ok {
+			return nil, 0, 0, fmt.Errorf("%w: %s has no owner", validate.ErrInvalid, base)
+		}
+		owners = []int{int(dst.Uid), 0}
+	}
 	// O_NONBLOCK keeps a FIFO in place of the log from stalling the open.
 	file, err := r.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -411,9 +441,9 @@ func (f *HostFS) openLog(base, rel string, uid int) (*os.File, int64, uint64, er
 		return nil, 0, 0, err
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !fi.Mode().IsRegular() || !ok || int(st.Uid) != uid || st.Nlink != 1 {
+	if !fi.Mode().IsRegular() || !ok || !slices.Contains(owners, int(st.Uid)) || st.Nlink != 1 {
 		_ = file.Close()
-		return nil, 0, 0, fmt.Errorf("%w: %s is not a regular file owned by uid %d with one link", validate.ErrInvalid, rel, uid)
+		return nil, 0, 0, fmt.Errorf("%w: %s is not a regular file owned by uid %v with one link", validate.ErrInvalid, rel, owners)
 	}
 	return file, fi.Size(), st.Ino, nil
 }

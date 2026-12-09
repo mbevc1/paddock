@@ -114,18 +114,26 @@
   {{else}}{{if $sl.Enabled}}<p class="muted">No slow queries logged yet.</p>{{end}}{{end}}
 </section>
 {{end}}
-<section>
-  <h2>Log</h2>
+{{$follow := and $d.LogOK $d.Log.ErrorLogRead}}
+<section id="log"{{if $follow}} data-follow="/admin/database/log/stream" data-cursor="{{$d.Log.ErrorLogCursor}}"{{end}}>
+  <div class="page-head section-head"><h2>Log</h2>
+    <div class="actions">{{if $follow}}<button type="button" class="secondary small" data-follow-toggle aria-pressed="false" hidden>Follow</button>{{end}}<a class="button secondary small" href="/admin/database#log">Refresh</a></div></div>
+  {{if $follow}}<p class="muted" data-follow-status hidden></p>{{end}}
   {{if not $d.LogOK}}<p class="muted">The agent could not read MariaDB's journal.</p>
-  {{else}}{{$l := $d.Log}}
-  {{with $l.ErrorLogFile}}{{if not $l.ErrorLogRead}}<p class="muted">The agent could not read <code>{{.}}</code>.</p>
+  {{else}}{{$l := $d.Log}}{{with $l.ErrorLogFile}}{{if not $l.ErrorLogRead}}<p class="muted">The agent could not read <code>{{.}}</code>.</p>
   {{else}}{{with $l.ErrorLog}}<p class="muted">The last {{len .}} lines of <code>{{$l.ErrorLogFile}}</code>.</p>
   <pre class="log"><code>{{range .}}{{.}}
 {{end}}</code></pre>
-  {{else}}<p class="muted"><code>{{.}}</code> is empty or missing.</p>{{end}}{{end}}{{end}}
+  {{else}}<p class="muted" data-follow-empty><code>{{.}}</code> is empty or missing.</p>{{end}}{{end}}
+  {{else}}<p class="muted">No error log is known for MariaDB on this system.</p>{{end}}{{end}}
+</section>
+{{if $d.LogOK}}{{$l := $d.Log}}{{if or $l.Lines (not $l.ErrorLogFile)}}
+<section>
+  <h2>Journal</h2>
   {{with $l.Lines}}<p class="muted">The last {{len .}} lines of <code>mariadb.service</code>'s journal.</p>
   <pre class="log"><code>{{range .}}{{.}}
 {{end}}</code></pre>
-  {{else}}{{if not $l.ErrorLogFile}}<p class="muted">The journal holds nothing for <code>mariadb.service</code>.</p>{{end}}{{end}}{{end}}
+  {{else}}<p class="muted">The journal holds nothing for <code>mariadb.service</code>.</p>{{end}}
 </section>
+{{end}}{{end}}
 {{end}}

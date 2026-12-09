@@ -80,6 +80,8 @@ tr.problem td:first-child { box-shadow: inset 3px 0 var(--err); }
 .page-head .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .page-head .actions .inline { margin: 0; }
 .page-head + .meta { margin: -.5rem 0 1rem; color: var(--muted); }
+.section-head { margin: 0 0 .5rem; }
+.section-head h2 { margin: 0; }
 .crumbs { font-size: .9rem; color: var(--muted); margin-top: .5rem; }
 .crumbs a { color: var(--muted); text-decoration: none; }
 .crumbs a:hover { color: var(--fg); text-decoration: underline; }

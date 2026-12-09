@@ -176,3 +176,11 @@ func (s *Server) cronLogStream(w http.ResponseWriter, r *http.Request) {
 		return got, err
 	})
 }
+
+func (s *Server) databaseLogStream(w http.ResponseWriter, r *http.Request) {
+	s.followStream(w, r, r.URL.Query().Get("cursor"), func(ctx context.Context, cursor string, first bool) (ops.LogFollow, error) {
+		var got ops.LogFollow
+		err := s.adminCall(r.WithContext(ctx), followOp("db.server.log.follow", first), ops.DBLogFollowArgs{Cursor: cursor}, &got)
+		return got, err
+	})
+}

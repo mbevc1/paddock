@@ -198,3 +198,67 @@ func TestDBServerUpgrade(t *testing.T) {
 		t.Errorf("mariadb-upgrade ran %d times, want once after the refusal", upgrades)
 	}
 }
+
+func TestDBServerErrorLogFollow(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	admin := adminSession(t, e, web)
+	dir := filepath.Join(e.root, "var/log/mariadb")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "mariadb.log")
+	if err := os.WriteFile(file, []byte("a\nb\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	var log DBServerLog
+	if err := web.Call(ctx, "db.server.log", admin, "", struct{}{}, &log); err != nil || !slices.Equal(log.ErrorLog, []string{"a", "b"}) || log.ErrorLogCursor == "" {
+		t.Fatalf("error log = %+v, %v", log, err)
+	}
+	follow := func(op, cursor string) LogFollow {
+		t.Helper()
+		var f LogFollow
+		if err := web.Call(ctx, op, admin, "", DBLogFollowArgs{Cursor: cursor}, &f); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	if f := follow("db.server.log.follow.start", log.ErrorLogCursor); len(f.Lines) != 0 || f.Cursor != log.ErrorLogCursor {
+		t.Errorf("nothing new = %+v", f)
+	}
+	fh, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fh.WriteString("c\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = fh.Close()
+	f := follow("db.server.log.follow", log.ErrorLogCursor)
+	if !slices.Equal(f.Lines, []string{"c"}) || f.Rotated {
+		t.Errorf("a new line = %+v", f)
+	}
+	if err := os.Rename(file, file+"-20261209"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("d\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if f := follow("db.server.log.follow", f.Cursor); !slices.Equal(f.Lines, []string{"d"}) || !f.Rotated {
+		t.Errorf("after a rotation = %+v", f)
+	}
+
+	wantCode(t, web.Call(ctx, "db.server.log.follow", owner, "", DBLogFollowArgs{Cursor: f.Cursor}, nil), api.CodeForbidden)
+
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(file+"-20261209", file); err != nil {
+		t.Fatal(err)
+	}
+	log = DBServerLog{}
+	if err := web.Call(ctx, "db.server.log", admin, "", struct{}{}, &log); err != nil || log.ErrorLogRead {
+		t.Errorf("a hard-linked error log was read: %+v, %v", log, err)
+	}
+	wantCode(t, web.Call(ctx, "db.server.log.follow", admin, "", DBLogFollowArgs{Cursor: f.Cursor}, nil), api.CodeInvalidArgument)
+}

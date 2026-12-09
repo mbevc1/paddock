@@ -10,6 +10,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/web/store"
 )
 
 func followHarness(t *testing.T) (*harness, *browser) {
@@ -159,5 +160,68 @@ func TestFollowLimit(t *testing.T) {
 	f.give(7)
 	if !f.take(7) {
 		t.Error("a freed follow was not given again")
+	}
+}
+
+func TestDatabasePageOffersFollow(t *testing.T) {
+	h, b := databaseHarness(t, ops.DBServerStatus{Version: "10.11.10", Service: ops.UnitActive, Reachable: true}, []string{})
+	h.agent.on("db.server.log", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerLog{Lines: []string{"started"}, ErrorLogFile: "/var/log/mariadb/mariadb.log", ErrorLogRead: true,
+			ErrorLog: []string{"ready for connections."}, ErrorLogCursor: "7:120"}, nil
+	})
+	body := b.do("GET", "/admin/database", nil).Body.String()
+	wantBody(t, body,
+		`<button type="button" class="secondary small" data-follow-toggle aria-pressed="false" hidden>Follow</button>`,
+		`<a class="button secondary small" href="/admin/database#log">Refresh</a>`,
+		`<section id="log" data-follow="/admin/database/log/stream" data-cursor="7:120">`,
+		`<h2>Journal</h2>`)
+	if i, j := strings.Index(body, `data-follow="/admin/database/log/stream"`), strings.Index(body, "<h2>Journal</h2>"); i < 0 || j < 0 || strings.Contains(body[i:j], "started") {
+		t.Error("the journal's lines sit in the followed section")
+	}
+
+	h.agent.on("db.server.log", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.DBServerLog{Lines: []string{}, ErrorLogFile: "/var/log/mariadb/mariadb.log"}, nil
+	})
+	body = b.do("GET", "/admin/database", nil).Body.String()
+	if strings.Contains(body, "data-follow") {
+		t.Error("an unreadable error log offers Follow")
+	}
+	wantBody(t, body, `<a class="button secondary small" href="/admin/database#log">Refresh</a>`)
+}
+
+func TestDatabaseLogStream(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.srv.followEvery, h.srv.followFor = time.Millisecond, 60*time.Millisecond
+	var cursors []string
+	follow := func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		var args ops.DBLogFollowArgs
+		if err := json.Unmarshal(raw, &args); err != nil {
+			return nil, err
+		}
+		cursors = append(cursors, args.Cursor)
+		if len(cursors) == 1 {
+			return ops.LogFollow{Lines: []string{"[Warning] Aborted connection"}, Cursor: "7:160"}, nil
+		}
+		return ops.LogFollow{Lines: []string{}, Cursor: "7:160"}, nil
+	}
+	h.agent.on("db.server.log.follow.start", follow)
+	h.agent.on("db.server.log.follow", follow)
+	rec := b.do("GET", "/admin/database/log/stream?cursor=7:120", nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("stream = %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	wantBody(t, rec.Body.String(), "id: 7:160\nevent: lines\ndata: {\"lines\":[\"[Warning] Aborted connection\"]}\n\n")
+	if len(cursors) < 2 || cursors[0] != "7:120" || cursors[1] != "7:160" {
+		t.Errorf("cursors = %q", cursors)
+	}
+	if ops := followOps(h, "db.server.log.follow"); len(ops) < 2 || ops[0] != "db.server.log.follow.start" || slices.Contains(ops[1:], "db.server.log.follow.start") {
+		t.Errorf("a stream read with %q; want the start operation first and only", ops)
+	}
+
+	h.user("alice", store.RoleOwner, 3)
+	owner := h.browser()
+	owner.login("alice", ownerPassword)
+	if rec := owner.do("GET", "/admin/database/log/stream?cursor=7:120", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("an owner's stream = %d", rec.Code)
 	}
 }
