@@ -263,3 +263,25 @@ func TestAdminDashboardShowsLoad(t *testing.T) {
 		t.Error("the dashboard shows a load tile it could not read")
 	}
 }
+
+func TestDashboardHidesItsTitle(t *testing.T) {
+	_, b := adminOverviewHarness(t)
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<h1 class="visually-hidden">Dashboard</h1>`)
+	if strings.Contains(body, `<h1>Dashboard</h1>`) {
+		t.Error("the admin dashboard shows its title")
+	}
+
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.VhostView{}, nil })
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerView{ID: 3}, nil })
+	h.agent.on("usage.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerUsage{}, nil })
+	o := h.browser()
+	o.login("alice", ownerPassword)
+	body = o.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<h1 class="visually-hidden">Dashboard</h1>`, `<a class="button" href="/vhosts/new">New vhost</a>`)
+	if strings.Contains(body, `<h1>Dashboard</h1>`) {
+		t.Error("the owner dashboard shows its title")
+	}
+}

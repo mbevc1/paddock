@@ -1,6 +1,6 @@
 {{define "content"}}
 {{if .Data.AdminHome}}{{$a := .Data.Admin}}
-<div class="page-head"><h1>Dashboard</h1></div>
+<h1 class="visually-hidden">Dashboard</h1>
 {{if $a.AgentDown}}
 {{template "agent-down"}}
 <div class="tiles">{{template "paddock-tile" $}}</div>
@@ -56,10 +56,8 @@
 </div>
 {{end}}
 {{else}}{{$c := .Data.Counts}}
-<div class="page-head">
-  <h1>Dashboard</h1>
-  {{if .Can "vhost.manage"}}<div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div>{{end}}
-</div>
+<h1 class="visually-hidden">Dashboard</h1>
+{{if .Can "vhost.manage"}}<div class="page-head"><div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div></div>{{end}}
 <div class="tiles">
   {{with .Data.Usage}}
   <div class="tile wide"><span class="tile-label">Disk</span>
