@@ -201,23 +201,14 @@ const (
 	diskAlertPct = 90
 )
 
-var diskHolds = map[string]string{ops.DiskVhosts: "vhost files", ops.DiskDatabases: "databases", ops.DiskBackups: "backups"}
-
 // diskRows labels each disk by what it holds and returns the class of the fullest.
 func diskRows(disks []ops.DiskView) (rows []DiskRow, worst string) {
 	for _, d := range disks {
-		names := make([]string, 0, len(d.Holds))
-		for _, h := range d.Holds {
-			names = append(names, diskHolds[h])
+		label := d.Contents()
+		if label == "" {
+			continue
 		}
-		label := strings.Join(names, ", ")
-		if n := len(names); n > 1 {
-			label = strings.Join(names[:n-1], ", ") + " and " + names[n-1]
-		}
-		row := DiskRow{Label: strings.ToUpper(label[:1]) + label[1:], Avail: d.Avail, Size: d.Size}
-		if d.Size > 0 && d.Avail <= d.Size {
-			row.Percent = int(float64(d.Size-d.Avail) / float64(d.Size) * 100)
-		}
+		row := DiskRow{Label: strings.ToUpper(label[:1]) + label[1:], Avail: d.Avail, Size: d.Size, Percent: d.UsedPercent()}
 		switch {
 		case row.Percent >= diskAlertPct:
 			row.Class, worst = "alert", "alert"

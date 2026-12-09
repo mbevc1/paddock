@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"path"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -213,6 +214,28 @@ func serverDisks(ctx context.Context, store *state.Store, h *Host) ([]DiskView, 
 	}
 	return out, nil
 }
+
+// Contents names what the disk holds, such as "vhost files and databases".
+func (d DiskView) Contents() string {
+	names := make([]string, 0, len(d.Holds))
+	for _, h := range d.Holds {
+		names = append(names, diskHolds[h])
+	}
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+	}
+	return strings.Join(names, "")
+}
+
+// UsedPercent returns the share of the disk in use, rounded down.
+func (d DiskView) UsedPercent() int {
+	if d.Size == 0 || d.Avail > d.Size {
+		return 0
+	}
+	return int(float64(d.Size-d.Avail) / float64(d.Size) * 100)
+}
+
+var diskHolds = map[string]string{DiskVhosts: "vhost files", DiskDatabases: "databases", DiskBackups: "backups"}
 
 // diskNear returns the device and space of the filesystem holding p, or its nearest existing
 // parent; ok is false when none can be read.
