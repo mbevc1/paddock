@@ -62,7 +62,9 @@ func newEnv(t *testing.T) *env {
 	e.host = &Host{Run: e.run, Files: render.Writer{Root: e.root}, FS: hfs, Platform: plat,
 		Now:        func() time.Time { return e.now },
 		WaitSocket: func(context.Context, string, string) error { return e.socketErr },
-		IDMaps:     &fakeIDMaps{mountinfo: hfs.MountInfo}}
+		IDMaps:     &fakeIDMaps{mountinfo: hfs.MountInfo},
+		DiskSpace:  func(string) (uint64, uint64, error) { return 50 << 30, 100 << 30, nil },
+		DiskDevice: func(string) (uint64, error) { return 1, nil }}
 	RegisterOwners(e.reg, store, e.host)
 	RegisterPHP(e.reg, store, e.host)
 	RegisterVhosts(e.reg, store, e.host)

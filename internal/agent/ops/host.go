@@ -62,6 +62,10 @@ type Host struct {
 	DiskDevice func(path string) (uint64, error)
 	// MemTotal returns the server's memory in bytes; nil reads /proc/meminfo.
 	MemTotal func() (uint64, error)
+	// Proc returns a file under /proc, such as "loadavg"; nil reads it.
+	Proc func(name string) ([]byte, error)
+	// NumCPU returns the CPUs the agent may use; nil asks the Go runtime.
+	NumCPU func() int
 	// Version is the agent's version, recorded in backup manifests.
 	Version string
 	// Zone is the time zone backup plans' schedules are read in; nil means the server's.

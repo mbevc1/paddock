@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -253,6 +254,63 @@ func ScanUsage(ctx context.Context, store *state.Store, h *Host) error {
 	}
 	if err := checkPHPEnd(ctx, store, h); err != nil {
 		errs = append(errs, err)
+	}
+	if err := checkDisks(ctx, store, h); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// Disk alert levels: a disk is reported once on reaching diskFullPct and again on reaching
+// diskNearlyFullPct, and cleared below diskClearPct so a disk hovering at one mark stays quiet.
+const (
+	diskFullPct       = 90
+	diskNearlyFullPct = 95
+	diskClearPct      = 85
+)
+
+// checkDisks tells admins when a disk the server uses fills up and when it has room again.
+func checkDisks(ctx context.Context, store *state.Store, h *Host) error {
+	disks, err := serverDisks(ctx, store, h)
+	if err != nil {
+		return err
+	}
+	levels, err := store.DiskAlerts(ctx)
+	if err != nil {
+		return err
+	}
+	gb := func(b uint64) string { return fmt.Sprintf("%.1f GB", float64(b)/(1<<30)) }
+	next := map[string]int{}
+	var errs []error
+	for _, d := range disks {
+		key := strings.Join(d.Holds, ",")
+		pct, level := d.UsedPercent(), levels[key]
+		var kind state.EventKind
+		msg := fmt.Sprintf("disk with %s is %d%% full: %s free of %s", d.Contents(), pct, gb(d.Avail), gb(d.Size))
+		switch {
+		case pct < diskClearPct:
+			if level > 0 {
+				kind = state.EventDiskCleared
+				msg = fmt.Sprintf("disk with %s is down to %d%% full: %s free of %s", d.Contents(), pct, gb(d.Avail), gb(d.Size))
+			}
+			level = 0
+		case pct >= diskNearlyFullPct && level < 2:
+			kind, level = state.EventDiskFull, 2
+		case pct >= diskFullPct && level < 1:
+			kind, level = state.EventDiskFull, 1
+		}
+		if kind != "" {
+			if _, err := store.AppendEvent(ctx, state.Event{Kind: kind, Message: msg}); err != nil {
+				errs = append(errs, err)
+				level = levels[key]
+			}
+		}
+		if level > 0 {
+			next[key] = level
+		}
+	}
+	if !maps.Equal(levels, next) {
+		errs = append(errs, store.SetDiskAlerts(ctx, next))
 	}
 	return errors.Join(errs...)
 }

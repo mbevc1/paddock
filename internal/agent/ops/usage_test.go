@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -402,4 +403,66 @@ func TestNoCertEventsForSuspendedVhosts(t *testing.T) {
 	if kinds := eventKinds(t, e); slices.Contains(kinds, state.EventCertExpiring) {
 		t.Errorf("events = %v, want no expiry warning for a suspended vhost", kinds)
 	}
+}
+
+func TestDiskAlerts(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	free := map[string]uint64{"/srv": 50 << 30, "/var/backups/paddock": 50 << 30}
+	e.host.DiskSpace = func(p string) (uint64, uint64, error) {
+		if p == "/var/lib/mysql" {
+			p = "/srv"
+		}
+		if f, ok := free[p]; ok {
+			return f, 100 << 30, nil
+		}
+		return 0, 0, errors.New("no such file or directory")
+	}
+	e.host.DiskDevice = func(p string) (uint64, error) {
+		if p == "/var/backups/paddock" {
+			return 2, nil
+		}
+		return 1, nil
+	}
+	var seen int
+	scan := func(vhosts, backups uint64) []state.Event {
+		t.Helper()
+		free["/srv"], free["/var/backups/paddock"] = vhosts, backups
+		scriptUsage(e, 1, 0)
+		if err := ScanUsage(ctx, e.store, e.host); err != nil {
+			t.Fatal(err)
+		}
+		events, err := e.store.ListEvents(ctx, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := events[seen:]
+		seen = len(events)
+		return fresh
+	}
+	want := func(step string, got []state.Event, kinds []state.EventKind, messages ...string) {
+		t.Helper()
+		if len(got) != len(messages) {
+			t.Fatalf("%s: events = %+v, want %q", step, got, messages)
+		}
+		for i, ev := range got {
+			if ev.Kind != kinds[i] || ev.Message != messages[i] || ev.OwnerID != 0 || ev.VhostN != 0 {
+				t.Errorf("%s: event %d = %+v, want %s %q for admins", step, i, ev, kinds[i], messages[i])
+			}
+		}
+	}
+
+	want("half full", scan(50<<30, 50<<30), nil)
+	want("90 % full", scan(10<<30, 50<<30), []state.EventKind{state.EventDiskFull},
+		"disk with vhost files and databases is 90% full: 10.0 GB free of 100.0 GB")
+	want("still 90 % full", scan(9<<30, 50<<30), nil)
+	want("95 % full", scan(5<<30, 3<<30), []state.EventKind{state.EventDiskFull, state.EventDiskFull},
+		"disk with vhost files and databases is 95% full: 5.0 GB free of 100.0 GB",
+		"disk with backups is 97% full: 3.0 GB free of 100.0 GB")
+	want("down to 88 %", scan(12<<30, 3<<30), nil)
+	want("back over 95 %", scan(4<<30, 3<<30), nil)
+	want("under 85 %", scan(16<<30, 3<<30), []state.EventKind{state.EventDiskCleared},
+		"disk with vhost files and databases is down to 84% full: 16.0 GB free of 100.0 GB")
+	want("full again", scan(10<<30, 3<<30), []state.EventKind{state.EventDiskFull},
+		"disk with vhost files and databases is 90% full: 10.0 GB free of 100.0 GB")
 }

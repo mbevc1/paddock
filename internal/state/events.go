@@ -24,6 +24,8 @@ const (
 	EventCertFailed    EventKind = "cert_failed"
 	EventPHPEnding     EventKind = "php_ending"
 	EventBackupFailed  EventKind = "backup_failed"
+	EventDiskFull      EventKind = "disk_full"
+	EventDiskCleared   EventKind = "disk_cleared"
 )
 
 // Event is something the agent did or noticed that a person may need to know.
