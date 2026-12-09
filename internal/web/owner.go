@@ -158,9 +158,9 @@ type DashboardData struct {
 	Counts    OwnerOverview
 }
 
-// AdminOverview is the admin's dashboard: counts that link to the pages with the detail. Owners,
-// health, the MariaDB check and phpMyAdmin are admin operations, so they show only while the
-// admin window is open; Locked says it is not.
+// AdminOverview is the admin's dashboard: counts that link to the pages with the detail.
+// Owners, health, the MariaDB check, phpMyAdmin and the disks are admin operations, so they
+// show only while the admin window is open; Locked says it is not.
 type AdminOverview struct {
 	// Version is this Paddock's; AgentDown says the agent did not answer, so nothing else is set.
 	Version   string
@@ -182,6 +182,54 @@ type AdminOverview struct {
 	// last backup failed, and items no enabled plan covers.
 	BackupsOK                bool
 	BackupsFailed, Unplanned int
+	// Disks are the disks holding vhost files, databases and backups; DiskClass marks the fullest.
+	Disks     []DiskRow
+	DiskClass string
+}
+
+// DiskRow is one disk on the admin dashboard: what it holds, its space, how full it is and
+// the badge class that marks it, "warn" from diskWarnPct and "alert" from diskAlertPct.
+type DiskRow struct {
+	Label       string
+	Avail, Size uint64
+	Percent     int
+	Class       string
+}
+
+const (
+	diskWarnPct  = 80
+	diskAlertPct = 90
+)
+
+var diskHolds = map[string]string{ops.DiskVhosts: "vhost files", ops.DiskDatabases: "databases", ops.DiskBackups: "backups"}
+
+// diskRows labels each disk by what it holds and returns the class of the fullest.
+func diskRows(disks []ops.DiskView) (rows []DiskRow, worst string) {
+	for _, d := range disks {
+		names := make([]string, 0, len(d.Holds))
+		for _, h := range d.Holds {
+			names = append(names, diskHolds[h])
+		}
+		label := strings.Join(names, ", ")
+		if n := len(names); n > 1 {
+			label = strings.Join(names[:n-1], ", ") + " and " + names[n-1]
+		}
+		row := DiskRow{Label: strings.ToUpper(label[:1]) + label[1:], Avail: d.Avail, Size: d.Size}
+		if d.Size > 0 && d.Avail <= d.Size {
+			row.Percent = int(float64(d.Size-d.Avail) / float64(d.Size) * 100)
+		}
+		switch {
+		case row.Percent >= diskAlertPct:
+			row.Class, worst = "alert", "alert"
+		case row.Percent >= diskWarnPct:
+			row.Class = "warn"
+			if worst == "" {
+				worst = "warn"
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows, worst
 }
 
 // OwnerOverview is an owner's dashboard: their vhost counts and failed backups. BackupsOK says
@@ -954,6 +1002,12 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 			s.log.Warn("checking MariaDB's system tables failed", "err", err)
 		}
 		ov.DBUpgradeNeeded = check.UpgradeNeeded
+		var disks []ops.DiskView
+		if err := s.adminCall(r, "server.disks", struct{}{}, &disks); err != nil {
+			s.log.Warn("reading disk space failed", "err", err)
+		} else {
+			ov.Disks, ov.DiskClass = diskRows(disks)
+		}
 		var pma ops.PMAView
 		if err := s.adminCall(r, "pma.status", struct{}{}, &pma); err != nil {
 			s.log.Warn("reading phpMyAdmin's state failed", "err", err)

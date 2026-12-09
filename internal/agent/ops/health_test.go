@@ -126,3 +126,45 @@ func TestCertSummary(t *testing.T) {
 		t.Errorf("summary without md-status = %+v, %v", got, err)
 	}
 }
+
+func TestServerDisks(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	// /srv/www and MariaDB's data directory share one disk; /srv/www itself is missing, so its
+	// nearest existing parent counts.
+	space := map[string][2]uint64{"/srv": {60 << 30, 200 << 30}, "/var/lib/mysql": {60 << 30, 200 << 30}, "/var/backups/paddock": {10 << 30, 100 << 30}}
+	dev := map[string]uint64{"/srv": 1, "/var/lib/mysql": 1, "/var/backups/paddock": 2}
+	e.host.DiskSpace = func(p string) (uint64, uint64, error) {
+		if s, ok := space[p]; ok {
+			return s[0], s[1], nil
+		}
+		return 0, 0, errors.New("no such file or directory")
+	}
+	e.host.DiskDevice = func(p string) (uint64, error) {
+		if d, ok := dev[p]; ok {
+			return d, nil
+		}
+		return 0, errors.New("no such file or directory")
+	}
+
+	wantCode(t, web.Call(ctx, "server.disks", owner, "", struct{}{}, nil), api.CodeForbidden)
+	admin := adminSession(t, e, web)
+	var got []DiskView
+	if err := web.Call(ctx, "server.disks", admin, "", struct{}{}, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []DiskView{
+		{Holds: []string{DiskVhosts, DiskDatabases}, Avail: 60 << 30, Size: 200 << 30},
+		{Holds: []string{DiskBackups}, Avail: 10 << 30, Size: 100 << 30},
+	}
+	if len(got) != len(want) || !slices.Equal(got[0].Holds, want[0].Holds) || got[0].Avail != want[0].Avail || got[0].Size != want[0].Size ||
+		!slices.Equal(got[1].Holds, want[1].Holds) || got[1].Avail != want[1].Avail || got[1].Size != want[1].Size {
+		t.Errorf("disks = %+v, want %+v", got, want)
+	}
+
+	delete(space, "/var/backups/paddock")
+	delete(dev, "/var/backups/paddock")
+	if err := web.Call(ctx, "server.disks", admin, "", struct{}{}, &got); err != nil || len(got) != 1 || len(got[0].Holds) != 2 {
+		t.Errorf("with the backup location unreadable, disks = %+v, %v", got, err)
+	}
+}
