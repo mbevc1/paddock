@@ -73,3 +73,7 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
 {{/* A vhost's certificate, linked to its certificate page; a dash for a vhost the summary
 missed. Prefix names the pill where no column header does. */}}
 {{define "cert-pill"}}{{with .Pill.Label}}{{if $.Page.Can "cert.manage"}}<a class="badge{{with $.Pill.Class}} {{.}}{{end}}" href="/vhosts/{{$.ID}}/cert" title="{{$.Pill.Title}}">{{$.Prefix}}{{.}}</a>{{else}}<span class="badge{{with $.Pill.Class}} {{.}}{{end}}" title="{{$.Pill.Title}}">{{$.Prefix}}{{.}}</span>{{end}}{{else}}<span class="muted">–</span>{{end}}{{end}}
+
+{{/* An owner filter dropdown, called with ownerFilter: .Owners its choices and .Chosen the one
+picked. The only dropdown in its form, so it takes the full width on narrow screens. */}}
+{{define "owner-filter"}}<label class="full">Owner <select name="owner"><option value="">Any owner</option>{{range .Owners}}<option value="{{.Value}}"{{if eq .Value $.Chosen}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}

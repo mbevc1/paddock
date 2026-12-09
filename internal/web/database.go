@@ -48,6 +48,9 @@ type DatabaseData struct {
 	// Vhosts is one page of the Status.Vhosts that match Query, the search as the form sends it.
 	Vhosts []ops.DBVhostLoad
 	Query  string
+	// Owner is the owner filter as the form sends it; Owners are its choices.
+	Owner  string
+	Owners []VhostOwner
 	Pager  Pager
 }
 
@@ -198,14 +201,19 @@ func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 	query := newTextQuery(d.Query)
+	seen, names := map[int64]bool{}, map[int64]string{}
+	for _, v := range d.Status.Vhosts {
+		seen[v.OwnerID], names[v.OwnerID] = true, v.Owner
+	}
+	d.Owners, d.Owner = ownerChoices(seen, names, r.URL.Query().Get("owner"))
 	var matched []ops.DBVhostLoad
 	for _, v := range d.Status.Vhosts {
-		if query.matches(v.Primary, v.VhostID, v.Owner) {
+		if (d.Owner == "" || strconv.FormatInt(v.OwnerID, 10) == d.Owner) && query.matches(v.Primary, v.VhostID, v.Owner) {
 			matched = append(matched, v)
 		}
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	d.Pager = newPager("/admin/database", filterValues("q", d.Query), page, len(matched), vhostPageSize)
+	d.Pager = newPager("/admin/database", filterValues("q", d.Query, "owner", d.Owner), page, len(matched), vhostPageSize)
 	d.Pager.Label, d.Pager.Noun, d.Pager.One, d.Pager.Fragment = "Vhost pages", "vhosts", "vhost", "vhosts"
 	start := d.Pager.Offset(vhostPageSize)
 	d.Vhosts = matched[start:min(start+vhostPageSize, len(matched))]

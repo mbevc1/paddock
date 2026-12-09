@@ -55,6 +55,7 @@ type DBServerStatus struct {
 type DBVhostLoad struct {
 	VhostID        string `json:"vhost_id"`
 	Primary        string `json:"primary"`
+	OwnerID        int64  `json:"owner_id"`
 	Owner          string `json:"owner"`
 	Databases      int    `json:"databases"`
 	Bytes          int64  `json:"bytes"`
@@ -166,7 +167,7 @@ func vhostLoads(ctx context.Context, store *state.Store) (map[string]*DBVhostLoa
 		if err != nil {
 			return nil, err
 		}
-		l := &DBVhostLoad{VhostID: sv.ID, Primary: vv.Primary}
+		l := &DBVhostLoad{VhostID: sv.ID, Primary: vv.Primary, OwnerID: sv.OwnerID}
 		if i := slices.IndexFunc(owners, func(o state.Owner) bool { return o.ID == sv.OwnerID }); i >= 0 {
 			l.Owner = owners[i].Name
 		}

@@ -274,9 +274,33 @@ func (d VhostsData) List() VhostList {
 		Admin: d.AdminView, Locked: d.Locked, DisabledOwners: d.DisabledOwners, Next: d.Pager.URL(d.Pager.Page), Empty: empty}
 }
 
-// VhostOwner is one choice of the vhosts page's owner filter.
+// VhostOwner is one choice of a vhost table's owner filter.
 type VhostOwner struct {
 	Value, Label string
+}
+
+// ownerChoices lists the owners in ids by name, each shown as "owner N" while its name is
+// unknown, and returns chosen when it names one of them, else "".
+func ownerChoices(ids map[int64]bool, names map[int64]string, chosen string) ([]VhostOwner, string) {
+	sorted := make([]int64, 0, len(ids))
+	for oid := range ids {
+		sorted = append(sorted, oid)
+	}
+	slices.SortFunc(sorted, func(a, b int64) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(names[a]), strings.ToLower(names[b])), cmp.Compare(a, b))
+	})
+	out := make([]VhostOwner, 0, len(sorted))
+	for _, oid := range sorted {
+		label := names[oid]
+		if label == "" {
+			label = "owner " + strconv.FormatInt(oid, 10)
+		}
+		out = append(out, VhostOwner{Value: strconv.FormatInt(oid, 10), Label: label})
+	}
+	if oid, err := strconv.ParseInt(chosen, 10, 64); err != nil || !ids[oid] {
+		chosen = ""
+	}
+	return out, chosen
 }
 
 // vhostPageSize is how many vhosts one page of the list shows.
@@ -377,23 +401,7 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 		for _, o := range owners {
 			seen[o.ID] = true
 		}
-		ids := make([]int64, 0, len(seen))
-		for oid := range seen {
-			ids = append(ids, oid)
-		}
-		slices.SortFunc(ids, func(a, b int64) int {
-			return cmp.Or(cmp.Compare(strings.ToLower(d.OwnerNames[a]), strings.ToLower(d.OwnerNames[b])), cmp.Compare(a, b))
-		})
-		for _, oid := range ids {
-			label := d.OwnerNames[oid]
-			if label == "" {
-				label = "owner " + strconv.FormatInt(oid, 10)
-			}
-			d.Owners = append(d.Owners, VhostOwner{Value: strconv.FormatInt(oid, 10), Label: label})
-		}
-		if oid, err := strconv.ParseInt(q.Get("owner"), 10, 64); err == nil && seen[oid] {
-			d.Owner = q.Get("owner")
-		}
+		d.Owners, d.Owner = ownerChoices(seen, d.OwnerNames, q.Get("owner"))
 	}
 	if _, ok := vhostStatuses[q.Get("status")]; ok {
 		d.Status = q.Get("status")

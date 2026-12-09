@@ -749,9 +749,11 @@ type StatusData struct {
 	// Show is the table's filter: "" for every vhost, statusProblems for those with a problem,
 	// statusCerts for those whose certificate needs attention. Problems counts them all.
 	Show string
-	// Query is the search text as the form sends it.
-	Query string
-	Pager Pager
+	// Query and Owner are the search and owner filter as the form sends them; Owners are the
+	// owner filter's choices.
+	Query, Owner string
+	Owners       []VhostOwner
+	Pager        Pager
 }
 
 // The status table's filters, as its problems parameter takes them.
@@ -958,13 +960,18 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Query = strings.TrimSpace(r.URL.Query().Get("q"))
 		query := newTextQuery(d.Query)
+		seen := map[int64]bool{}
+		for _, v := range health {
+			seen[v.OwnerID] = true
+		}
+		d.Owners, d.Owner = ownerChoices(seen, names, r.URL.Query().Get("owner"))
 		for _, v := range health {
 			row := healthRow(v, names, s.now())
 			if row.Problem {
 				d.Problems++
 			}
 			if d.Show == statusProblems && !row.Problem || d.Show == statusCerts && !row.CertProblem ||
-				!query.matches(row.Primary, row.ID, row.OwnerName) {
+				d.Owner != "" && strconv.FormatInt(row.OwnerID, 10) != d.Owner || !query.matches(row.Primary, row.ID, row.OwnerName) {
 				continue
 			}
 			d.Health = append(d.Health, row)
@@ -974,7 +981,7 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 		d.Problems++
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	d.Pager = newPager("/admin/status", filterValues("problems", d.Show, "q", d.Query), page, len(d.Health), vhostPageSize)
+	d.Pager = newPager("/admin/status", filterValues("problems", d.Show, "q", d.Query, "owner", d.Owner), page, len(d.Health), vhostPageSize)
 	d.Pager.Label, d.Pager.Noun, d.Pager.One = "Vhost pages", "vhosts", "vhost"
 	start := d.Pager.Offset(vhostPageSize)
 	d.Health = d.Health[start:min(start+vhostPageSize, len(d.Health))]

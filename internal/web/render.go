@@ -113,6 +113,9 @@ var funcs = template.FuncMap{
 		return VhostRow{Page: t.Page, V: v, Admin: t.Admin, Locked: t.Locked, OwnerDisabled: t.DisabledOwners[v.OwnerID], Next: t.Next}
 	},
 	"vhostTable": func(p Page, l VhostList) VhostTable { return VhostTable{Page: p, VhostList: l} },
+	"ownerFilter": func(owners []VhostOwner, chosen string) OwnerFilter {
+		return OwnerFilter{Owners: owners, Chosen: chosen}
+	},
 	"vhostOwner": func(t VhostTable, v ops.VhostView) VhostOwnerCell {
 		return VhostOwnerCell{ID: v.OwnerID, Name: t.OwnerNames[v.OwnerID]}
 	},
@@ -153,6 +156,12 @@ func humanSize(b int64) string {
 		v, suffix = v/unit, "GB"
 	}
 	return fmt.Sprintf("%.1f %s", v, suffix)
+}
+
+// OwnerFilter is an owner dropdown's choices and the one picked.
+type OwnerFilter struct {
+	Owners []VhostOwner
+	Chosen string
 }
 
 // VhostOwnerCell is a vhost's owner in a vhost table; Name is empty while it is unknown.
