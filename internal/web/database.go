@@ -45,8 +45,9 @@ type DatabaseData struct {
 	Crowded   bool
 	SlowLog   ops.DBSlowLog
 	SlowLogOK bool
-	// Vhosts is one page of Status.Vhosts.
+	// Vhosts is one page of the Status.Vhosts that match Query, the search as the form sends it.
 	Vhosts []ops.DBVhostLoad
+	Query  string
 	Pager  Pager
 }
 
@@ -195,11 +196,19 @@ func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
 		d.Settings, d.SettingsOK = settingRows(d.View), true
 		d.Crowded = d.Status.MaxConnections > 0 && d.View.OwnerConnections >= d.Status.MaxConnections
 	}
+	d.Query = strings.TrimSpace(r.URL.Query().Get("q"))
+	query := newTextQuery(d.Query)
+	var matched []ops.DBVhostLoad
+	for _, v := range d.Status.Vhosts {
+		if query.matches(v.Primary, v.VhostID, v.Owner) {
+			matched = append(matched, v)
+		}
+	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	d.Pager = newPager("/admin/database", nil, page, len(d.Status.Vhosts), vhostPageSize)
+	d.Pager = newPager("/admin/database", filterValues("q", d.Query), page, len(matched), vhostPageSize)
 	d.Pager.Label, d.Pager.Noun, d.Pager.One, d.Pager.Fragment = "Vhost pages", "vhosts", "vhost", "vhosts"
 	start := d.Pager.Offset(vhostPageSize)
-	d.Vhosts = d.Status.Vhosts[start:min(start+vhostPageSize, len(d.Status.Vhosts))]
+	d.Vhosts = matched[start:min(start+vhostPageSize, len(matched))]
 	s.render(w, r, http.StatusOK, "database.html", Page{Title: "Database server", Data: d, Error: r.URL.Query().Get("error")})
 }
 

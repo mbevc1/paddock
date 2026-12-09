@@ -15,7 +15,14 @@
 <section class="flush">
   <h2>Vhosts</h2>
   {{with .Data.Show}}<p class="muted">Showing vhosts {{if eq . "certs"}}whose certificate needs attention{{else}}with a problem{{end}}. <a href="/admin/status">Show all</a></p>{{end}}
-  {{if gt .Data.Pager.Pages 1}}{{template "pager" .Data.Pager}}{{end}}
+  {{if .Data.HealthOK}}
+  <form method="get" action="/admin/status" class="grid list-filter find-only" role="search" data-filter>
+    {{with .Data.Show}}<input type="hidden" name="problems" value="{{.}}">{{end}}
+    <label>Find <input type="search" name="q" value="{{.Data.Query}}" maxlength="200" autocomplete="off" placeholder="domain, vhost ID or owner"></label>
+    <div class="buttons"><button type="submit">Find</button>{{if .Data.Query}} <a class="button secondary" href="/admin/status{{with .Data.Show}}?problems={{.}}{{end}}">Clear</a>{{end}}</div>
+  </form>
+  {{end}}
+  {{template "pager" .Data.Pager}}
   {{with .Data.Health}}
   <table>
     <thead><tr><th>Domain</th><th class="wide-only">Owner</th><th>Certificate</th><th>Backend</th><th>PHP-FPM</th><th class="wide-only">PHP</th></tr></thead>
@@ -28,7 +35,7 @@
     </tbody>
   </table>
   {{if gt $.Data.Pager.Pages 1}}{{template "pager" $.Data.Pager}}{{end}}
-  {{else}}<p class="muted">{{if not .Data.HealthOK}}The agent could not report vhost health.{{else if eq .Data.Show "certs"}}No certificate needs attention.{{else if .Data.Show}}No vhost has a problem.{{else}}No vhosts yet.{{end}}</p>{{end}}
+  {{else}}<p class="muted">{{if not .Data.HealthOK}}The agent could not report vhost health.{{else if eq .Data.Show "certs"}}No certificate needs attention.{{else if .Data.Query}}No vhosts match.{{else if .Data.Show}}No vhost has a problem.{{else}}No vhosts yet.{{end}}</p>{{end}}
 </section>
 {{end}}
 {{define "unit"}}{{if eq . "active"}}<span class="badge active">running</span>{{else if eq . "inactive"}}<span class="badge failed">stopped</span>{{else if eq . "unknown"}}<span class="badge">unknown</span>{{else}}<span class="muted">–</span>{{end}}{{end}}

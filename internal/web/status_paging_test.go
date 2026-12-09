@@ -58,3 +58,60 @@ func TestDatabasePagePages(t *testing.T) {
 		t.Error("a page past the end does not show the last page")
 	}
 }
+
+func TestStatusPageFinds(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("server.health", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostHealth{
+			{ID: "v00001", OwnerID: 3, Primary: "shop.example.com", Status: "active", Backend: ops.UnitActive, FPM: ops.UnitInactive},
+			{ID: "v00002", OwnerID: 4, Primary: "blog.example.org", Status: "active", Backend: ops.UnitActive, FPM: ops.UnitActive},
+			{ID: "v00003", OwnerID: 4, Primary: "xn--caf-dma.example", Status: "active", Backend: ops.UnitActive, FPM: ops.UnitInactive},
+		}, nil
+	})
+	find := func(query string) []string {
+		t.Helper()
+		body := b.do("GET", "/admin/status?"+query, nil).Body.String()
+		var got []string
+		for _, id := range []string{"v00001", "v00002", "v00003"} {
+			if strings.Contains(body, `<a href="/vhosts/`+id+`">`) {
+				got = append(got, id)
+			}
+		}
+		return got
+	}
+	for query, want := range map[string][]string{
+		"q=SHOP":           {"v00001"},
+		"q=v00002":         {"v00002"},
+		"q=blue+fox":       {"v00002", "v00003"},
+		"q=café":           {"v00003"},
+		"q=fox&problems=1": {"v00003"},
+		"q=nothing-here":   nil,
+		"q=+&problems=1":   {"v00001", "v00003"},
+	} {
+		if got := find(query); strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("%q finds %q, want %q", query, got, want)
+		}
+	}
+	body := b.do("GET", "/admin/status?q=fox&problems=1", nil).Body.String()
+	wantBody(t, body, `<form method="get" action="/admin/status" class="grid list-filter find-only" role="search" data-filter>`,
+		`<input type="search" name="q" value="fox" maxlength="200" autocomplete="off" placeholder="domain, vhost ID or owner">`,
+		`<input type="hidden" name="problems" value="1">`, `<a class="button secondary" href="/admin/status?problems=1">Clear</a>`,
+		`<span class="tile-label">Problems</span><span class="tile-value">2</span>`, "1 vhost matches.")
+	wantBody(t, b.do("GET", "/admin/status?q=nothing-here", nil).Body.String(), "No vhosts match.")
+}
+
+func TestDatabasePageFinds(t *testing.T) {
+	st := ops.DBServerStatus{Version: "10.11.10", Service: ops.UnitActive, Reachable: true, Vhosts: []ops.DBVhostLoad{
+		{VhostID: "v00001", Primary: "shop.example.com", Owner: "Acme Ltd"},
+		{VhostID: "v00002", Primary: "blog.example.org", Owner: "Blue Fox"},
+	}}
+	_, b := databaseHarness(t, st, []string{})
+	body := b.do("GET", "/admin/database?q=fox", nil).Body.String()
+	if !strings.Contains(body, `<a href="/vhosts/v00002">`) || strings.Contains(body, `<a href="/vhosts/v00001">`) {
+		t.Error("the database page's search does not find only Blue Fox's vhost")
+	}
+	wantBody(t, body, `<form method="get" action="/admin/database#vhosts" class="grid list-filter find-only" role="search" data-filter>`,
+		`<input type="search" name="q" value="fox" maxlength="200" autocomplete="off" placeholder="domain, vhost ID or owner">`,
+		`<a class="button secondary" href="/admin/database#vhosts">Clear</a>`, "1 vhost matches.")
+	wantBody(t, b.do("GET", "/admin/database?q=nothing-here", nil).Body.String(), "No vhosts match.")
+}

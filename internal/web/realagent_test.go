@@ -375,7 +375,8 @@ func TestTemplatesGuardActionsWithCan(t *testing.T) {
 			if strings.HasPrefix(m[1], "https://") || strings.HasPrefix(m[1], "{{") {
 				continue
 			}
-			target := expr.ReplaceAllString(m[1], "x")
+			// A browser keeps the fragment to itself.
+			target, _, _ := strings.Cut(expr.ReplaceAllString(m[1], "x"), "#")
 			req := httptest.NewRequestWithContext(context.Background(), verb, target, nil)
 			_, pattern := mux.Handler(req)
 			perm, ok := perms[pattern]

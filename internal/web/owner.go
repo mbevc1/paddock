@@ -291,20 +291,41 @@ var vhostStatuses = map[string]func(ops.VhostView) bool{
 	},
 }
 
-// vhostMatches reports whether the search text, lowercased, appears in the vhost's domains,
-// ID, redirect target or owner name. ascii is the text's IDNA ASCII form, when it differs.
-func vhostMatches(v ops.VhostView, owner, text, ascii string) bool {
-	fields := append([]string{v.Primary, v.ID, owner}, v.Aliases...)
-	if v.Redirect != nil {
-		fields = append(fields, v.Redirect.URL)
+// textQuery is a search as the vhost tables match it: lowercased, and in IDNA ASCII form too
+// when that differs, so a domain typed in Unicode finds its stored ASCII form.
+type textQuery struct{ text, ascii string }
+
+func newTextQuery(q string) textQuery {
+	text := strings.ToLower(strings.TrimSpace(q))
+	ascii, err := idna.ToASCII(text)
+	if err != nil || ascii == text {
+		ascii = ""
+	}
+	return textQuery{text: text, ascii: ascii}
+}
+
+// matches reports whether the text appears in any field, ignoring case; an empty text matches.
+func (q textQuery) matches(fields ...string) bool {
+	if q.text == "" {
+		return true
 	}
 	for _, f := range fields {
 		f = strings.ToLower(f)
-		if strings.Contains(f, text) || (ascii != "" && strings.Contains(f, ascii)) {
+		if strings.Contains(f, q.text) || (q.ascii != "" && strings.Contains(f, q.ascii)) {
 			return true
 		}
 	}
 	return false
+}
+
+// vhostMatches reports whether the search appears in the vhost's domains, ID, redirect target
+// or owner name.
+func vhostMatches(v ops.VhostView, owner string, q textQuery) bool {
+	fields := append([]string{v.Primary, v.ID, owner}, v.Aliases...)
+	if v.Redirect != nil {
+		fields = append(fields, v.Redirect.URL)
+	}
+	return q.matches(fields...)
 }
 
 // backupSummary returns the backup status of the vhosts the caller sees, of one owner when an
@@ -378,17 +399,13 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 		d.Status = q.Get("status")
 	}
 
-	text := strings.ToLower(d.Query)
-	ascii, err := idna.ToASCII(text)
-	if err != nil || ascii == text {
-		ascii = ""
-	}
+	query := newTextQuery(d.Query)
 	var matched []ops.VhostView
 	for _, v := range list {
 		switch {
 		case d.Owner != "" && strconv.FormatInt(v.OwnerID, 10) != d.Owner,
 			d.Status != "" && !vhostStatuses[d.Status](v),
-			text != "" && !vhostMatches(v, d.OwnerNames[v.OwnerID], text, ascii):
+			!vhostMatches(v, d.OwnerNames[v.OwnerID], query):
 			continue
 		}
 		matched = append(matched, v)
