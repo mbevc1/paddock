@@ -18,5 +18,5 @@
   </tr>{{else}}<tr><td colspan="4">{{if $d.Pager.Filtered}}No entries match.{{else}}No entries.{{end}}</td></tr>{{end}}</tbody>
 </table>
 </section>
-{{template "pager" $d.Pager}}
+{{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
 {{end}}

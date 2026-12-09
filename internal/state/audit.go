@@ -2,8 +2,25 @@ package state
 
 import (
 	"context"
+	"database/sql/driver"
+	"strings"
 	"time"
+
+	"modernc.org/sqlite"
 )
+
+// SQLite's lower() folds ASCII letters only, so the audit search folds text with Go's rules.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("paddock_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		switch v := args[0].(type) {
+		case string:
+			return strings.ToLower(v), nil
+		case []byte:
+			return strings.ToLower(string(v)), nil
+		}
+		return args[0], nil
+	})
+}
 
 // AuditEntry records one agent operation. Actor and Args are JSON without secrets.
 type AuditEntry struct {
@@ -27,8 +44,9 @@ func (s *Store) AppendAudit(ctx context.Context, actor, op, args, result string)
 
 // AuditFilter narrows the audit log. The zero filter matches every entry.
 type AuditFilter struct {
-	// Text matches entries whose operation, arguments or result contain it, ignoring ASCII case.
-	Text string
+	// Text matches entries whose operation, arguments or result contain it, ignoring case, or
+	// contain ASCII, its IDNA ASCII form, when set.
+	Text, ASCII string
 	// UserID matches entries made for that panel user.
 	UserID int64
 	// Root matches entries made by root without a panel user, such as the CLI.
@@ -44,13 +62,15 @@ const (
 )
 
 const auditWhere = `(? = 0 OR id < ?)
-	AND (? = '' OR instr(lower(op || char(10) || args || char(10) || result), lower(?)) > 0)
+	AND (? = '' OR instr(paddock_lower(op || char(10) || args || char(10) || result), ?) > 0
+		OR (? <> '' AND instr(paddock_lower(op || char(10) || args || char(10) || result), ?) > 0))
 	AND (? = 0 OR json_extract(actor, '$.user_id') = ?)
 	AND (? = 0 OR (json_extract(actor, '$.caller_uid') = 0 AND json_extract(actor, '$.user_id') IS NULL))
 	AND (? = '' OR (result = 'ok' OR result GLOB 'job *: ok') = (? = 'ok'))`
 
 func (f AuditFilter) args(beforeID int64) []any {
-	return []any{beforeID, beforeID, f.Text, f.Text, f.UserID, f.UserID, f.Root, f.Result, f.Result}
+	text, ascii := strings.ToLower(f.Text), strings.ToLower(f.ASCII)
+	return []any{beforeID, beforeID, text, text, ascii, ascii, f.UserID, f.UserID, f.Root, f.Result, f.Result}
 }
 
 // ListAudit returns up to limit entries older than beforeID, newest first; beforeID 0 starts

@@ -2361,6 +2361,15 @@ func TestAuditLogFilter(t *testing.T) {
 	}
 }
 
+func TestAuditLogCountsAOnePageSearchOnce(t *testing.T) {
+	h, b := adminOverviewHarness(t)
+	h.agent.on("audit.count", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.AuditCount{Total: 3}, nil })
+	h.agent.on("audit.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []any{}, nil })
+	if n := strings.Count(b.do("GET", "/admin/audit?q=vhost", nil).Body.String(), "3 entries match."); n != 1 {
+		t.Errorf("a one-page search says how many match %d times", n)
+	}
+}
+
 func TestAuditLogRows(t *testing.T) {
 	h, b := adminOverviewHarness(t)
 	alice := h.user("alice", store.RoleOwner, 3)

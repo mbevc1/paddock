@@ -580,6 +580,8 @@ func TestFindAudit(t *testing.T) {
 		{`{"caller_uid":990,"user_id":2,"role":"admin"}`, "vhost.create", `{"primary_domain":"blog.example.com"}`, "conflict"},
 		{`{"caller_uid":990,"user_id":3,"role":"owner","owner_id":1}`, "db.create", `{"suffix":"app"}`, "job 0123456789abcdef0123456789abcdef: ok"},
 		{`{"caller_uid":990,"user_id":3,"role":"owner","owner_id":1}`, "db.create", `{"suffix":"shop"}`, "job 0123456789abcdef0123456789abcdee: apply_failed"},
+		{`{"caller_uid":0}`, "owner.create", `{"name":"Čebelarstvo Žužek"}`, "ok"},
+		{`{"caller_uid":990,"user_id":2,"role":"admin"}`, "vhost.create", `{"primary_domain":"xn--caf-dma.example"}`, "ok"},
 	} {
 		if _, err := s.AppendAudit(ctx, e.actor, e.op, e.args, e.result); err != nil {
 			t.Fatal(err)
@@ -590,14 +592,17 @@ func TestFindAudit(t *testing.T) {
 		f    AuditFilter
 		want []string
 	}{
-		{"all", AuditFilter{}, []string{`{"suffix":"shop"}`, `{"suffix":"app"}`, `{"primary_domain":"blog.example.com"}`, `{"primary_domain":"Shop.example.com"}`, `{"name":"Acme"}`}},
+		{"all", AuditFilter{}, []string{`{"primary_domain":"xn--caf-dma.example"}`, `{"name":"Čebelarstvo Žužek"}`, `{"suffix":"shop"}`, `{"suffix":"app"}`, `{"primary_domain":"blog.example.com"}`, `{"primary_domain":"Shop.example.com"}`, `{"name":"Acme"}`}},
 		{"text in args, any case", AuditFilter{Text: "SHOP"}, []string{`{"suffix":"shop"}`, `{"primary_domain":"Shop.example.com"}`}},
-		{"text in op", AuditFilter{Text: "owner."}, []string{`{"name":"Acme"}`}},
+		{"text in op", AuditFilter{Text: "owner."}, []string{`{"name":"Čebelarstvo Žužek"}`, `{"name":"Acme"}`}},
 		{"text in result", AuditFilter{Text: "abcdee"}, []string{`{"suffix":"shop"}`}},
-		{"user", AuditFilter{UserID: 2}, []string{`{"primary_domain":"blog.example.com"}`, `{"primary_domain":"Shop.example.com"}`}},
-		{"root", AuditFilter{Root: true}, []string{`{"name":"Acme"}`}},
+		{"text in any case beyond ASCII", AuditFilter{Text: "čEBELARSTVO žUŽEK"}, []string{`{"name":"Čebelarstvo Žužek"}`}},
+		{"text in its ASCII form", AuditFilter{Text: "café", ASCII: "xn--caf-dma"}, []string{`{"primary_domain":"xn--caf-dma.example"}`}},
+		{"an ASCII form without text filters nothing", AuditFilter{ASCII: "xn--caf-dma"}, []string{`{"primary_domain":"xn--caf-dma.example"}`, `{"name":"Čebelarstvo Žužek"}`, `{"suffix":"shop"}`, `{"suffix":"app"}`, `{"primary_domain":"blog.example.com"}`, `{"primary_domain":"Shop.example.com"}`, `{"name":"Acme"}`}},
+		{"user", AuditFilter{UserID: 2}, []string{`{"primary_domain":"xn--caf-dma.example"}`, `{"primary_domain":"blog.example.com"}`, `{"primary_domain":"Shop.example.com"}`}},
+		{"root", AuditFilter{Root: true}, []string{`{"name":"Čebelarstvo Žužek"}`, `{"name":"Acme"}`}},
 		{"failed", AuditFilter{Result: AuditFailed}, []string{`{"suffix":"shop"}`, `{"primary_domain":"blog.example.com"}`}},
-		{"ok", AuditFilter{Result: AuditOK}, []string{`{"suffix":"app"}`, `{"primary_domain":"Shop.example.com"}`, `{"name":"Acme"}`}},
+		{"ok", AuditFilter{Result: AuditOK}, []string{`{"primary_domain":"xn--caf-dma.example"}`, `{"name":"Čebelarstvo Žužek"}`, `{"suffix":"app"}`, `{"primary_domain":"Shop.example.com"}`, `{"name":"Acme"}`}},
 		{"combined", AuditFilter{UserID: 3, Result: AuditOK}, []string{`{"suffix":"app"}`}},
 		{"a LIKE wildcard is plain text", AuditFilter{Text: "%"}, nil},
 	} {
@@ -616,7 +621,7 @@ func TestFindAudit(t *testing.T) {
 			t.Errorf("%s: CountAuditMatching = %d, %v", tc.name, n, err)
 		}
 	}
-	if page, err := s.FindAudit(ctx, AuditFilter{Text: "example"}, 0, 1, 1); err != nil || len(page) != 1 || page[0].Args != `{"primary_domain":"Shop.example.com"}` {
+	if page, err := s.FindAudit(ctx, AuditFilter{Text: "example"}, 0, 2, 1); err != nil || len(page) != 1 || page[0].Args != `{"primary_domain":"Shop.example.com"}` {
 		t.Errorf("second page of a search = %+v, %v", page, err)
 	}
 }
