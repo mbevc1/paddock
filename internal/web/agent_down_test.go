@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/api"
 )
@@ -64,4 +65,21 @@ func TestStatusPageWhenTheAgentAnswersWithAnError(t *testing.T) {
 	if body := b.do("GET", "/admin/status", nil).Body.String(); strings.Contains(body, "The agent is not answering") {
 		t.Error("an agent that answers with an error is shown as down")
 	}
+}
+
+func TestPaddockTileShowsTheBuild(t *testing.T) {
+	saved := Build
+	t.Cleanup(func() { Build = saved })
+	Build = api.Build{Version: "0.32.2", Commit: "0ad5c3f9ec58bb2fa1c8ea7fa415d86b5387d6dc",
+		Time: time.Date(2026, 12, 10, 17, 19, 7, 0, time.UTC), Go: "go1.27.5", Platform: "linux/amd64"}
+	_, b := adminOverviewHarness(t)
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
+		`<span class="tile-text muted" title="Built from commit 0ad5c3f of 2026-12-10 17:19 UTC with go1.27.5 for linux/amd64">commit 0ad5c3f, go1.27.5</span>`)
+
+	Build.Modified = true
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(), `>commit 0ad5c3f, modified, go1.27.5</span>`)
+
+	Build = api.Build{Version: "dev", Go: "go1.27.5", Platform: "linux/amd64"}
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(),
+		`<span class="tile-text muted" title="Built with go1.27.5 for linux/amd64">go1.27.5</span>`)
 }

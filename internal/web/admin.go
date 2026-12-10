@@ -20,6 +20,32 @@ import (
 // Version is the running panel's version, shown on the status page.
 var Version = "dev"
 
+// Build describes the running panel's binary; its zero value shows nothing.
+var Build api.Build
+
+// BuildLine is the build under the Paddock tile's version: Text on the tile, Title on hover.
+type BuildLine struct{ Text, Title string }
+
+func buildLine(b api.Build) *BuildLine {
+	if b.Go == "" {
+		return nil
+	}
+	l := &BuildLine{Text: b.Go, Title: "Built with " + b.Go + " for " + b.Platform}
+	if b.Commit != "" {
+		commit := b.ShortCommit()
+		if b.Modified {
+			commit += ", modified"
+		}
+		l.Text = "commit " + commit + ", " + b.Go
+		l.Title = "Built from commit " + commit
+		if !b.Time.IsZero() {
+			l.Title += " of " + b.Time.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		l.Title += " with " + b.Go + " for " + b.Platform
+	}
+	return l
+}
+
 func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/unlock", Perm: PermServer, Handler: s.adminUnlock})
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/owners", Perm: PermOwners, Handler: s.ownersPage})

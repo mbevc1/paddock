@@ -70,6 +70,9 @@ func registerHealth(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "server.disks", Class: agent.ClassAdmin, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		return serverDisks(ctx, store, h)
 	}})
+	r.Register(agent.Op{Name: "agent.version", Class: agent.ClassRoot, Handler: func(context.Context, *agent.Call) (any, error) {
+		return api.CurrentBuild(h.Version), nil
+	}})
 	r.Register(agent.Op{Name: "server.load", Class: agent.ClassAdmin, Handler: func(context.Context, *agent.Call) (any, error) {
 		return serverLoad(h)
 	}})

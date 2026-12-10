@@ -79,4 +79,4 @@
 {{end}}
 {{end}}
 {{end}}
-{{define "paddock-tile"}}{{$a := .Data.Admin}}{{if .Can "server.view"}}<a class="tile{{if $a.AgentDown}} alert{{end}}" href="/admin/status">{{else}}<div class="tile{{if $a.AgentDown}} alert{{end}}">{{end}}<span class="tile-label">Paddock</span><span class="tile-text">{{$a.Version}} {{if $a.AgentDown}}<span class="badge failed">agent not reachable</span>{{else}}<span class="badge active">agent reachable</span>{{end}}</span>{{if .Can "server.view"}}</a>{{else}}</div>{{end}}{{end}}
+{{define "paddock-tile"}}{{$a := .Data.Admin}}{{if .Can "server.view"}}<a class="tile{{if $a.AgentDown}} alert{{end}}" href="/admin/status">{{else}}<div class="tile{{if $a.AgentDown}} alert{{end}}">{{end}}<span class="tile-label">Paddock</span><span class="tile-text">{{$a.Version}} {{if $a.AgentDown}}<span class="badge failed">agent not reachable</span>{{else}}<span class="badge active">agent reachable</span>{{end}}</span>{{with $a.Build}}<span class="tile-text muted" title="{{.Title}}">{{.Text}}</span>{{end}}{{if .Can "server.view"}}</a>{{else}}</div>{{end}}{{end}}

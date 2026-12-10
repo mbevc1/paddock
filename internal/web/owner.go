@@ -164,6 +164,7 @@ type DashboardData struct {
 type AdminOverview struct {
 	// Version is this Paddock's; AgentDown says the agent did not answer, so nothing else is set.
 	Version   string
+	Build     *BuildLine
 	AgentDown bool
 	Locked    bool
 	// Vhosts counts every vhost, split by status into Active, Suspended and Other.
@@ -978,14 +979,14 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 	if err := s.agentCall(r, "vhost.list", ops.VhostListArgs{}, &d.Vhosts); err != nil {
 		if agentDown(err) {
 			s.log.Error("the agent is not answering", "err", err)
-			d.Admin = &AdminOverview{Version: Version, AgentDown: true}
+			d.Admin = &AdminOverview{Version: Version, Build: buildLine(Build), AgentDown: true}
 			s.render(w, r, http.StatusOK, "dashboard.html", Page{Title: "Dashboard", Data: d})
 			return
 		}
 		s.agentFailed(w, r, "/security", err)
 		return
 	}
-	ov := &AdminOverview{Version: Version, Vhosts: len(d.Vhosts)}
+	ov := &AdminOverview{Version: Version, Build: buildLine(Build), Vhosts: len(d.Vhosts)}
 	for _, v := range d.Vhosts {
 		switch v.Status {
 		case state.VhostActive:
