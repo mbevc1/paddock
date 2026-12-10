@@ -1,6 +1,6 @@
 module github.com/mbevc1/paddock
 
-go 1.27.4
+go 1.27
 
 require (
 	github.com/boombuler/barcode v1.1.1
