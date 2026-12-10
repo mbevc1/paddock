@@ -23,27 +23,23 @@ var Version = "dev"
 // Build describes the running panel's binary; its zero value shows nothing.
 var Build api.Build
 
-// BuildLine is the build under the Paddock tile's version: Text on the tile, Title on hover.
-type BuildLine struct{ Text, Title string }
-
-func buildLine(b api.Build) *BuildLine {
+// buildTitle describes the panel's build for the hover text of the Paddock tile's version,
+// or returns "" when Build was never set.
+func buildTitle(b api.Build) string {
 	if b.Go == "" {
-		return nil
+		return ""
 	}
-	l := &BuildLine{Text: b.Go, Title: "Built with " + b.Go + " for " + b.Platform}
-	if b.Commit != "" {
-		commit := b.ShortCommit()
-		if b.Modified {
-			commit += ", modified"
-		}
-		l.Text = "commit " + commit + ", " + b.Go
-		l.Title = "Built from commit " + commit
-		if !b.Time.IsZero() {
-			l.Title += " of " + b.Time.UTC().Format("2006-01-02 15:04 UTC")
-		}
-		l.Title += " with " + b.Go + " for " + b.Platform
+	if b.Commit == "" {
+		return "Built with " + b.Go + " for " + b.Platform
 	}
-	return l
+	t := "Built from commit " + b.ShortCommit()
+	if b.Modified {
+		t += ", modified,"
+	}
+	if !b.Time.IsZero() {
+		t += " of " + b.Time.UTC().Format("2006-01-02 15:04 UTC")
+	}
+	return t + " with " + b.Go + " for " + b.Platform
 }
 
 func (s *Server) adminRoutes(rt *Router) {
