@@ -85,24 +85,34 @@ func serveAgent(t *testing.T, b api.Build) string {
 
 func TestVersionOfTheAgent(t *testing.T) {
 	useBuild(t, release)
+	local := "paddock 0.32.2\ncommit  0ad5c3f (2026-12-10 17:19 UTC)\ngo      go1.27.5 linux/amd64\n"
+	agentBlock := "agent   0.32.2\ncommit  0ad5c3f (2026-12-10 17:19 UTC)\ngo      go1.27.5 linux/amd64\n"
 	socket := serveAgent(t, release)
-	code, out, errOut := runCLI(t, "version", "-agent", "-socket", socket)
-	if code != 0 || !strings.HasSuffix(out, "\nagent   0.32.2, commit 0ad5c3f, go1.27.5\n") || errOut != "" {
-		t.Errorf("same build: code %d, stdout %q, stderr %q", code, out, errOut)
+	if code, out, errOut := runCLI(t, "version", "-agent", "-socket", socket); code != 0 || out != agentBlock || errOut != "" {
+		t.Errorf("-agent: code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if code, out, errOut := runCLI(t, "version", "-all", "-socket", socket); code != 0 || out != local+"\n"+agentBlock || errOut != "" {
+		t.Errorf("-all: code %d, stdout %q, stderr %q", code, out, errOut)
 	}
 
 	older := release
 	older.Version, older.Commit = "0.32.1", "fd70ed7aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	socket = serveAgent(t, older)
-	code, out, errOut = runCLI(t, "version", "-agent", "-socket", socket)
-	if code != 0 || !strings.HasSuffix(out, "\nagent   0.32.1, commit fd70ed7, go1.27.5\n") ||
-		!strings.Contains(errOut, "systemctl restart paddock-agent") {
-		t.Errorf("older agent: code %d, stdout %q, stderr %q", code, out, errOut)
+	for _, flag := range []string{"-agent", "-all"} {
+		code, out, errOut := runCLI(t, "version", flag, "-socket", socket)
+		if code != 0 || !strings.Contains(out, "agent   0.32.1\ncommit  fd70ed7 (") ||
+			errOut != "The agent runs 0.32.1 (fd70ed7), this binary 0.32.2 (0ad5c3f); restart it with: systemctl restart paddock-agent\n" {
+			t.Errorf("older agent with %s: code %d, stdout %q, stderr %q", flag, code, out, errOut)
+		}
 	}
 
-	code, out, errOut = runCLI(t, "version", "-agent", "-socket", filepath.Join(t.TempDir(), "missing.sock"))
-	if code != 1 || !strings.HasPrefix(out, "paddock 0.32.2\n") || !strings.Contains(errOut, "connect to agent") {
-		t.Errorf("no agent: code %d, stdout %q, stderr %q", code, out, errOut)
+	code, out, errOut := runCLI(t, "version", "-agent", "-socket", filepath.Join(t.TempDir(), "missing.sock"))
+	if code != 1 || out != "" || !strings.Contains(errOut, "connect to agent") {
+		t.Errorf("-agent without an agent: code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	code, out, errOut = runCLI(t, "version", "-all", "-socket", filepath.Join(t.TempDir(), "missing.sock"))
+	if code != 1 || out != local || !strings.Contains(errOut, "connect to agent") {
+		t.Errorf("-all without an agent: code %d, stdout %q, stderr %q", code, out, errOut)
 	}
 
 	if code, _, errOut := runCLI(t, "version", "extra"); code != 1 || !strings.Contains(errOut, "usage: paddock version") {
