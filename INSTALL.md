@@ -170,7 +170,7 @@ Run these as root on the server:
 | `paddock db settings`, `paddock db set [-restart] NAME VALUE` | List and change the MariaDB settings the panel manages, such as `paddock db set innodb_buffer_pool_size 2G`; `default` returns one to MariaDB's own value, and `-restart` restarts MariaDB afterwards. |
 | `paddock db slowlog` | Print the slow query log's last entries once `slow_query_log` is on; the Database page lists them too. |
 | `paddock db upgrade` | Run `mariadb-upgrade` when MariaDB's system tables are older than the server, as after a `dnf` update of MariaDB. |
-| `paddock version [-agent]` | Print the installed version, the commit it was built from and its Go toolchain. With `-agent`, as root, also the running agent's version; after an upgrade it warns when the agent still runs the old build and needs `systemctl restart paddock-agent`. |
+| `paddock version [-agent \| -all]` | Print the installed version, the commit it was built from and its Go toolchain. As root, `-agent` prints the running agent's instead and `-all` both; either warns when the agent still runs an older build after an upgrade and needs `systemctl restart paddock-agent`. |
 
 ## Troubleshooting
 
