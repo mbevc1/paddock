@@ -40,17 +40,12 @@ func commands() []command {
 		{"owner-account", "create or remove an owner's SFTP account (root)", runOwnerAccount},
 		{"agent-notify", "as root, ask the agent to activate certificates mod_md renewed", runAgentNotify},
 		{"transfer", "extract or create a site archive (run by the agent as a vhost's user)", runTransfer},
-		{"version", "print the version", printVersion},
+		{"version", "print the version, commit and Go toolchain; -agent adds the running agent's (root)", runVersion},
 	}
 }
 
 func notImplemented(context.Context, []string, io.Writer, io.Writer) error {
 	return errNotImplemented
-}
-
-func printVersion(_ context.Context, _ []string, stdout, _ io.Writer) error {
-	_, err := fmt.Fprintf(stdout, "paddock %s\n", version)
-	return err
 }
 
 func usage(w io.Writer) {

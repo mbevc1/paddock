@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/api"
 )
@@ -64,4 +65,23 @@ func TestStatusPageWhenTheAgentAnswersWithAnError(t *testing.T) {
 	if body := b.do("GET", "/admin/status", nil).Body.String(); strings.Contains(body, "The agent is not answering") {
 		t.Error("an agent that answers with an error is shown as down")
 	}
+}
+
+func TestPaddockTileShowsTheBuildOnHover(t *testing.T) {
+	saved := Build
+	t.Cleanup(func() { Build = saved })
+	Build = api.Build{Version: "0.32.2", Commit: "0ad5c3f9ec58bb2fa1c8ea7fa415d86b5387d6dc",
+		Time: time.Date(2026, 12, 10, 17, 19, 7, 0, time.UTC), Go: "go1.27.5", Platform: "linux/amd64"}
+	_, b := adminOverviewHarness(t)
+	body := b.do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<span class="tile-label">Paddock</span><span class="tile-text" title="Built from commit 0ad5c3f of 2026-12-10 17:19 UTC with go1.27.5 for linux/amd64">`+Version+` <span class="badge active">agent reachable</span></span></a>`)
+	if strings.Contains(body, "tile-text muted") {
+		t.Error("the Paddock tile shows the build as text")
+	}
+
+	Build.Modified = true
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(), `title="Built from commit 0ad5c3f, modified, of 2026-12-10 17:19 UTC with go1.27.5 for linux/amd64"`)
+
+	Build = api.Build{Version: "dev", Go: "go1.27.5", Platform: "linux/amd64"}
+	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(), `<span class="tile-text" title="Built with go1.27.5 for linux/amd64">`+Version+` `)
 }

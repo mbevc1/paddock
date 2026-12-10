@@ -204,3 +204,18 @@ func TestServerLoad(t *testing.T) {
 		files[name] = good
 	}
 }
+
+func TestAgentVersion(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	e.host.Version = "0.32.2"
+	var got api.Build
+	if err := e.client(0).Call(ctx, "agent.version", nil, "", struct{}{}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := api.CurrentBuild("0.32.2"); got != want {
+		t.Errorf("agent.version = %+v, want %+v", got, want)
+	}
+	wantCode(t, web.Call(ctx, "agent.version", owner, "", struct{}{}, nil), api.CodeForbidden)
+	wantCode(t, web.Call(ctx, "agent.version", nil, "", struct{}{}, nil), api.CodeForbidden)
+}

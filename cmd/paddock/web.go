@@ -17,6 +17,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/acme"
 	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/validate"
 	"github.com/mbevc1/paddock/internal/web"
@@ -69,6 +70,7 @@ func runWeb(ctx context.Context, args []string, _, stderr io.Writer) error {
 		DirectoryURL: *acmeDirectory, SelfSigned: self, Log: log})
 
 	web.Version = version
+	web.Build = api.CurrentBuild(version)
 	srv, err := web.New(web.Config{Hostname: host, TLSAddr: *listen, RedirectAddr: *redirect},
 		web.Deps{Agent: web.DialAgent{Socket: *socket}, Store: st, Certs: certs, Log: log})
 	if err != nil {
