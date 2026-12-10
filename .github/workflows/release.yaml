@@ -31,6 +31,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          check-latest: true
           cache: false
       # The checkout belongs to the runner's UID, not the container's root, and go build reads
       # git for its VCS stamp.
