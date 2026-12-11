@@ -51,7 +51,15 @@ func HashPassword(password string) (string, error) {
 	return encodeHash(currentParams, salt, derive(password, salt, currentParams, argonKeyLen)), nil
 }
 
+// maxConcurrentHashes bounds the memory a burst of sign-ins takes: each Argon2id run holds its
+// full memory cost until it finishes, and the others wait for a slot.
+const maxConcurrentHashes = 2
+
+var hashSlots = make(chan struct{}, maxConcurrentHashes)
+
 func derive(password string, salt []byte, p argonParams, keyLen uint32) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
 	return argon2.IDKey([]byte(password), salt, p.time, p.memory, p.threads, keyLen)
 }
 

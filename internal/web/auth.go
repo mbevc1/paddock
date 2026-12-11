@@ -133,10 +133,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		username = username[:maxUsernameIn]
 	}
 	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(username)}
-	if wait := s.limiter.Wait(keys...); wait > 0 {
+	if wait := s.limiter.Attempt(keys...); wait > 0 {
 		s.loginRefused(w, r, waitMessage(wait))
 		return
 	}
+	defer s.limiter.Release(keys...)
 	u, err := s.store.GetUserByName(ctx, username)
 	if errors.Is(err, store.ErrNotFound) {
 		auth.VerifyDummy(password)
@@ -212,10 +213,11 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 	id := identityFrom(r)
 	u := id.User
 	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(u.Username)}
-	if wait := s.limiter.Wait(keys...); wait > 0 {
+	if wait := s.limiter.Attempt(keys...); wait > 0 {
 		s.render(w, r, http.StatusUnauthorized, "totp.html", Page{Title: "MFA", Error: waitMessage(wait), Data: loginNext(r)})
 		return
 	}
+	defer s.limiter.Release(keys...)
 	code := strings.TrimSpace(r.PostFormValue("code"))
 	recovery := strings.TrimSpace(r.PostFormValue("recovery"))
 	ok, err := s.checkSecondFactor(r, u, code, recovery)
@@ -269,17 +271,19 @@ func (s *Server) checkSecondFactor(r *http.Request, u store.User, code, recovery
 // rate limits, and on success restarts the session's step-up window. It returns the message to
 // show when the check fails.
 func (s *Server) confirmIdentity(r *http.Request, id *Identity, code, password string) (string, error) {
+	if code == "" && id.Admin() {
+		return "Enter a current code from your authenticator.", nil
+	}
 	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(id.User.Username)}
-	if wait := s.limiter.Wait(keys...); wait > 0 {
+	if wait := s.limiter.Attempt(keys...); wait > 0 {
 		return waitMessage(wait), nil
 	}
+	defer s.limiter.Release(keys...)
 	var ok bool
 	var err error
 	switch {
 	case code != "":
 		ok, err = s.checkSecondFactor(r, id.User, code, "")
-	case id.Admin():
-		return "Enter a current code from your authenticator.", nil
 	default:
 		ok, _, err = auth.VerifyPassword(password, id.User.PasswordHash)
 	}

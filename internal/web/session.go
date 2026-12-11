@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -226,6 +227,14 @@ func (s *Server) guard(rt Route) http.Handler {
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+			if err := s.readForm(w, r); err != nil {
+				status := http.StatusBadRequest
+				if _, tooBig := errors.AsType[*http.MaxBytesError](err); tooBig {
+					status = http.StatusRequestEntityTooLarge
+				}
+				http.Error(w, http.StatusText(status), status)
+				return
+			}
 		}
 		switch rt.Perm {
 		case PermPublic:
@@ -288,6 +297,29 @@ func (s *Server) guard(rt Route) http.Handler {
 	})
 }
 
+// bodyReadTimeout bounds reading a form, so a client that sends one slowly cannot hold a
+// connection for ever.
+const bodyReadTimeout = 30 * time.Second
+
+// readForm reads the whole body under a read deadline, then lifts it for the handler. ParseForm
+// reads only a form, so the rest is drained too: a body left unread is discarded after the
+// handler, and a slow one would hold the connection there. A failed read keeps the deadline and
+// closes the connection rather than wait for a body that may never come.
+func (s *Server) readForm(w http.ResponseWriter, r *http.Request) error {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(s.bodyTimeout))
+	err := r.ParseForm()
+	if err == nil {
+		_, err = io.Copy(io.Discard, r.Body)
+	}
+	if err != nil {
+		w.Header().Set("Connection", "close")
+		return err
+	}
+	_ = rc.SetReadDeadline(time.Time{})
+	return nil
+}
+
 // toLogin sends a request without a session to the login page, which returns the user to the
 // page they were on: the requested page, or for a form post or an htmx request the page that
 // made it. htmx gets HX-Redirect, so the whole tab moves rather than one fragment.
@@ -334,9 +366,12 @@ func localReferer(r *http.Request) string {
 	return safeNext(u.Path)
 }
 
-// safeNext keeps redirects on the panel: a path starting with one slash, nothing else.
+// safeNext keeps redirects on the panel: a path starting with one slash, nothing else. A
+// control character is refused, since browsers drop tabs and newlines from a URL and would
+// turn "/\t/host" into "//host".
 func safeNext(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsRune(next, '\\') ||
+		strings.ContainsFunc(next, func(c rune) bool { return c < 0x20 || c == 0x7f }) {
 		return "/"
 	}
 	return next

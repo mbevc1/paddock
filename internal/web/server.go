@@ -55,8 +55,10 @@ type Server struct {
 	follows follows
 	// followEvery and followFor are followInterval and followMax, shorter in tests.
 	followEvery, followFor time.Duration
-	handler                http.Handler
-	resolve                func(ctx context.Context, host string) ([]string, error)
+	// bodyTimeout bounds reading a request's form; shorter in tests.
+	bodyTimeout time.Duration
+	handler     http.Handler
+	resolve     func(ctx context.Context, host string) ([]string, error)
 }
 
 // Deps are the server's collaborators.
@@ -96,6 +98,7 @@ func New(cfg Config, d Deps) (*Server, error) {
 	s.signons = newSignons(s.now)
 	s.hub = newHub()
 	s.followEvery, s.followFor = followInterval, followMax
+	s.bodyTimeout = bodyReadTimeout
 	pages, err := parsePages()
 	if err != nil {
 		return nil, err
@@ -155,11 +158,7 @@ func (s *Server) Run(ctx context.Context) error {
 		IdleTimeout:       2 * time.Minute,
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: s.certs.GetCertificate},
 	}
-	redirect := &http.Server{
-		Addr:              s.cfg.RedirectAddr,
-		Handler:           securityHeaders(redirectHandler(s.origin), nil),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	redirect := redirectServer(s.cfg.RedirectAddr, s.origin)
 	var lc net.ListenConfig
 	tlsLn, err := lc.Listen(ctx, "tcp", s.cfg.TLSAddr)
 	if err != nil {
@@ -189,6 +188,19 @@ func (s *Server) Run(ctx context.Context) error {
 	defer cancel()
 	s.hub.closeAll()
 	return errors.Join(tlsSrv.Shutdown(shutdown), redirect.Shutdown(shutdown))
+}
+
+// redirectServer serves the plain-HTTP redirect. It only answers with a redirect, so every
+// timeout is short and no connection to it lingers.
+func redirectServer(addr, origin string) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           securityHeaders(redirectHandler(origin), nil),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 }
 
 func (s *Server) cleanupLoop(ctx context.Context) {

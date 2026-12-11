@@ -27,6 +27,12 @@ RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
+# Bounds a flood of sign-ins to the panel: at most two Argon2id checks of 64 MiB run at once
+# (about 260 MiB at peak), and the kernel stops the panel, which restarts, rather than another
+# service.
+MemoryHigh=512M
+MemoryMax=768M
+TasksMax=512
 
 [Install]
 WantedBy=multi-user.target
