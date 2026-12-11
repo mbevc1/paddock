@@ -77,7 +77,7 @@ func registerHealth(r *agent.Registry, store *state.Store, h *Host) {
 		return serverLoad(h)
 	}})
 	// Owners see their own vhosts; admins any owner's, or every owner's with none named.
-	r.Register(agent.Op{Name: "cert.summary", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "cert.summary", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostListArgs](c)
 		if err != nil {
 			return nil, err

@@ -182,7 +182,7 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 }
 
 func registerReads(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "vhost.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "vhost.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostListArgs](c)
 		if err != nil {
 			return nil, err
@@ -206,7 +206,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return out, nil
 	}})
 
-	r.Register(agent.Op{Name: "vhost.get", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "vhost.get", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -266,7 +266,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return d, nil
 	}})
 
-	r.Register(agent.Op{Name: "db.server.version", Class: agent.ClassOwner, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.server.version", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		v, err := h.db().Version(ctx)
 		if err != nil {
 			return nil, h.applyFailed("reading the MariaDB version", err)
@@ -282,7 +282,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return DBServerCheck{UpgradeNeeded: needed}, nil
 	}})
 
-	r.Register(agent.Op{Name: "php.version.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "php.version.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		v, err := store.ListPHPVersions(ctx)
 		if v == nil {
 			v = []string{}
@@ -290,7 +290,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return v, err
 	}})
 
-	r.Register(agent.Op{Name: "owner.get", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.get", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerIDArgs](c)
 		if err != nil {
 			return nil, err

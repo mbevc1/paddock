@@ -87,6 +87,10 @@ func (s *Server) agentFailed(w http.ResponseWriter, r *http.Request, back string
 	switch {
 	case e != nil && e.Code == api.CodeNotFound:
 		s.render(w, r, http.StatusNotFound, "error.html", Page{Title: "Not found", Error: "Not found."})
+	// Admin pages' forms carry a code field; most forms on an owner's pages do not, so an
+	// admin working there gets the unlock form, which returns to the page.
+	case e != nil && e.Code == api.CodeTOTPRequired && identityFrom(r).Admin() && !strings.HasPrefix(r.URL.Path, "/admin/"):
+		s.render(w, r, http.StatusOK, "admin_unlock.html", Page{Title: "Confirm admin access", Data: safeNext(back)})
 	case e != nil && (e.Code == api.CodeTOTPRequired || e.Code == api.CodeTOTPInvalid):
 		redirectError(w, r, back, "Enter a current code from your authenticator to confirm admin actions.")
 	case e == nil:

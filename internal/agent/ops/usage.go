@@ -88,7 +88,7 @@ type EventsPage struct {
 }
 
 func registerUsage(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "usage.get", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "usage.get", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[UsageArgs](c)
 		if err != nil {
 			return nil, err

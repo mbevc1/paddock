@@ -39,7 +39,7 @@ type PMALogin struct {
 }
 
 func registerPMALogin(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "pma.available", Class: agent.ClassOwner, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "pma.available", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		p, err := store.GetPMA(ctx)
 		if err != nil || !p.Enabled {
 			return PMAAvailable{}, err

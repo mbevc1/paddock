@@ -96,7 +96,7 @@ func (h *Host) sshHostKeys() ([]HostKeyView, error) {
 }
 
 func registerAccess(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "host.ssh.keys", Class: agent.ClassOwner,
+	r.Register(agent.Op{Name: "host.ssh.keys", Class: agent.ClassOwner, Read: true,
 		Handler: func(context.Context, *agent.Call) (any, error) { return h.sshHostKeys() }})
 	r.Register(agent.Op{Name: "access.create", Class: agent.ClassOwner, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {

@@ -81,6 +81,9 @@ type Op struct {
 	// Quiet operations leave no audit entry: they only read, repeatedly, where an audited
 	// operation started the reading.
 	Quiet bool
+	// Read owner operations change nothing and hand out no file, so an admin who is not
+	// acting as an owner may run them without the admin gate.
+	Read bool
 }
 
 // Registry maps operation names to their descriptions.
@@ -99,6 +102,9 @@ func (r *Registry) Register(op Op) {
 	}
 	if op.Root && op.Class != ClassOwner && op.Class != ClassAdmin {
 		panic(fmt.Sprintf("agent: operation %q of class %s cannot take root as well", op.Name, op.Class))
+	}
+	if op.Read && op.Class != ClassOwner {
+		panic(fmt.Sprintf("agent: operation %q of class %s cannot be marked read", op.Name, op.Class))
 	}
 	if op.Quiet && op.Long {
 		panic(fmt.Sprintf("agent: operation %q cannot be both quiet and long", op.Name))

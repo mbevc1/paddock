@@ -38,7 +38,7 @@ type LibraryExtractArgs struct {
 // exporting run the paddock transfer helper as the owner account in a sandbox that sees the
 // library and its transfer folder alone, in the owner's slice.
 func registerLibraryTransfer(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "owner.library.archives.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.archives.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err

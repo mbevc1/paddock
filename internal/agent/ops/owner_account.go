@@ -57,7 +57,7 @@ type OwnerAccountDetail struct {
 // registerOwnerAccounts adds the owner.account operations. Create and delete serve the root CLI
 // as well.
 func registerOwnerAccounts(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "owner.account.get", Class: agent.ClassOwner, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.account.get", Class: agent.ClassOwner, Read: true, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err

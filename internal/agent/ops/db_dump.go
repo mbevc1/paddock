@@ -58,7 +58,7 @@ type DumpResult struct {
 // as the vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user,
 // so they reach only the databases granted to it.
 func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "db.dumps.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.dumps.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -74,7 +74,7 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return dumps, nil
 	}})
-	r.Register(agent.Op{Name: "db.info", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.info", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err

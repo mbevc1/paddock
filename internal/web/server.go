@@ -206,9 +206,14 @@ func (s *Server) cleanupLoop(ctx context.Context) {
 	}
 }
 
-// agentCall runs an agent operation for the request's user.
+// agentCall runs an agent operation for the request's user. An admin who is not acting as an
+// owner passes the admin gate for changes, so the form's code goes along as for admin actions.
 func (s *Server) agentCall(r *http.Request, op string, args, result any) error {
-	return s.agent.Call(r.Context(), op, identityFrom(r).Actor(), "", args, result)
+	actor := identityFrom(r).Actor()
+	if actor.Role == api.RoleAdmin {
+		return s.callWithCode(r, op, actor, args, result)
+	}
+	return s.agent.Call(r.Context(), op, actor, "", args, result)
 }
 
 // agentDown reports an error reaching the agent, as opposed to one the agent answered with.

@@ -58,7 +58,7 @@ type TransferResult struct {
 // as the vhost's own user in its sandbox and its owner's slice, so a hostile archive can only
 // write what that user could upload over SFTP, and the work counts against the owner's limits.
 func registerTransfer(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "files.archives.list", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "files.archives.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
