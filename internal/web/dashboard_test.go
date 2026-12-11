@@ -275,7 +275,9 @@ func TestDashboardHidesItsTitle(t *testing.T) {
 	h := newHarness(t)
 	h.user("alice", store.RoleOwner, 3)
 	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.VhostView{}, nil })
-	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerView{ID: 3}, nil })
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Limits: ops.LimitsView{MaxVhosts: 1}}, nil
+	})
 	h.agent.on("usage.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerUsage{}, nil })
 	o := h.browser()
 	o.login("alice", ownerPassword)
@@ -284,4 +286,52 @@ func TestDashboardHidesItsTitle(t *testing.T) {
 	if strings.Contains(body, `<h1>Dashboard</h1>`) {
 		t.Error("the owner dashboard shows its title")
 	}
+}
+
+func singleSiteHarness(t *testing.T, limit int, vhosts ...ops.VhostView) *browser {
+	t.Helper()
+	h := newHarness(t)
+	h.user("alice", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) { return vhosts, nil })
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd", Limits: ops.LimitsView{MaxVhosts: limit, MaxDatabases: 1}}, nil
+	})
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.BackupItemView{{VhostID: "v00001", Last: &ops.BackupRecordView{Result: state.BackupFailed}}}, nil
+	})
+	b := h.browser()
+	b.login("alice", ownerPassword)
+	return b
+}
+
+func TestSingleSiteDashboard(t *testing.T) {
+	shop := ops.VhostView{ID: "v00001", OwnerID: 3, Status: "active", Primary: "shop.example.com"}
+	body := singleSiteHarness(t, 1, shop).do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body,
+		`<a class="tile wide" href="/vhosts/v00001"><span class="tile-label">Site</span><span class="tile-text">shop.example.com <span class="badge active">active</span></span></a>`,
+		`<a class="tile alert" href="/vhosts/v00001"><span class="tile-label">Backups failed</span><span class="tile-value">1</span></a>`)
+	for _, unwanted := range []string{`href="/vhosts/new"`, `<span class="tile-label">Vhosts</span>`, `<span class="tile-label">Active</span>`, "Suspended or disabled"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("a single-site dashboard shows %q", unwanted)
+		}
+	}
+
+	shop.Status, shop.SuspendedBy = "suspended", "owner"
+	wantBody(t, singleSiteHarness(t, 1, shop).do("GET", "/dashboard", nil).Body.String(),
+		`<span class="tile-text">shop.example.com <span class="badge suspended">disabled</span></span>`)
+
+	body = singleSiteHarness(t, 1).do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<a class="button" href="/vhosts/new">New vhost</a>`, `<span class="tile-label">Vhosts</span><span class="tile-value">0<small> / 1</small>`)
+	if strings.Contains(body, `<span class="tile-label">Site</span>`) {
+		t.Error("an owner without a site shows a Site tile")
+	}
+}
+
+func TestOwnerDashboardHidesNewVhostAtTheLimit(t *testing.T) {
+	two := []ops.VhostView{{ID: "v00001", OwnerID: 3, Status: "active", Primary: "a.example.com"}, {ID: "v00002", OwnerID: 3, Status: "active", Primary: "b.example.com"}}
+	if body := singleSiteHarness(t, 2, two...).do("GET", "/dashboard", nil).Body.String(); strings.Contains(body, `href="/vhosts/new"`) {
+		t.Error("an owner at the vhost limit is offered New vhost")
+	}
+	body := singleSiteHarness(t, 3, two...).do("GET", "/dashboard", nil).Body.String()
+	wantBody(t, body, `<a class="button" href="/vhosts/new">New vhost</a>`, `<span class="tile-label">Vhosts</span><span class="tile-value">2<small> / 3</small>`)
 }

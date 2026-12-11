@@ -94,7 +94,7 @@ func TestPHPMemoryFollowsALoweredOwnerLimit(t *testing.T) {
 	if v := runJob(t, web, "vhost.php.settings", owner, raisedPHP); v.Status != state.JobSucceeded {
 		t.Fatalf("settings: %+v", v)
 	}
-	l := state.DefaultLimits()
+	l := multiSiteLimits()
 	l.MemoryMaxMB = 256
 	if err := e.store.SetLimits(ctx, owner.OwnerID, l); err != nil {
 		t.Fatal(err)

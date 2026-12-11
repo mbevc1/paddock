@@ -268,7 +268,7 @@ func TestCertBackToACME(t *testing.T) {
 		t.Errorf("switching a vhost already on ACME ran commands: %v", err)
 	}
 
-	other, err := e.store.CreateOwner(ctx, "other", state.DefaultLimits())
+	other, err := e.store.CreateOwner(ctx, "other", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

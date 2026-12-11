@@ -23,7 +23,7 @@ func TestReadOperations(t *testing.T) {
 	if v := runJob(t, web, "access.create", owner, AccessCreateArgs{VhostID: "v00001", Keys: []string{newSSHKey(t, "k")}}); v.Status != state.JobSucceeded {
 		t.Fatal(v)
 	}
-	other, err := e.store.CreateOwner(ctx, "other", state.DefaultLimits())
+	other, err := e.store.CreateOwner(ctx, "other", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

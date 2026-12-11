@@ -59,7 +59,7 @@ func TestDatabaseOperations(t *testing.T) {
 		t.Errorf("failed create left state rows: %q", dbs)
 	}
 
-	l := state.DefaultLimits()
+	l := multiSiteLimits()
 	l.MaxDatabases = 1
 	if err := e.store.SetLimits(ctx, owner.OwnerID, l); err != nil {
 		t.Fatal(err)

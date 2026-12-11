@@ -57,17 +57,21 @@
 {{end}}
 {{else}}{{$c := .Data.Counts}}
 <h1 class="visually-hidden">Dashboard</h1>
-{{if .Can "vhost.manage"}}<div class="page-head"><div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div></div>{{end}}
+{{if and (.Can "vhost.manage") .Data.CanAdd}}<div class="page-head"><div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div></div>{{end}}
 <div class="tiles">
   {{with .Data.Usage}}
   <div class="tile wide"><span class="tile-label">Disk</span>
     <span class="tile-text">{{mb .TotalBytes}} of {{mb .LimitBytes}}</span>
     <progress class="meter" max="100" value="{{.Percent}}" title="{{.Percent}}% used">{{.Percent}}%</progress></div>
   {{end}}
+  {{with .Data.Site}}
+  <a class="tile wide" href="/vhosts/{{.ID}}"><span class="tile-label">Site</span><span class="tile-text">{{.Primary}} {{if eq .SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{.Status}}">{{.Status}}</span>{{end}}</span></a>
+  {{else}}
   <a class="tile" href="/vhosts"><span class="tile-label">Vhosts</span><span class="tile-value">{{len .Data.Vhosts}}{{with .Data.Owner}}<small> / {{.Limits.MaxVhosts}}</small>{{end}}</span></a>
   <a class="tile" href="/vhosts?status=active"><span class="tile-label">Active</span><span class="tile-value">{{$c.Active}}</span></a>
   <a class="tile" href="/vhosts?status=suspended"><span class="tile-label">Suspended or disabled</span><span class="tile-value">{{$c.Suspended}}</span></a>
-  {{if $c.BackupsOK}}<a class="tile{{if $c.BackupsFailed}} alert{{end}}" href="/vhosts"><span class="tile-label">Backups failed</span><span class="tile-value">{{$c.BackupsFailed}}</span></a>{{end}}
+  {{end}}
+  {{if $c.BackupsOK}}<a class="tile{{if $c.BackupsFailed}} alert{{end}}" href="{{with .Data.Site}}/vhosts/{{.ID}}{{else}}/vhosts{{end}}"><span class="tile-label">Backups failed</span><span class="tile-value">{{$c.BackupsFailed}}</span></a>{{end}}
 </div>
 {{with .Data.Owner}}
 <h2>Limits</h2>

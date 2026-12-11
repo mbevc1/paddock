@@ -14,7 +14,7 @@ func TestVhostSettings(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestVhostSettingsRecordTheLibrary(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	o, _ := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, _ := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	v, err := s.CreateVhost(ctx, o.ID, "8.3", "a.example.com", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestVhostSettingsRecordAllowHTTP(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	o, _ := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, _ := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	v, err := s.CreateVhost(ctx, o.ID, "8.3", "a.example.com", nil)
 	if err != nil {
 		t.Fatal(err)

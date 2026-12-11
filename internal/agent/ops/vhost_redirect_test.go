@@ -86,7 +86,7 @@ func TestRedirectVhostCreateRefusals(t *testing.T) {
 func TestRedirectVhostCountsAgainstLimit(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, o := vhostEnv(t)
-	l := state.DefaultLimits()
+	l := multiSiteLimits()
 	l.MaxVhosts = 1
 	if err := e.store.SetLimits(ctx, o.ID, l); err != nil {
 		t.Fatal(err)

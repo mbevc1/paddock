@@ -13,7 +13,6 @@ import (
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/auth"
-	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/system"
 )
 
@@ -102,7 +101,7 @@ func TestOwnerOperations(t *testing.T) {
 func TestLimitExceededReachesCaller(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
-	l := state.DefaultLimits()
+	l := multiSiteLimits()
 	l.MaxVhosts, l.MaxDatabases, l.MaxAccessAccounts = 1, 1, 1
 	o, err := e.store.CreateOwner(ctx, "acme", l)
 	if err != nil {

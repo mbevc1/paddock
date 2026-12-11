@@ -25,7 +25,7 @@ var wantOwnerAccountCreate = []string{
 func ownerAccountEnv(t *testing.T) (*env, state.Owner) {
 	t.Helper()
 	e := newEnv(t)
-	o, err := e.store.CreateOwner(context.Background(), "acme", state.DefaultLimits())
+	o, err := e.store.CreateOwner(context.Background(), "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

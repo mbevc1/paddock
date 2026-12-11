@@ -156,6 +156,10 @@ type DashboardData struct {
 	AdminHome bool
 	Admin     *AdminOverview
 	Counts    OwnerOverview
+	// Site is the one vhost of an owner limited to one, shown in place of the vhost counts.
+	Site *ops.VhostView
+	// CanAdd says the owner is below their vhost limit, or the limit could not be read.
+	CanAdd bool
 }
 
 // AdminOverview is the admin's dashboard: counts that link to the pages with the detail.
@@ -290,6 +294,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	var usage ops.OwnerUsage
 	if err := s.agentCall(r, "usage.get", ops.UsageArgs{OwnerID: id.OwnerID()}, &usage); err == nil {
 		d.Usage = &usage
+	}
+	d.CanAdd = d.Owner == nil || len(d.Vhosts) < d.Owner.Limits.MaxVhosts
+	if d.Owner != nil && d.Owner.Limits.MaxVhosts == 1 && len(d.Vhosts) == 1 {
+		d.Site = &d.Vhosts[0]
 	}
 	for _, v := range d.Vhosts {
 		switch v.Status {

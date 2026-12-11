@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/mbevc1/paddock/internal/api"
-	"github.com/mbevc1/paddock/internal/state"
 )
 
 func TestVhostLogTail(t *testing.T) {
@@ -31,7 +30,7 @@ func TestVhostLogTail(t *testing.T) {
 	wantCode(t, web.Call(ctx, "vhost.log.tail", owner, "", VhostLogArgs{VhostID: "v00001", Log: "../../etc/shadow"}, nil), api.CodeInvalidArgument)
 	wantCode(t, web.Call(ctx, "vhost.log.tail", owner, "", VhostLogArgs{VhostID: "v00001", Log: "access", Lines: maxLogLines + 1}, nil), api.CodeInvalidArgument)
 
-	other, err := e.store.CreateOwner(ctx, "other", state.DefaultLimits())
+	other, err := e.store.CreateOwner(ctx, "other", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
