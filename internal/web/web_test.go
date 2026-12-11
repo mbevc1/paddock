@@ -597,6 +597,9 @@ func TestRequiredTOTPForcesEnrollment(t *testing.T) {
 func TestSafeNext(t *testing.T) {
 	for in, want := range map[string]string{
 		"/vhosts": "/vhosts", "//evil.example": "/", "https://evil.example/": "/", "": "/", "/a\\b": "/", "/x\r\nSet-Cookie: a": "/",
+		// Browsers drop tabs and newlines from a URL, so "/\t/evil.example" would become
+		// "//evil.example"; every control character is refused.
+		"/\t/evil.example": "/", "/\x00x": "/", "/\x7fx": "/", "/\x1b": "/", "/%09/evil.example": "/%09/evil.example",
 	} {
 		if got := safeNext(in); got != want {
 			t.Errorf("safeNext(%q) = %q, want %q", in, got, want)
