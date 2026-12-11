@@ -186,13 +186,14 @@ func TestClasses(t *testing.T) {
 		{"unknown role", api.Request{Op: "own", Actor: &api.Actor{UserID: 7, Role: "root"}}, api.CodeInvalidArgument},
 		{"admin op from owner", api.Request{Op: "adm", Actor: owner7, AdminTOTP: "123456"}, api.CodeForbidden},
 		{"admin op without gate", api.Request{Op: "adm", Actor: admin, AdminTOTP: "123456"}, api.CodeForbidden},
+		{"owner op from an admin without gate", api.Request{Op: "own", Actor: admin, AdminTOTP: "123456"}, api.CodeForbidden},
 		{"system op on behalf of a user", api.Request{Op: "sys", Actor: owner7}, api.CodeForbidden},
 		{"gate op with actor", api.Request{Op: "gate", Actor: owner7}, api.CodeInvalidArgument},
 		{"root op from web", api.Request{Op: "root"}, api.CodeForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) { wantCode(t, web.request(tc.req), tc.want) })
 	}
-	for _, req := range []api.Request{{Op: "own", Actor: owner7}, {Op: "own", Actor: admin}, {Op: "sys"}, {Op: "gate"}} {
+	for _, req := range []api.Request{{Op: "own", Actor: owner7}, {Op: "sys"}, {Op: "gate"}} {
 		if resp := web.request(req); !resp.OK {
 			t.Errorf("%s as web: %+v", req.Op, resp)
 		}
@@ -244,15 +245,29 @@ func (a allowCode) Authorize(_ context.Context, _ *api.Actor, code string) error
 	return nil
 }
 
+func (allowCode) Known(context.Context, *api.Actor) error { return nil }
+
 func TestAdminGateIsConsulted(t *testing.T) {
 	h := start(t, webUID, func(s *Server) {
 		s.Gate = allowCode("246810")
 		s.Registry.Register(echoOp("adm", ClassAdmin))
+		s.Registry.Register(echoOp("own", ClassOwner))
+		read := echoOp("own.read", ClassOwner)
+		read.Read = true
+		s.Registry.Register(read)
 	})
 	admin := &api.Actor{UserID: 1, Role: api.RoleAdmin}
-	wantCode(t, h.request(api.Request{Op: "adm", Actor: admin, AdminTOTP: "000000"}), api.CodeTOTPInvalid)
-	if resp := h.request(api.Request{Op: "adm", Actor: admin, AdminTOTP: "246810"}); !resp.OK {
-		t.Errorf("admin op with accepted code: %+v", resp)
+	for _, op := range []string{"adm", "own"} {
+		wantCode(t, h.request(api.Request{Op: op, Actor: admin, AdminTOTP: "000000"}), api.CodeTOTPInvalid)
+		if resp := h.request(api.Request{Op: op, Actor: admin, AdminTOTP: "246810"}); !resp.OK {
+			t.Errorf("%s with accepted code: %+v", op, resp)
+		}
+	}
+	if resp := h.request(api.Request{Op: "own.read", Actor: admin}); !resp.OK {
+		t.Errorf("an owner read by a known admin without a code: %+v", resp)
+	}
+	if resp := h.request(api.Request{Op: "own", Actor: owner7}); !resp.OK {
+		t.Errorf("an owner op by its owner, which never passes the admin gate: %+v", resp)
 	}
 }
 

@@ -267,7 +267,7 @@ func TestVhostCreateChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := &api.Actor{UserID: 8, Role: api.RoleOwner, OwnerID: restricted.ID}
-	admin := &api.Actor{UserID: 1, Role: api.RoleAdmin}
+	admin := adminSession(t, e, web)
 
 	for _, tc := range []struct {
 		name  string
@@ -422,18 +422,18 @@ func TestAdminDeleteNotifiesTheOwner(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name   string
-		actor  func(owner *api.Actor) *api.Actor
+		actor  func(e *env, web *agent.Client, owner *api.Actor) *api.Actor
 		notify bool
 	}{
-		{"owner", func(o *api.Actor) *api.Actor { return o }, false},
-		{"admin acting as the owner", func(o *api.Actor) *api.Actor {
+		{"owner", func(_ *env, _ *agent.Client, o *api.Actor) *api.Actor { return o }, false},
+		{"admin acting as the owner", func(_ *env, _ *agent.Client, o *api.Actor) *api.Actor {
 			return &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: o.OwnerID, ImpersonatedBy: 99}
 		}, false},
-		{"admin", func(*api.Actor) *api.Actor { return &api.Actor{UserID: 99, Role: api.RoleAdmin} }, true},
+		{"admin", func(e *env, web *agent.Client, _ *api.Actor) *api.Actor { return adminSession(t, e, web) }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, web, owner, _ := activeVhost(t)
-			if v := runJob(t, web, "vhost.delete", tc.actor(owner), VhostDeleteArgs{VhostID: "v00001", Confirm: "shop.example.com"}); v.Status != state.JobSucceeded {
+			if v := runJob(t, web, "vhost.delete", tc.actor(e, web, owner), VhostDeleteArgs{VhostID: "v00001", Confirm: "shop.example.com"}); v.Status != state.JobSucceeded {
 				t.Fatalf("delete = %+v", v)
 			}
 			events, err := e.store.ListEvents(ctx, 0, 10)

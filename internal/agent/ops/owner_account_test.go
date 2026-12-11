@@ -60,9 +60,9 @@ func TestOwnerAccountCreateAndDelete(t *testing.T) {
 	wantCode(t, root.Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme"}, nil), api.CodeConflict)
 	wantCode(t, root.Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "nobody"}, nil), api.CodeNotFound)
 	wantCode(t, root.Await(ctx, "owner.account.create", nil, "", OwnerAccountArgs{Owner: "acme", Keys: []string{"ssh-rsa AAAA"}}, nil), api.CodeInvalidArgument)
-	wantJobError(t, runJob(t, e.client(webUID), "owner.account.create", &api.Actor{UserID: 1, Role: api.RoleAdmin}, OwnerAccountArgs{Owner: "acme", Keys: []string{key}}), api.CodeInvalidArgument)
-
 	admin := adminSession(t, e, root)
+	wantJobError(t, runJob(t, e.client(webUID), "owner.account.create", admin, OwnerAccountArgs{Owner: "acme", Keys: []string{key}}), api.CodeInvalidArgument)
+
 	web := e.client(webUID)
 	wantCode(t, web.Call(ctx, "owner.delete", admin, "", OwnerIDArgs{OwnerID: o.ID}, nil), api.CodeConflict)
 

@@ -504,3 +504,61 @@ func multiSiteLimits() state.Limits {
 	l.MaxVhosts, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts = 5, 10, 10, 5
 	return l
 }
+
+// freshAdminCode is a code from the next time step, since signing in used the current one.
+func (rh *realHarness) freshAdminCode() string {
+	return auth.TOTPCode(rh.secret, auth.TOTPStep(time.Now())+1)
+}
+
+// An admin who is not acting as an owner changes an owner's site only through the admin gate:
+// with the window closed the panel asks for a code, and reads still work.
+func TestAdminChangesToOwnerSitesNeedTheGate(t *testing.T) {
+	ctx := context.Background()
+	rh := newRealHarness(t)
+	rh.now = time.Now()
+	o, v := rh.ownerWithVhost("Acme", "alice", "a.example.com")
+	b := rh.adminBrowser()
+	if err := rh.state.CloseAdminWindow(ctx, rh.admin.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := b.do("GET", "/vhosts/"+v.ID, nil); rec.Code != http.StatusOK {
+		t.Fatalf("a locked admin reading a vhost = %d", rec.Code)
+	}
+	rec := b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"app"}})
+	wantBody(t, rec.Body.String(), "Confirm admin access", `<input type="hidden" name="next" value="/vhosts/`+v.ID+`">`)
+	if dbs, _ := rh.state.ListDatabases(ctx, v.N); len(dbs) != 0 {
+		t.Fatalf("a locked admin created %v", dbs)
+	}
+
+	rec = b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"app"}, "totp": {rh.freshAdminCode()}})
+	wantRedirect(t, rec, "/vhosts/"+v.ID+"?flash=Database+created.")
+	if dbs, _ := rh.state.ListDatabases(ctx, v.N); len(dbs) != 1 {
+		t.Errorf("with a code, databases = %v", dbs)
+	}
+	// The code opened the admin window, so the next change needs none.
+	wantRedirect(t, b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"two"}}), "/vhosts/"+v.ID+"?flash=Database+created.")
+
+	// A window root opened with paddock admin unlock is obeyed the same way.
+	if err := rh.state.CloseAdminWindow(ctx, rh.admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := rh.state.OpenAdminWindow(ctx, rh.admin.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	wantRedirect(t, b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"three"}}), "/vhosts/"+v.ID+"?flash=Database+created.")
+	if dbs, _ := rh.state.ListDatabases(ctx, v.N); len(dbs) != 3 {
+		t.Errorf("with the window open, databases = %v", dbs)
+	}
+
+	if err := rh.state.CloseAdminWindow(ctx, rh.admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	before := b.cookie
+	wantBody(t, b.do("GET", "/admin/owners/"+itoa(o.ID), nil).Body.String(), "Confirm admin access")
+	rec = b.do("POST", "/admin/owners/"+itoa(o.ID)+"/impersonate", url.Values{})
+	wantBody(t, rec.Body.String(), "Confirm admin access")
+	if b.cookie != before {
+		t.Error("impersonation started with the admin window closed")
+	}
+}

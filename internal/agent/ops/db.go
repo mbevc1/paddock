@@ -59,7 +59,7 @@ func registerDatabases(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return nil, deleteDatabase(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "dbuser.connections", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "dbuser.connections", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err

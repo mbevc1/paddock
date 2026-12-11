@@ -27,11 +27,17 @@ const SocketPath = "/run/paddock/agent.sock"
 // AdminGate decides whether an admin actor may run an admin operation now.
 type AdminGate interface {
 	Authorize(ctx context.Context, actor *api.Actor, code string) error
+	// Known refuses an actor who is not an enabled admin, without asking for a code.
+	Known(ctx context.Context, actor *api.Actor) error
 }
 
 type denyAdmins struct{}
 
 func (denyAdmins) Authorize(context.Context, *api.Actor, string) error {
+	return api.Errorf(api.CodeForbidden, "admin operations are not available")
+}
+
+func (denyAdmins) Known(context.Context, *api.Actor) error {
 	return api.Errorf(api.CodeForbidden, "admin operations are not available")
 }
 
@@ -277,6 +283,12 @@ func (s *Server) authorize(ctx context.Context, op Op, c *Call, code string) err
 		if c.Actor.Role == api.RoleOwner {
 			return s.ownerEnabled(ctx, c.Actor.OwnerID)
 		}
+		// An admin reaches every owner's resources, so changes pass the admin gate like admin
+		// operations do; reads need only an enabled admin.
+		if op.Read {
+			return s.gate().Known(ctx, c.Actor)
+		}
+		return s.gate().Authorize(ctx, c.Actor, code)
 	default:
 		return api.Errorf(api.CodeInternal, "operation has no class")
 	}

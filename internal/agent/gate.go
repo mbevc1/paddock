@@ -101,6 +101,15 @@ func (g *TOTPGate) CloseWindow(ctx context.Context, userID int64) error {
 	return g.Store.CloseAdminWindow(ctx, userID)
 }
 
+// Known implements AdminGate: the actor must be an enabled admin.
+func (g *TOTPGate) Known(ctx context.Context, actor *api.Actor) error {
+	if actor == nil || actor.Role != api.RoleAdmin {
+		return api.Errorf(api.CodeForbidden, "admin operations need an admin")
+	}
+	_, err := g.admin(ctx, actor.UserID)
+	return err
+}
+
 // Authorize implements AdminGate: a given code must verify; without one, the admin's window
 // must still be open.
 func (g *TOTPGate) Authorize(ctx context.Context, actor *api.Actor, code string) error {

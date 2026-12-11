@@ -100,7 +100,7 @@ func registerCerts(r *agent.Registry, store *state.Store, h *Host) {
 			return useACME(ctx, store, h, c.Actor, args.VhostID)
 		}})
 
-	r.Register(agent.Op{Name: "cert.status", Class: agent.ClassOwner,
+	r.Register(agent.Op{Name: "cert.status", Class: agent.ClassOwner, Read: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostIDArgs](c)
 			if err != nil {

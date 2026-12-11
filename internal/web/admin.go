@@ -76,8 +76,13 @@ type codeUseKey struct{}
 // first admin call only: the agent accepts each code once, and that call opens the admin's
 // 10-minute window, which covers the request's later calls.
 func (s *Server) adminCall(r *http.Request, op string, args, result any) error {
+	return s.callWithCode(r, op, &api.Actor{UserID: identityFrom(r).User.ID, Role: api.RoleAdmin}, args, result)
+}
+
+// callWithCode runs an operation that may need the admin gate, passing the form's code once
+// per request under the login rate limits.
+func (s *Server) callWithCode(r *http.Request, op string, actor *api.Actor, args, result any) error {
 	id := identityFrom(r)
-	actor := &api.Actor{UserID: id.User.ID, Role: api.RoleAdmin}
 	code := strings.TrimSpace(r.PostFormValue("totp"))
 	use, _ := r.Context().Value(codeUseKey{}).(*codeUse)
 	if use != nil {
@@ -334,6 +339,10 @@ type PasswordReset struct {
 // ownerData loads what the owner page shows; on failure it has answered the request.
 func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (OwnerData, bool) {
 	var d OwnerData
+	// The owner reads below need no code, but the owner page is admin work like the owners list.
+	if !s.adminUnlocked(w, r, ownerPath(oid)) {
+		return d, false
+	}
 	if !s.adminRead(w, r, "owner.get", ops.OwnerIDArgs{OwnerID: oid}, &d.Owner) {
 		return d, false
 	}
@@ -645,6 +654,9 @@ func (s *Server) impersonate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := identityFrom(r)
+	if !s.adminUnlocked(w, r, ownerPath(oid)) {
+		return
+	}
 	var owner ops.OwnerView
 	if err := s.adminCall(r, "owner.get", ops.OwnerIDArgs{OwnerID: oid}, &owner); err != nil {
 		s.agentFailed(w, r, ownerPath(oid), err)
@@ -725,6 +737,21 @@ func (s *Server) resumeVhost(w http.ResponseWriter, r *http.Request) {
 func adminWindowClosed(err error) bool {
 	e := api.AsError(err)
 	return e != nil && (e.Code == api.CodeTOTPRequired || e.Code == api.CodeTOTPInvalid)
+}
+
+// adminUnlocked shows the unlock form, which returns to the request's page, when the admin
+// window is closed; it reports whether the request may go on.
+func (s *Server) adminUnlocked(w http.ResponseWriter, r *http.Request, back string) bool {
+	locked, err := s.adminLocked(r)
+	switch {
+	case err != nil:
+		s.agentFailed(w, r, "/dashboard", err)
+		return false
+	case locked:
+		s.render(w, r, http.StatusOK, "admin_unlock.html", Page{Title: "Confirm admin access", Data: back})
+		return false
+	}
+	return true
 }
 
 // adminLocked reports whether admin actions need a TOTP code before they run.
