@@ -187,7 +187,7 @@ func TestPHPSwitchRollsBack(t *testing.T) {
 func TestPHPSwitchChecks(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, mark := activeVhost(t)
-	l := state.DefaultLimits()
+	l := multiSiteLimits()
 	l.PHPVersions = []string{"8.3"}
 	if err := e.store.SetLimits(ctx, owner.OwnerID, l); err != nil {
 		t.Fatal(err)
@@ -208,7 +208,7 @@ func TestPHPSwitchChecks(t *testing.T) {
 			wantJobError(t, runJob(t, web, "vhost.php.switch", tc.actor, tc.args), tc.want)
 		})
 	}
-	if err := e.store.SetLimits(ctx, owner.OwnerID, state.DefaultLimits()); err != nil {
+	if err := e.store.SetLimits(ctx, owner.OwnerID, multiSiteLimits()); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.store.SetVhostStatus(ctx, 1, state.VhostSuspended); err != nil {

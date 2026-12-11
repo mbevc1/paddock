@@ -20,13 +20,13 @@ func TestQuotas(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	l := DefaultLimits()
+	l := multiSiteLimits()
 	l.MaxVhosts, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts = 2, 1, 1, 1
 	o, err := s.CreateOwner(ctx, "acme", l)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.CreateOwner(ctx, "other", DefaultLimits())
+	other, err := s.CreateOwner(ctx, "other", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestDatabaseAccessors(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestAccessAccessors(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

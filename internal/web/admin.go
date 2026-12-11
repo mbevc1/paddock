@@ -757,9 +757,11 @@ func (s *Server) changePHP(w http.ResponseWriter, r *http.Request) {
 // StatusData is what the server status page shows.
 type StatusData struct {
 	Version string
-	// AgentOK says the agent answered; AgentDown says it could not be reached, so nothing else is set.
-	AgentOK, AgentDown bool
-	PHPVersions        []string
+	// BuildTitle is the hover text of the version.
+	BuildTitle string
+	// AgentDown says the agent could not be reached, so nothing else is set.
+	AgentDown   bool
+	PHPVersions []string
 	// DBServer is empty when the agent could not read it.
 	DBServer ops.DBServerView
 	// DBUpgradeNeeded says MariaDB's system tables are older than the server.
@@ -947,9 +949,8 @@ func (s *Server) adminsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
-	d := StatusData{Version: Version}
+	d := StatusData{Version: Version, BuildTitle: buildTitle(Build)}
 	err := s.adminCall(r, "php.version.list", struct{}{}, &d.PHPVersions)
-	d.AgentOK = err == nil
 	if agentDown(err) {
 		s.log.Error("the agent is not answering", "err", err)
 		d.AgentDown = true

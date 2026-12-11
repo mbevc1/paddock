@@ -98,7 +98,7 @@ func TestCertSummary(t *testing.T) {
 	e.host.MDStatus = func(context.Context) ([]MDDomain, error) {
 		return []MDDomain{{Name: "shop.example.com", State: "certificate(rsa) is valid", NotAfter: until, Log: []MDLogEntry{{Type: "renewed"}}}}, nil
 	}
-	other, err := e.store.CreateOwner(ctx, "other", state.DefaultLimits())
+	other, err := e.store.CreateOwner(ctx, "other", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

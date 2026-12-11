@@ -28,11 +28,11 @@ type Limits struct {
 // DefaultLimits returns the §5 defaults.
 func DefaultLimits() Limits {
 	return Limits{
-		MaxVhosts:          5,
+		MaxVhosts:          1,
 		DiskMB:             10240,
-		MaxDatabases:       10,
-		MaxDBUsers:         10,
-		MaxAccessAccounts:  5,
+		MaxDatabases:       1,
+		MaxDBUsers:         1,
+		MaxAccessAccounts:  1,
 		MemoryMaxMB:        2048,
 		CPUQuotaPct:        200,
 		TasksMax:           512,

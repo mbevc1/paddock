@@ -14,8 +14,8 @@ func TestBackupPlans(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	acme, _ := s.CreateOwner(ctx, "acme", DefaultLimits())
-	beta, _ := s.CreateOwner(ctx, "beta", DefaultLimits())
+	acme, _ := s.CreateOwner(ctx, "acme", multiSiteLimits())
+	beta, _ := s.CreateOwner(ctx, "beta", multiSiteLimits())
 	var vhosts []Vhost
 	for i, o := range []Owner{acme, acme, beta} {
 		v, err := s.CreateVhost(ctx, o.ID, "8.3", []string{"a.example.com", "b.example.com", "c.example.com"}[i], nil)
@@ -111,9 +111,9 @@ func TestBackupPlans(t *testing.T) {
 func TestPlanLibraries(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	acme, _ := s.CreateOwner(ctx, "acme", DefaultLimits())
-	beta, _ := s.CreateOwner(ctx, "beta", DefaultLimits())
-	gamma, _ := s.CreateOwner(ctx, "gamma", DefaultLimits())
+	acme, _ := s.CreateOwner(ctx, "acme", multiSiteLimits())
+	beta, _ := s.CreateOwner(ctx, "beta", multiSiteLimits())
+	gamma, _ := s.CreateOwner(ctx, "gamma", multiSiteLimits())
 	for _, o := range []Owner{acme, gamma} {
 		if err := s.CreateOwnerLibrary(ctx, o.ID); err != nil {
 			t.Fatal(err)

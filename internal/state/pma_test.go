@@ -57,7 +57,7 @@ func TestPMAHostnameAndVhostDomainsExclude(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

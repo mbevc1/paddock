@@ -27,7 +27,7 @@ func vhostEnv(t *testing.T) (*env, *agent.Client, *api.Actor, state.Owner) {
 	if err := e.store.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	o, err := e.store.CreateOwner(ctx, "acme", state.DefaultLimits())
+	o, err := e.store.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestVhostCreateRollsBackWhenSocketNeverAppears(t *testing.T) {
 func TestVhostCreateChecks(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, o := vhostEnv(t)
-	l := state.DefaultLimits()
+	l := multiSiteLimits()
 	l.PHPVersions = []string{"8.4"}
 	restricted, err := e.store.CreateOwner(ctx, "restricted", l)
 	if err != nil {
@@ -297,7 +297,7 @@ func TestVhostCreateChecks(t *testing.T) {
 	dup.Aliases = nil
 	wantJobError(t, runJob(t, web, "vhost.create", owner, dup), api.CodeConflict)
 
-	l = state.DefaultLimits()
+	l = multiSiteLimits()
 	l.MaxVhosts = 2
 	if err := e.store.SetLimits(ctx, o.ID, l); err != nil {
 		t.Fatal(err)
@@ -457,4 +457,12 @@ func TestAdminDeleteNotifiesTheOwner(t *testing.T) {
 			}
 		})
 	}
+}
+
+// multiSiteLimits are state.DefaultLimits with room for the several vhosts and databases a test
+// makes.
+func multiSiteLimits() state.Limits {
+	l := state.DefaultLimits()
+	l.MaxVhosts, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts = 5, 10, 10, 5
+	return l
 }

@@ -38,7 +38,7 @@ func TestEvents(t *testing.T) {
 		t.Error("EventSince matched another vhost")
 	}
 
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

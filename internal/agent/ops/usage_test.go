@@ -53,7 +53,7 @@ func sqlSince(e *env, mark int) []string {
 func TestQuotaWarningAndEnforcement(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, _ := activeVhost(t)
-	l := state.DefaultLimits()
+	l := multiSiteLimits()
 	l.DiskMB = 100
 	if err := e.store.SetLimits(ctx, owner.OwnerID, l); err != nil {
 		t.Fatal(err)

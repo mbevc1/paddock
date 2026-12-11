@@ -180,7 +180,7 @@ func TestPHPRemove(t *testing.T) {
 		t.Fatal(v)
 	}
 
-	o, err := e.store.CreateOwner(ctx, "acme", state.DefaultLimits())
+	o, err := e.store.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

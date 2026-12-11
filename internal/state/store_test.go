@@ -31,7 +31,7 @@ func TestMigrationsApplyAndAreIdempotent(t *testing.T) {
 	if v, err := s.SchemaVersion(ctx); err != nil || v != len(all) {
 		t.Fatalf("SchemaVersion = %d, %v; want %d", v, err, len(all))
 	}
-	if _, err := s.CreateOwner(ctx, "acme", DefaultLimits()); err != nil {
+	if _, err := s.CreateOwner(ctx, "acme", multiSiteLimits()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -74,11 +74,11 @@ func TestOwnersAndLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.MaxVhosts != 5 || got.DiskMB != 10240 || got.PHPVersions != nil {
+	if got.MaxVhosts != 1 || got.DiskMB != 10240 || got.PHPVersions != nil {
 		t.Errorf("default limits = %+v", got)
 	}
 
-	l := DefaultLimits()
+	l := multiSiteLimits()
 	l.MaxVhosts, l.PHPVersions = 9, []string{"8.3", "8.4"}
 	if err := s.SetLimits(ctx, o.ID, l); err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestOwnersAndLimits(t *testing.T) {
 	if err := s.SetLimits(ctx, o.ID, l); !errors.Is(err, ErrConflict) {
 		t.Errorf("zero memory limit: %v", err)
 	}
-	if err := s.SetLimits(ctx, 999, DefaultLimits()); !errors.Is(err, ErrNotFound) {
+	if err := s.SetLimits(ctx, 999, multiSiteLimits()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("limits for missing owner: %v", err)
 	}
 	if err := s.RenameOwner(ctx, o.ID, "acme-2"); err != nil {
@@ -111,7 +111,7 @@ func TestOwnersAndLimits(t *testing.T) {
 func TestVhosts(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestVhosts(t *testing.T) {
 func TestVhostNumbersExhausted(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestAuditAndJobs(t *testing.T) {
 func TestCerts(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestCerts(t *testing.T) {
 func TestVhostPHPSettings(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +358,7 @@ func TestVhostPHPSettings(t *testing.T) {
 func TestCreateRefusedOverDiskLimit(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ func TestCreateRefusedOverDiskLimit(t *testing.T) {
 func TestVhostSuspendedBy(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestVhostSuspendedBy(t *testing.T) {
 func TestImportVhostKeepsItsNumber(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestImportVhostKeepsItsNumber(t *testing.T) {
 func TestVhostLibrary(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestVhostLibrary(t *testing.T) {
 func TestVhostAllowHTTP(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestVhostAllowHTTP(t *testing.T) {
 func TestRedirectVhosts(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -624,4 +624,23 @@ func TestFindAudit(t *testing.T) {
 	if page, err := s.FindAudit(ctx, AuditFilter{Text: "example"}, 0, 2, 1); err != nil || len(page) != 1 || page[0].Args != `{"primary_domain":"Shop.example.com"}` {
 		t.Errorf("second page of a search = %+v, %v", page, err)
 	}
+}
+
+// Most owners run one site, so a new owner may create one vhost, one database, one extra DB
+// user and one SFTP account until an admin raises the limits.
+func TestDefaultLimitsAreForOneSite(t *testing.T) {
+	l := DefaultLimits()
+	if l.MaxVhosts != 1 || l.MaxDatabases != 1 || l.MaxDBUsers != 1 || l.MaxAccessAccounts != 1 {
+		t.Errorf("default limits = %+v, want one vhost, database, extra DB user and SFTP account", l)
+	}
+	if l.DiskMB != 10240 || l.MaxCronJobs != 5 || l.MemoryMaxMB != 2048 {
+		t.Errorf("default limits changed beyond the counts: %+v", l)
+	}
+}
+
+// multiSiteLimits are DefaultLimits with room for the several vhosts and databases a test makes.
+func multiSiteLimits() Limits {
+	l := DefaultLimits()
+	l.MaxVhosts, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts = 5, 10, 10, 5
+	return l
 }

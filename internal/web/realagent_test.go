@@ -172,7 +172,7 @@ func (rh *realHarness) adminBrowser() *browser {
 func (rh *realHarness) ownerWithVhost(name, user, domain string) (state.Owner, state.Vhost) {
 	rh.t.Helper()
 	ctx := context.Background()
-	o, err := rh.state.CreateOwner(ctx, name, state.DefaultLimits())
+	o, err := rh.state.CreateOwner(ctx, name, multiSiteLimits())
 	if err != nil {
 		rh.t.Fatal(err)
 	}
@@ -495,4 +495,12 @@ func TestRenamingAnOwnerAndTheirUser(t *testing.T) {
 	if rec := b.do("POST", page+"/users/"+itoa(carol.ID)+"/username", url.Values{"username": {"x-carol"}}); rec.Code != http.StatusNotFound {
 		t.Errorf("renamed another owner's user: %d", rec.Code)
 	}
+}
+
+// multiSiteLimits are state.DefaultLimits with room for the several vhosts and databases a test
+// makes.
+func multiSiteLimits() state.Limits {
+	l := state.DefaultLimits()
+	l.MaxVhosts, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts = 5, 10, 10, 5
+	return l
 }

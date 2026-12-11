@@ -13,7 +13,7 @@ func TestCronJobs(t *testing.T) {
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
-	l := DefaultLimits()
+	l := multiSiteLimits()
 	l.MaxCronJobs = 2
 	o, err := s.CreateOwner(ctx, "acme", l)
 	if err != nil {

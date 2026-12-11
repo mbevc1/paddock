@@ -207,7 +207,7 @@ func TestPMAEnableBadSignature(t *testing.T) {
 
 func TestPMAHostnameOfVhostRefused(t *testing.T) {
 	e, web, admin, _ := pmaEnv(t)
-	o, err := e.store.CreateOwner(context.Background(), "acme", state.DefaultLimits())
+	o, err := e.store.CreateOwner(context.Background(), "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}

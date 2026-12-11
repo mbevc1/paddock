@@ -10,7 +10,7 @@ import (
 func TestOwnerLibraries(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTemp(t)
-	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
