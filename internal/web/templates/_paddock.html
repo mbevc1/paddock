@@ -1,0 +1,2 @@
+{{/* paddock-text is the Paddock tile's text: the version, with the build on hover, and whether the agent can be reached. It takes data with Version, BuildTitle and AgentDown. */}}
+{{define "paddock-text"}}<span class="tile-text"{{with .BuildTitle}} title="{{.}}"{{end}}>{{.Version}} {{if .AgentDown}}<span class="badge failed">agent not reachable</span>{{else}}<span class="badge active">agent reachable</span>{{end}}</span>{{end}}

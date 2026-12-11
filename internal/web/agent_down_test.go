@@ -43,7 +43,7 @@ func TestStatusPageWithTheAgentDown(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want the status page", rec.Code)
 	}
-	wantBody(t, rec.Body.String(), "The agent is not answering", `<span class="badge failed">not reachable</span>`,
+	wantBody(t, rec.Body.String(), "The agent is not answering", `<span class="badge failed">agent not reachable</span>`,
 		"The agent could not report vhost health.")
 }
 
@@ -84,4 +84,27 @@ func TestPaddockTileShowsTheBuildOnHover(t *testing.T) {
 
 	Build = api.Build{Version: "dev", Go: "go1.27.5", Platform: "linux/amd64"}
 	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(), `<span class="tile-text" title="Built with go1.27.5 for linux/amd64">`+Version+` `)
+}
+
+func TestStatusPagePaddockTileMatchesTheDashboard(t *testing.T) {
+	saved := Build
+	t.Cleanup(func() { Build = saved })
+	Build = api.Build{Version: "0.33.1", Go: "go1.27.5", Platform: "linux/amd64"}
+	h, b := adminOverviewHarness(t)
+	tile := `<div class="tile"><span class="tile-label">Paddock</span><span class="tile-text" title="Built with go1.27.5 for linux/amd64">` + Version + ` <span class="badge active">agent reachable</span></span></div>`
+	body := b.do("GET", "/admin/status", nil).Body.String()
+	wantBody(t, body, tile)
+	if strings.Contains(body, `<span class="tile-label">Agent</span>`) {
+		t.Error("the status page still has a separate Agent tile")
+	}
+
+	// An agent that answers with an error is reachable.
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeInternal, "boom")
+	})
+	wantBody(t, b.do("GET", "/admin/status", nil).Body.String(), tile)
+
+	h.agent.down = errNoAgent
+	wantBody(t, b.do("GET", "/admin/status", nil).Body.String(),
+		`<div class="tile alert"><span class="tile-label">Paddock</span><span class="tile-text" title="Built with go1.27.5 for linux/amd64">`+Version+` <span class="badge failed">agent not reachable</span></span></div>`)
 }
