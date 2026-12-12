@@ -624,7 +624,7 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		return VhostPageData{}, false
 	}
 	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds,
-		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir}
+		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir, PHPLimitsEditable: phpLimitsEditable(identityFrom(r))}
 	if err := s.agentCall(r, "cert.status", ops.VhostIDArgs{VhostID: d.ID}, &data.Vhost.Cert); err != nil {
 		s.log.Warn("reading the certificate status failed", "vhost", d.ID, "err", err)
 	}
@@ -687,6 +687,8 @@ type VhostPageData struct {
 	Vhost       ops.VhostDetail
 	PHPVersions []string
 	Secret      *OneTimePassword
+	// PHPLimitsEditable is set for an admin acting as no owner, the only one who changes them.
+	PHPLimitsEditable bool
 	// SSHHost is where SFTP clients connect: the panel's hostname, which names this server.
 	SSHHost  string
 	HostKeys []ops.HostKeyView
@@ -772,7 +774,15 @@ func (s *Server) switchPHP(w http.ResponseWriter, r *http.Request) {
 
 // setPHPSettings passes the form's numbers on as they are; a field that is not a number
 // becomes 0, which the agent rejects with the field's allowed range.
+// phpLimitsEditable reports whether id may change a vhost's PHP limits: an admin acting as no
+// owner, as the agent requires.
+func phpLimitsEditable(id *Identity) bool { return id.Admin() && id.Impersonating() == 0 }
+
 func (s *Server) setPHPSettings(w http.ResponseWriter, r *http.Request) {
+	if !phpLimitsEditable(identityFrom(r)) {
+		redirectError(w, r, vhostPath(r), "Only an admin changes PHP limits.")
+		return
+	}
 	num := func(name string) int {
 		n, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue(name)))
 		return n

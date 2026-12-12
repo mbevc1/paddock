@@ -18,6 +18,19 @@ const (
 
 var raisedPHP = VhostPHPSettingsArgs{VhostID: "v00001", MemoryLimitMB: 512, UploadMaxMB: 64, MaxExecutionS: 120}
 
+// phpAdmin adds an admin with an open window: only an admin changes a vhost's PHP limits.
+func phpAdmin(t *testing.T, e *env) *api.Actor {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.client(0).Call(ctx, "admin.add", nil, "", AdminAddArgs{UserID: 1, Username: "admin"}, &TOTPEnrollment{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.client(0).Call(ctx, "admin.window.open", nil, "", AdminWindowArgs{UserID: 1, Seconds: 3600}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return &api.Actor{UserID: 1, Role: api.RoleAdmin}
+}
+
 func TestRenderAndStateAgreeOnPHPDefaults(t *testing.T) {
 	d := state.DefaultPHPSettings()
 	if render.DefaultPHPSettings != (render.PHPSettings{MemoryLimitMB: d.MemoryLimitMB, UploadMaxMB: d.UploadMaxMB, MaxExecutionS: d.MaxExecutionS}) {
@@ -28,7 +41,8 @@ func TestRenderAndStateAgreeOnPHPDefaults(t *testing.T) {
 func TestPHPSettings(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, mark := activeVhost(t)
-	if v := runJob(t, web, "vhost.php.settings", owner, raisedPHP); v.Status != state.JobSucceeded {
+	admin := phpAdmin(t, e)
+	if v := runJob(t, web, "vhost.php.settings", admin, raisedPHP); v.Status != state.JobSucceeded {
 		t.Fatalf("settings: %+v", v)
 	}
 	if got := e.run.Commands()[mark:]; !slices.Equal(got, []string{testFPM83, reloadFPM83}) {
@@ -51,15 +65,15 @@ func TestPHPSettings(t *testing.T) {
 
 	tooMuch := raisedPHP
 	tooMuch.MemoryLimitMB = 4096
-	wantJobError(t, runJob(t, web, "vhost.php.settings", owner, tooMuch), api.CodeInvalidArgument)
+	wantJobError(t, runJob(t, web, "vhost.php.settings", admin, tooMuch), api.CodeInvalidArgument)
 }
 
 func TestPHPSettingsRollBack(t *testing.T) {
 	for _, failing := range []string{testFPM83, reloadFPM83} {
 		t.Run(failing, func(t *testing.T) {
-			e, web, owner, mark := activeVhost(t)
+			e, web, _, mark := activeVhost(t)
 			e.run.OnFunc(func(argv []string) bool { return strings.Join(argv, " ") == failing }).Fail("boom").Times(1)
-			wantJobError(t, runJob(t, web, "vhost.php.settings", owner, raisedPHP), api.CodeApplyFailed)
+			wantJobError(t, runJob(t, web, "vhost.php.settings", phpAdmin(t, e), raisedPHP), api.CodeApplyFailed)
 			if !fileHas(t, e, fpmConf, "memory_limit] = 128M") {
 				t.Error("FPM config not restored")
 			}
@@ -76,11 +90,11 @@ func TestPHPSettingsRollBack(t *testing.T) {
 
 func TestPHPSettingsOnSuspendedVhost(t *testing.T) {
 	ctx := context.Background()
-	e, web, owner, mark := activeVhost(t)
+	e, web, _, mark := activeVhost(t)
 	if err := e.store.SetVhostStatus(ctx, 1, state.VhostSuspended); err != nil {
 		t.Fatal(err)
 	}
-	if v := runJob(t, web, "vhost.php.settings", owner, raisedPHP); v.Status != state.JobSucceeded {
+	if v := runJob(t, web, "vhost.php.settings", phpAdmin(t, e), raisedPHP); v.Status != state.JobSucceeded {
 		t.Fatalf("settings: %+v", v)
 	}
 	if got := e.run.Commands()[mark:]; !slices.Equal(got, []string{testFPM83}) {
@@ -91,7 +105,7 @@ func TestPHPSettingsOnSuspendedVhost(t *testing.T) {
 func TestPHPMemoryFollowsALoweredOwnerLimit(t *testing.T) {
 	ctx := context.Background()
 	e, web, owner, _ := activeVhost(t)
-	if v := runJob(t, web, "vhost.php.settings", owner, raisedPHP); v.Status != state.JobSucceeded {
+	if v := runJob(t, web, "vhost.php.settings", phpAdmin(t, e), raisedPHP); v.Status != state.JobSucceeded {
 		t.Fatalf("settings: %+v", v)
 	}
 	l := multiSiteLimits()
@@ -103,5 +117,27 @@ func TestPHPMemoryFollowsALoweredOwnerLimit(t *testing.T) {
 	v, err := renderedVhost(ctx, e.store, sv)
 	if err != nil || v.PHPSettings().MemoryLimitMB != 256 {
 		t.Errorf("rendered memory limit = %d, %v; want the owner's 256", v.PHPSettings().MemoryLimitMB, err)
+	}
+}
+
+// Owners see their vhosts' PHP limits but only an admin, not acting as an owner and through the
+// admin gate, changes them.
+func TestOnlyAnAdminChangesPHPLimits(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	wantJobError(t, runJob(t, web, "vhost.php.settings", owner, raisedPHP), api.CodeForbidden)
+	impersonated := &api.Actor{UserID: 1, Role: api.RoleOwner, OwnerID: owner.OwnerID, ImpersonatedBy: 1}
+	if err := e.client(0).Call(ctx, "admin.add", nil, "", AdminAddArgs{UserID: 1, Username: "admin"}, &TOTPEnrollment{}); err != nil {
+		t.Fatal(err)
+	}
+	wantJobError(t, runJob(t, web, "vhost.php.settings", impersonated, raisedPHP), api.CodeForbidden)
+	var job api.JobResult
+	wantCode(t, web.Call(ctx, "vhost.php.settings", &api.Actor{UserID: 1, Role: api.RoleAdmin}, "", raisedPHP, &job), api.CodeTOTPRequired)
+	if sv := vhostState(t, e); sv.PHP != state.DefaultPHPSettings() {
+		t.Errorf("limits changed: %+v", sv.PHP)
+	}
+	var d VhostDetail
+	if err := web.Call(ctx, "vhost.get", owner, "", VhostIDArgs{VhostID: "v00001"}, &d); err != nil || d.PHP.MemoryLimitMB != 128 {
+		t.Errorf("the owner cannot read the limits: %+v, %v", d.PHP, err)
 	}
 }
