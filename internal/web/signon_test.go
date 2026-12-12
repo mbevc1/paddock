@@ -172,6 +172,11 @@ func TestOpenPMA(t *testing.T) {
 	if asked != `{"vhost_id":"v00006"}` {
 		t.Errorf("asked %s", asked)
 	}
+	// Under the panel's usual same-origin policy a browser posts the token with Origin: null,
+	// which the sign-on script refuses.
+	if got := rec.Header().Get("Referrer-Policy"); got != "strict-origin" {
+		t.Errorf("Referrer-Policy = %q, want strict-origin", got)
+	}
 	page := rec.Body.String()
 	m := regexp.MustCompile(`<form method="post" action="https://db.panel.example.com/paddock-signon.php" data-autosubmit>\s*<input type="hidden" name="token" value="([A-Za-z0-9_-]{43})">`).FindStringSubmatch(page)
 	if m == nil {

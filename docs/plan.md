@@ -538,7 +538,7 @@ Stored in `web.db`, delivered over SSE; optional SMTP relay and webhook forwardi
 
 **Sign-on.** An owner clicks Open phpMyAdmin in a vhost's Databases section. The agent creates a MariaDB account `pma_<12 hex>` with full privileges on that vhost's databases only (the escaped `v00012\_%` grant pattern), the owner's `max_user_connections`, writes revoked while the owner is over the disk limit, and a 2 h expiry; at most 10 per vhost. The panel keeps the account under a single-use, 30 s token in memory and returns a page that posts the token to `https://<site>/paddock-signon.php`. That script redeems it over `/run/paddock/pma/signon.sock`, whose directory only group `paddock-pma` may enter and whose server answers only peers with paddock-pma's UID, and fills phpMyAdmin's sign-on session. The password never reaches the browser. Every 5 minutes the agent drops expired accounts and ends their connections; suspending or deleting a vhost drops its accounts, and disabling the site drops them all.
 
-**Sign-on origin.** The sign-on script redeems a token only from a request whose `Origin` is https on the panel's hostname, so a page elsewhere cannot post a token of its choosing and sign a visitor in to an account the attacker controls.
+**Sign-on origin.** The sign-on script redeems a token only from a request whose `Origin` is https on the panel's hostname, so a page elsewhere cannot post a token of its choosing and sign a visitor in to an account the attacker controls. The panel serves the hand-off page with `Referrer-Policy: strict-origin`, since under its usual `same-origin` policy browsers send `Origin: null` on a post to another host.
 
 ## 13. Data model
 
