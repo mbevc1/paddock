@@ -132,7 +132,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if len(username) > maxUsernameIn {
 		username = username[:maxUsernameIn]
 	}
-	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(username)}
+	keys := []string{limitAddress(r), "user:" + strings.ToLower(username)}
 	if wait := s.limiter.Attempt(keys...); wait > 0 {
 		s.loginRefused(w, r, waitMessage(wait))
 		return
@@ -212,7 +212,7 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := identityFrom(r)
 	u := id.User
-	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(u.Username)}
+	keys := []string{limitAddress(r), "user:" + strings.ToLower(u.Username)}
 	if wait := s.limiter.Attempt(keys...); wait > 0 {
 		s.render(w, r, http.StatusUnauthorized, "totp.html", Page{Title: "MFA", Error: waitMessage(wait), Data: loginNext(r)})
 		return
@@ -274,7 +274,7 @@ func (s *Server) confirmIdentity(r *http.Request, id *Identity, code, password s
 	if code == "" && id.Admin() {
 		return "Enter a current code from your authenticator.", nil
 	}
-	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(id.User.Username)}
+	keys := []string{limitAddress(r), "user:" + strings.ToLower(id.User.Username)}
 	if wait := s.limiter.Attempt(keys...); wait > 0 {
 		return waitMessage(wait), nil
 	}

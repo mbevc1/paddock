@@ -64,7 +64,7 @@ func (s *Server) renderPlanForm(w http.ResponseWriter, r *http.Request, d PlanFo
 
 func (s *Server) newPlanPage(w http.ResponseWriter, r *http.Request) {
 	if d, ok := s.planForm(w, r, false, newPlan); ok {
-		s.renderPlanForm(w, r, d, r.URL.Query().Get("error"))
+		s.renderPlanForm(w, r, d, queryMessage(r, "error"))
 	}
 }
 
@@ -88,7 +88,7 @@ func (s *Server) editPlanPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d, ok := s.planForm(w, r, true, p.BackupPlanArgs); ok {
-		s.renderPlanForm(w, r, d, r.URL.Query().Get("error"))
+		s.renderPlanForm(w, r, d, queryMessage(r, "error"))
 	}
 }
 

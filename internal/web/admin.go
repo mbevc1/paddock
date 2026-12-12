@@ -94,7 +94,7 @@ func (s *Server) callWithCode(r *http.Request, op string, actor *api.Actor, args
 			use.sent = true
 		}
 	}
-	keys := []string{"ip:" + clientIP(r), "user:" + strings.ToLower(id.User.Username)}
+	keys := []string{limitAddress(r), "user:" + strings.ToLower(id.User.Username)}
 	if code != "" {
 		if wait := s.limiter.Wait(keys...); wait > 0 {
 			return api.Errorf(api.CodeTOTPInvalid, "%s", waitMessage(wait))

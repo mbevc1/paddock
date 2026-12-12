@@ -251,10 +251,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 		}
 	}
 	if p.Flash == "" {
-		p.Flash = r.URL.Query().Get("flash")
+		p.Flash = queryMessage(r, "flash")
 	}
 	if p.Error == "" {
-		p.Error = r.URL.Query().Get("error")
+		p.Error = queryMessage(r, "error")
 	}
 	root := "layout"
 	if r.Header.Get("HX-Request") == "true" && t.Lookup("fragment") != nil {
@@ -280,11 +280,7 @@ func redirectFlash(w http.ResponseWriter, r *http.Request, path, flash string) {
 func withFlash(path, flash string) string {
 	target := safeNext(path)
 	if flash != "" {
-		sep := "?"
-		if strings.Contains(target, "?") {
-			sep = "&"
-		}
-		target += sep + "flash=" + template.URLQueryEscaper(flash)
+		target = withMessage(target, "flash", flash)
 	}
 	return target
 }

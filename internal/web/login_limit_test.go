@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -87,4 +88,39 @@ func TestRightPasswordKeepsTheSecondFactorBackoff(t *testing.T) {
 	h.now = h.now.Add(time.Second)
 	wantRedirect(t, b.login("alice", ownerPassword), "/login/totp")
 	wantRedirect(t, b.do("POST", "/login/totp", url.Values{"code": {auth.TOTPCode(secret, auth.TOTPStep(h.now))}}), "/dashboard")
+}
+
+// An IPv6 client usually holds a whole /64, so the address limit counts the /64, not each
+// address in it; IPv4 addresses, mapped ones included, count one by one.
+func TestSignInLimitCountsAnIPv6Network(t *testing.T) {
+	for _, c := range []struct{ a, b, wantA, wantB string }{
+		{"2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff", "ip:2001:db8:1:2::/64", "ip:2001:db8:1:2::/64"},
+		{"2001:db8:1:2::1", "2001:db8:1:3::1", "ip:2001:db8:1:2::/64", "ip:2001:db8:1:3::/64"},
+		{"192.0.2.10", "192.0.2.11", "ip:192.0.2.10", "ip:192.0.2.11"},
+		{"::ffff:192.0.2.10", "192.0.2.10", "ip:192.0.2.10", "ip:192.0.2.10"},
+	} {
+		for addr, want := range map[string]string{c.a: c.wantA, c.b: c.wantB} {
+			r := httptest.NewRequestWithContext(context.Background(), "POST", "/login", nil)
+			r.RemoteAddr = net.JoinHostPort(addr, "50000")
+			if got := limitAddress(r); got != want {
+				t.Errorf("limitAddress(%s) = %s, want %s", addr, got, want)
+			}
+		}
+	}
+
+	h := newHarness(t)
+	h.user("alice", "owner", 3)
+	h.user("bob", "owner", 3)
+	guess := func(addr, user string) string {
+		b := h.browser()
+		b.addr = addr
+		return b.login(user, "wrong password here").Body.String()
+	}
+	guess("2001:db8:1:2::1", "alice")
+	if body := guess("2001:db8:1:2::99", "bob"); !strings.Contains(body, "Too many failed attempts") {
+		t.Error("another address in the same /64 guessed at once")
+	}
+	if body := guess("2001:db8:1:3::1", "bob"); strings.Contains(body, "Too many failed attempts") {
+		t.Error("another /64 was held up")
+	}
 }
