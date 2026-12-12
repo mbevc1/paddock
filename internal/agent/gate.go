@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/mbevc1/paddock/internal/api"
@@ -16,12 +17,28 @@ const AdminWindow = 10 * time.Minute
 // MaxRootWindow caps an admin window that root opens without a code.
 const MaxRootWindow = 24 * time.Hour
 
+// Wrong admin codes make the gate wait before it checks another code for that admin: a second
+// after the first, doubling to codeWaitMax, as the panel does for sign-ins.
+const (
+	codeWaitStart = time.Second
+	codeWaitMax   = 15 * time.Minute
+)
+
 // TOTPGate authorizes admin operations against the admins in state.db. A user is an admin
 // only if state.db says so, whatever role the web process claims.
 type TOTPGate struct {
 	Store *state.Store
 	// Now defaults to time.Now.
 	Now func() time.Time
+
+	// mu makes checks of codes one at a time, so concurrent guesses all meet the wait.
+	mu     sync.Mutex
+	misses map[int64]codeMisses
+}
+
+type codeMisses struct {
+	count int
+	until time.Time
 }
 
 func (g *TOTPGate) now() time.Time {
@@ -54,13 +71,25 @@ func (g *TOTPGate) rootAdmin(ctx context.Context, userID int64) (state.Admin, er
 // Verify checks an admin's code, rejects a code from an already used step, and opens the
 // admin window. It returns the window's end.
 func (g *TOTPGate) Verify(ctx context.Context, userID int64, code string) (time.Time, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	a, err := g.admin(ctx, userID)
 	if err != nil {
 		return time.Time{}, err
 	}
 	now := g.now()
+	if m := g.misses[userID]; now.Before(m.until) {
+		return time.Time{}, api.Errorf(api.CodeTOTPInvalid, "too many wrong codes; try again in %s", m.until.Sub(now).Round(time.Second))
+	}
 	step, ok := auth.VerifyTOTP(a.TOTPSecret, code, now)
 	if !ok {
+		if g.misses == nil {
+			g.misses = map[int64]codeMisses{}
+		}
+		m := g.misses[userID]
+		m.count++
+		m.until = now.Add(min(codeWaitStart<<min(m.count-1, 20), codeWaitMax))
+		g.misses[userID] = m
 		return time.Time{}, api.Errorf(api.CodeTOTPInvalid, "code rejected")
 	}
 	fresh, err := g.Store.UseTOTPStep(ctx, userID, step)
@@ -70,6 +99,7 @@ func (g *TOTPGate) Verify(ctx context.Context, userID int64, code string) (time.
 	if !fresh {
 		return time.Time{}, api.Errorf(api.CodeTOTPInvalid, "code already used")
 	}
+	delete(g.misses, userID)
 	until := now.Add(AdminWindow)
 	if err := g.Store.OpenAdminWindow(ctx, userID, until); err != nil {
 		return time.Time{}, err

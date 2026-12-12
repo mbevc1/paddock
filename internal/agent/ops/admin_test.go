@@ -159,6 +159,7 @@ func TestAdminTOTPGate(t *testing.T) {
 	})
 	t.Run("wrong code", func(t *testing.T) {
 		wantCode(t, web.Call(ctx, "owner.create", admin, "000000", ownerArgs(nextName()), nil), api.CodeTOTPInvalid)
+		e.now = e.now.Add(time.Second)
 	})
 	t.Run("valid code", func(t *testing.T) {
 		if err := web.Call(ctx, "owner.create", admin, code, ownerArgs(nextName()), nil); err != nil {
@@ -214,6 +215,7 @@ func TestAdminTOTPGate(t *testing.T) {
 		e.now = e.now.Add(time.Minute)
 		old := auth.TOTPCode(secret, auth.TOTPStep(e.now))
 		wantCode(t, web.Call(ctx, "owner.create", admin, old, ownerArgs(nextName()), nil), api.CodeTOTPInvalid)
+		e.now = e.now.Add(time.Second)
 		fresh := auth.TOTPCode(secretFromURI(t, again.TOTPURI), auth.TOTPStep(e.now))
 		if err := web.Call(ctx, "owner.create", admin, fresh, ownerArgs(nextName()), nil); err != nil {
 			t.Errorf("new secret: %v", err)
