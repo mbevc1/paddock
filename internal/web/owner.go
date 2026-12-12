@@ -976,9 +976,9 @@ func (s *Server) resetDBPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createAccess(w http.ResponseWriter, r *http.Request) {
-	password, generated, err := sftpPassword(r, false)
+	password, generated, err := sftpPassword(r, strings.TrimSpace(r.PostFormValue("key")) == "")
 	if err != nil {
-		s.sftpPasswordFailed(w, r, vhostPath(r), err)
+		s.serverError(w, r, err)
 		return
 	}
 	args := ops.AccessCreateArgs{VhostID: r.PathValue("id"), Password: password}
@@ -1000,7 +1000,7 @@ func (s *Server) deleteAccess(w http.ResponseWriter, r *http.Request) {
 func (s *Server) setAccessPassword(w http.ResponseWriter, r *http.Request) {
 	password, generated, err := sftpPassword(r, true)
 	if err != nil {
-		s.sftpPasswordFailed(w, r, vhostPath(r), err)
+		s.serverError(w, r, err)
 		return
 	}
 	args := ops.AccessPasswordArgs{VhostID: r.PathValue("id"), Password: password}

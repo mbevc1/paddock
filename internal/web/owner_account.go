@@ -152,9 +152,9 @@ func (s *Server) createOwnerAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	password, generated, err := sftpPassword(r, false)
+	password, generated, err := sftpPassword(r, strings.TrimSpace(r.PostFormValue("key")) == "")
 	if err != nil {
-		s.sftpPasswordFailed(w, r, back, err)
+		s.serverError(w, r, err)
 		return
 	}
 	args := ops.OwnerAccountArgs{OwnerID: oid, Password: password}
@@ -201,7 +201,7 @@ func (s *Server) setOwnerAccountPassword(w http.ResponseWriter, r *http.Request)
 	}
 	password, generated, err := sftpPassword(r, true)
 	if err != nil {
-		s.sftpPasswordFailed(w, r, back, err)
+		s.serverError(w, r, err)
 		return
 	}
 	args := ops.OwnerAccountArgs{OwnerID: oid, Password: password}

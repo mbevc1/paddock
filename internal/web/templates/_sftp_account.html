@@ -16,12 +16,11 @@
 <h3>Password</h3>
 <form method="post" action="{{$b}}/password" class="inline">
   <input type="hidden" name="csrf" value="{{$p.CSRF}}">
-  <label>New password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
-  <label class="check"><input type="checkbox" name="generate"> Generate a password</label>
+  <label>New password (generated if empty) <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
   {{template "confirm-field" $p}}
   <button type="submit" class="secondary">Change password</button>
 </form>
-<p class="muted">12 or more characters, or tick Generate for a random one shown once. An account with only keys starts taking the password too.</p>
+<p class="muted">12 or more characters; left empty, a random one is shown once. An account with only keys starts taking the password too.</p>
 <h3>SSH keys</h3>
 <ul class="items">{{range $d.Keys}}<li><code>{{.Fingerprint}}</code>
   <span class="actions"><form method="post" action="{{$b}}/keys/remove" class="inline" data-confirm="Remove key {{.Fingerprint}}?">
@@ -84,8 +83,7 @@
 <p>No account yet. It will be <code>{{$d.Account}}</code>; give it a password, a public key, or both. The library needs the account, since the account is the library's only writer.</p>
 <form method="post" action="{{$b}}" class="stack">
   <input type="hidden" name="csrf" value="{{$p.CSRF}}">
-  <label>Password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
-  <label class="check"><input type="checkbox" name="generate"> Generate a password</label>
+  <label>Password (optional; generated if empty and no key is given) <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
   <label>Public key <textarea name="key" rows="2"></textarea></label>
   {{template "confirm-field" $p}}
   <button type="submit">Create account</button>
