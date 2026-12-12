@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -65,5 +66,36 @@ func TestRecoveryCodes(t *testing.T) {
 		if HashRecoveryCode(strings.ToUpper(strings.ReplaceAll(c, "-", " "))) != hashes[i] {
 			t.Errorf("code %q does not match its hash when typed differently", c)
 		}
+	}
+}
+
+// Every byte value fed once gives each character equally often: bytes past the last whole
+// multiple of the alphabet are dropped, not folded onto its first letters.
+func TestRandomPasswordIsUniform(t *testing.T) {
+	// The bytes past the last whole multiple of the alphabet come first, so a reader that took
+	// every byte would read them and fold them onto the alphabet's first letters.
+	const usable = 256 / len(passwordAlphabet) * len(passwordAlphabet)
+	all := make([]byte, 0, 256)
+	for i := usable; i < 256; i++ {
+		all = append(all, byte(i))
+	}
+	for i := range usable {
+		all = append(all, byte(i))
+	}
+	got, err := randomString(bytes.NewReader(all), passwordAlphabet, usable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[rune]int{}
+	for _, c := range got {
+		counts[c]++
+	}
+	for _, c := range passwordAlphabet {
+		if counts[c] != usable/len(passwordAlphabet) {
+			t.Errorf("%q appears %d times, want %d", c, counts[c], usable/len(passwordAlphabet))
+		}
+	}
+	if p, err := RandomPassword(); err != nil || len(p) != randomPasswordLength || strings.Trim(p, passwordAlphabet) != "" {
+		t.Errorf("RandomPassword = %q, %v", p, err)
 	}
 }
