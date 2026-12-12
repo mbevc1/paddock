@@ -3,8 +3,11 @@ package auth
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/argon2"
 )
 
 func TestPasswordHashing(t *testing.T) {
@@ -97,5 +100,30 @@ func TestRandomPasswordIsUniform(t *testing.T) {
 	}
 	if p, err := RandomPassword(); err != nil || len(p) != randomPasswordLength || strings.Trim(p, passwordAlphabet) != "" {
 		t.Errorf("RandomPassword = %q, %v", p, err)
+	}
+}
+
+// A stored hash sets the cost of checking a password against it, so one that asks for more than
+// a few times today's cost is refused as malformed rather than run.
+func TestHashParametersAreBounded(t *testing.T) {
+	salt := b64.EncodeToString(make([]byte, argonSaltLen))
+	key := b64.EncodeToString(make([]byte, argonKeyLen))
+	hash := func(m, ti, p int, s, k string) string {
+		return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, m, ti, p, s, k)
+	}
+	if _, _, _, err := decodeHash(hash(maxArgonMemoryKiB, maxArgonTime, maxArgonThreads, b64.EncodeToString(make([]byte, maxArgonSaltLen)), b64.EncodeToString(make([]byte, maxArgonKeyLen)))); err != nil {
+		t.Errorf("the largest allowed hash: %v", err)
+	}
+	for name, h := range map[string]string{
+		"memory":  hash(maxArgonMemoryKiB+1, argonIterations, argonThreads, salt, key),
+		"time":    hash(argonMemoryKiB, maxArgonTime+1, argonThreads, salt, key),
+		"threads": hash(argonMemoryKiB, argonIterations, maxArgonThreads+1, salt, key),
+		"salt":    hash(argonMemoryKiB, argonIterations, argonThreads, b64.EncodeToString(make([]byte, maxArgonSaltLen+1)), key),
+		"key":     hash(argonMemoryKiB, argonIterations, argonThreads, salt, b64.EncodeToString(make([]byte, maxArgonKeyLen+1))),
+		"huge":    hash(4<<20, argonIterations, argonThreads, salt, key),
+	} {
+		if _, _, err := VerifyPassword("x", h); !errors.Is(err, ErrMalformedHash) {
+			t.Errorf("%s: err = %v", name, err)
+		}
 	}
 }

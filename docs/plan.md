@@ -26,7 +26,7 @@ Work through the tasks in part 2 in order. Tick a task's checkbox when every acc
 | PHP-FPM, versions in `validate.PHPVersions` | Remi (`phpNN-php-fpm`) | one FPM master per vhost |
 | MariaDB 10.11 | AppStream module `mariadb:10.11` | databases |
 | OpenSSH | BaseOS | SFTP jails |
-| fail2ban | EPEL | sshd bans |
+| fail2ban | EPEL | sshd and panel sign-in bans |
 | SELinux | BaseOS | enforcing |
 | firewalld, nftables | BaseOS | ports and loopback rule |
 | XFS project quotas | BaseOS | disk limits per vhost |
@@ -510,7 +510,8 @@ Collaborators are phase 3.
 - Rate limiting per IP (an IPv6 address counts as its /64, which one client usually holds) and per account with exponential backoff (1 s doubling to 15 min). A check of a password or code holds its IP and account until it ends, so concurrent attempts from one address or for one account wait rather than all reaching the check. A right password with a second factor still to come clears neither, so knowing the password does not reset the wait between code guesses.
 - A user may run at most 4 downloads at once. Each write moves the connection's write deadline a minute ahead, so a download whose client stops reading ends after a minute and closes the agent's file, however long a moving one takes.
 - Changes to an owner's users that live only in `web.db` (the MFA requirement, usernames, passwords) need the open admin window, as changes to the owner's sites do in the agent.
-- At most two Argon2id checks run at once in the panel, so a flood of sign-ins peaks near 260 MiB; `paddock-web.service` caps the panel at `MemoryMax=768M`, so it is the panel that restarts if that is ever reached.
+- Each failed sign-in, by password or second factor, logs `sign-in failed` with the client address (nothing else) to the journal; the `paddock-panel` fail2ban jail blocks an address from :8443 for an hour after 10 in 10 minutes. The filter is `/etc/fail2ban/filter.d/paddock.conf`, installed by bootstrap.
+- At most two Argon2id checks run at once in the panel, so a flood of sign-ins peaks near 260 MiB; `paddock-web.service` caps the panel at `MemoryMax=768M`, so it is the panel that restarts if that is ever reached. A stored hash asking for more than 4 times the current memory or time, more than 4 threads, or a salt or key over 64 bytes is refused as malformed rather than run, so a tampered `web.db` cannot make each sign-in allocate gigabytes.
 - The panel reads a request's body within 30 s and then lifts the deadline, so a client sending slowly cannot hold a connection, while downloads and streams run on; the plain-HTTP redirect on :8080 closes idle connections after 30 s. A `next` path with a control character is refused, since browsers drop tabs from a URL and would turn `/\t/host` into `//host`.
 - A message the panel shows from a link (`?flash=`, `?error=`) carries an HMAC of its kind and text under a per-process key; a page shows only messages whose signature checks, so a crafted link cannot put its own words on the panel.
 - A notification stream does not count as activity, since the browser reconnects it by itself. It checks every 25 s that its session would still pass, as the same user acting as the same owner, ends after 30 minutes so the reconnect passes the router's checks again, and one user may hold at most 8 at once.
@@ -575,7 +576,7 @@ Everything is hosted in the GitHub repository `github.com/<owner>/paddock`: sour
 | `/usr/lib/sysusers.d/paddock.conf` | user `paddock`, group `paddock-sftp` |
 | `/usr/lib/tmpfiles.d/paddock.conf` | `/run/paddock`, `/run/paddock/acme` and `/run/paddock/fpm` |
 | `/usr/share/selinux/packages/paddock.cil` | SELinux module, installed by `%post`: labels `/run/paddock/acme` and lets the front Apache connect to the challenge socket |
-| `/usr/share/paddock/etc/` | default configs that `bootstrap.sh` installs into `/etc` at the same relative paths: sshd drop-in, sysctl, nftables, fail2ban jail, MariaDB, front Apache global config, panel port 80 vhost |
+| `/usr/share/paddock/etc/` | default configs that `bootstrap.sh` installs into `/etc` at the same relative paths: sshd drop-in, sysctl, nftables, fail2ban jails and the panel filter, MariaDB, front Apache global config, panel port 80 vhost |
 | `/var/lib/paddock/`, `agent/`, `web/` | state directories with the owners and modes from §6 (`%dir`) |
 
 Per-version FPM unit templates (`paddock-phpNN-fpm@.service`) are written by the agent when a PHP version is installed, since the set of versions differs per server.

@@ -25,6 +25,14 @@ const (
 	argonThreads    = 1
 	argonSaltLen    = 16
 	argonKeyLen     = 32
+
+	// A stored hash sets what checking a password against it costs, so one asking for more
+	// than these is refused rather than run.
+	maxArgonMemoryKiB = 4 * argonMemoryKiB
+	maxArgonTime      = 4 * argonIterations
+	maxArgonThreads   = 4
+	maxArgonSaltLen   = 64
+	maxArgonKeyLen    = 64
 	// MinPasswordLength is the shortest password accepted.
 	MinPasswordLength = 12
 	maxPasswordBytes  = 1024
@@ -80,15 +88,16 @@ func decodeHash(encoded string) (argonParams, []byte, []byte, error) {
 	}
 	var p argonParams
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &p.memory, &p.time, &p.threads); err != nil ||
-		p.memory == 0 || p.time == 0 || p.threads == 0 {
+		p.memory == 0 || p.time == 0 || p.threads == 0 ||
+		p.memory > maxArgonMemoryKiB || p.time > maxArgonTime || p.threads > maxArgonThreads {
 		return argonParams{}, nil, nil, ErrMalformedHash
 	}
 	salt, err := b64.DecodeString(parts[4])
-	if err != nil || len(salt) == 0 {
+	if err != nil || len(salt) == 0 || len(salt) > maxArgonSaltLen {
 		return argonParams{}, nil, nil, ErrMalformedHash
 	}
 	key, err := b64.DecodeString(parts[5])
-	if err != nil || len(key) == 0 {
+	if err != nil || len(key) == 0 || len(key) > maxArgonKeyLen {
 		return argonParams{}, nil, nil, ErrMalformedHash
 	}
 	return p, salt, key, nil
@@ -101,7 +110,7 @@ func VerifyPassword(password, encoded string) (ok, rehash bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	got := derive(password, salt, p, uint32(len(key))) // #nosec G115 -- key length comes from our own hashes.
+	got := derive(password, salt, p, uint32(len(key))) // #nosec G115 -- decodeHash bounds the key length.
 	ok = subtle.ConstantTimeCompare(got, key) == 1
 	return ok, ok && (p != currentParams || len(key) != argonKeyLen || len(salt) != argonSaltLen), nil
 }

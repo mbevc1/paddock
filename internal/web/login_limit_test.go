@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -122,5 +124,33 @@ func TestSignInLimitCountsAnIPv6Network(t *testing.T) {
 	}
 	if body := guess("2001:db8:1:3::1", "bob"); strings.Contains(body, "Too many failed attempts") {
 		t.Error("another /64 was held up")
+	}
+}
+
+// Each failed sign-in, by password or by second factor, logs the client's address in the line
+// the fail2ban filter matches; keep the two in step.
+func TestFailedSignInsAreLoggedForFail2ban(t *testing.T) {
+	h := newHarness(t)
+	var logs bytes.Buffer
+	h.srv.log = slog.New(slog.NewJSONHandler(&logs, nil))
+	u := h.user("alice", "owner", 3)
+	secret, err := auth.NewTOTPSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.SetTOTPSecret(context.Background(), u.ID, secret); err != nil {
+		t.Fatal(err)
+	}
+	b := h.browser()
+	b.addr = "198.51.100.7"
+	b.login("alice", "wrong password here")
+	h.now = h.now.Add(time.Minute)
+	wantRedirect(t, b.login("alice", ownerPassword), "/login/totp")
+	b.do("POST", "/login/totp", url.Values{"code": {"000000"}})
+	if n := strings.Count(logs.String(), `"msg":"sign-in failed","ip":"198.51.100.7"`); n != 2 {
+		t.Errorf("%d failure lines in:\n%s", n, logs.String())
+	}
+	if strings.Contains(logs.String(), "wrong password here") {
+		t.Error("the log holds the password")
 	}
 }
