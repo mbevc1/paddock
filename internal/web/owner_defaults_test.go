@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
@@ -20,7 +21,11 @@ func TestOwnerDefaultsPage(t *testing.T) {
 		`<input name="max_vhosts" type="number" min="0" value="1">`, `<input name="disk_mb" type="number" min="0" value="10240">`,
 		`<input type="checkbox" name="php_versions" value="8.3" checked> 8.3`, `<input type="checkbox" name="php_versions" value="8.2"> 8.2`,
 		"Only owners created after a change get the new defaults")
-	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(), `<a href="/admin/owners/defaults">default limits</a>`)
+	owners := b.do("GET", "/admin/owners", nil).Body.String()
+	wantBody(t, owners, `<h2>New owner <span class="aside">(starts with the <a href="/admin/owners/defaults">default limits</a>)</span></h2>`)
+	if strings.Contains(owners, "A new owner starts with") {
+		t.Error("the old sentence under the heading is still there")
+	}
 
 	var sent ops.LimitsArgs
 	h.agent.on("owner.defaults.set", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
