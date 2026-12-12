@@ -56,7 +56,7 @@ sudo bash bootstrap.sh --hostname panel.example.com --email ops@example.com --ww
 2. Adds EPEL, Remi's repository (its signing key is pinned in the script) and Paddock's repository, enables MariaDB 10.11, and installs `paddock` and `firewalld`.
 3. Checks that the ports above are free.
 4. Prepares `/srv/www` with project quotas, on the device or in the image, adds it to `/etc/fstab`, and creates `/srv/jail` for SFTP accounts.
-5. Installs host configuration: sshd, sysctl, nftables, fail2ban, MariaDB and front Apache settings. Files containing the line `# paddock: keep` are left alone.
+5. Installs host configuration: sshd, sysctl, nftables, fail2ban (jails for sshd and for panel sign-ins, which block an address from the panel for an hour after 10 failures in 10 minutes), MariaDB and front Apache settings. Files containing the line `# paddock: keep` are left alone.
 6. Starts MariaDB, opens the firewall ports, and enables `httpd`, `mariadb`, `fail2ban` and the loopback firewall rule.
 7. Runs `paddock setup`, which creates Paddock's databases and the first admin, then starts `paddock-agent` and `paddock-web`.
 

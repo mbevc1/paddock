@@ -178,8 +178,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.loginSuccess(w, r, u, keys)
 }
 
+// logSignInFailed writes the line deploy/etc/fail2ban/filter.d/paddock.conf matches; keep the
+// two in step. It holds the client's address only.
+func (s *Server) logSignInFailed(r *http.Request) {
+	s.log.Warn("sign-in failed", "ip", clientIP(r))
+}
+
 func (s *Server) loginFailure(w http.ResponseWriter, r *http.Request, userID int64, username string, keys []string) {
 	s.limiter.Fail(keys...)
+	s.logSignInFailed(r)
 	if err := s.store.AddLoginEvent(r.Context(), userID, username, clientIP(r), false); err != nil {
 		s.log.Error("login event failed", "err", err)
 	}
@@ -227,6 +234,7 @@ func (s *Server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		s.limiter.Fail(keys...)
+		s.logSignInFailed(r)
 		if err := s.store.AddLoginEvent(ctx, u.ID, u.Username, clientIP(r), false); err != nil {
 			s.log.Error("login event failed", "err", err)
 		}
