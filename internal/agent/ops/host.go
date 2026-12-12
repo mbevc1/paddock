@@ -36,6 +36,9 @@ type Host struct {
 	Files    render.Writer
 	FS       *HostFS
 	Platform platform.Platform
+	// PanelHost is the panel's hostname, which no vhost may use: browsers send its session
+	// cookies to any port of it. Empty reserves nothing.
+	PanelHost string
 	// Log receives command failures in full; callers see a short message.
 	Log *slog.Logger
 	// Now defaults to time.Now.

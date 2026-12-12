@@ -412,6 +412,9 @@ func updateAliases(ctx context.Context, store *state.Store, h *Host, actor *api.
 	if err != nil {
 		return err
 	}
+	if err := h.notPanelHost(primary, aliases); err != nil {
+		return err
+	}
 	v, err := aliasedVhost(ctx, store, sv, primary, aliases)
 	if err != nil {
 		return err

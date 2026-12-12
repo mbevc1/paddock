@@ -450,6 +450,8 @@ Known limits: a kernel exploit crosses every boundary; SELinux confines Apache a
 
 **Create:** allocate N; `useradd -u UID -U -M -d /srv/www/vNNNNN -s /sbin/nologin vNNNNN`; create directories; set XFS project and limit; `restorecon`; render backend, FPM, front, drop-ins, slice; create jail and mount unit; `systemctl daemon-reload`; start FPM, then backend; `apachectl configtest` and graceful reload of the front; create primary DB user. Roll back every step on failure.
 
+**Domains:** a domain serves one vhost only, and never the panel's hostname or phpMyAdmin's. The panel's hostname is refused on create, alias changes and import, since browsers send a host's cookies to every port of it, so a vhost there would be sent the panel's session cookies; the agent reads it from `PADDOCK_HOSTNAME` in `/etc/paddock/web.env`, which only root writes, not from the web process.
+
 **PHP switch:** each PHP version listens on its own socket (`/run/paddock/fpm/vNNNNN/phpNN.sock`), because php-fpm refuses to bind a socket another master still listens on. Render the FPM config for the new version, start `paddock-phpNEW-fpm@vNNNNN` and wait for its socket, render the backend config for the new socket, check it with `httpd -t` and reload the backend gracefully so in-flight requests finish on the old master, then stop and disable the old unit and record the version. Until the old unit stops, a failure rolls back to the old config with the old master still serving.
 
 **Delete:** stop and disable units, unmount and remove the jail, remove front config and reload, drop databases and DB users, archive the tree to `/var/lib/paddock/agent/archive/` for 7 days, remove the Linux user, release the XFS project. N is never reused.

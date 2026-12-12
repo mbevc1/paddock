@@ -97,6 +97,9 @@ func createRedirectVhost(ctx context.Context, store *state.Store, h *Host, actor
 	if err != nil {
 		return "", err
 	}
+	if err := h.notPanelHost(primary, aliases); err != nil {
+		return "", err
+	}
 	r, err := checkRedirect(*args.Redirect, append([]string{primary}, aliases...))
 	if err != nil {
 		return "", err
