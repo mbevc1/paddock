@@ -160,6 +160,7 @@ Run these as root on the server:
 | `paddock admin lock NAME` | End that window early; the next admin action asks for a TOTP code. |
 | `paddock admin reset-password NAME` | Set a new password for a panel user and end their sessions. |
 | `paddock owner-account create OWNER [--key FILE]` | Give the owner named OWNER an SFTP account, as the owner's SFTP page in the panel does, `o` plus the owner's ID in five digits, with the public keys in FILE. It is locked while the owner is disabled. Its jail holds a folder per vhost of the owner, named after the vhost's primary domain, in which files appear owned by the account and are stored as the vhost's user. |
+| `paddock owner-defaults [set NAME VALUE]` | Show the limits a new owner starts with, or change one, such as `paddock owner-defaults set max_vhosts 3`; `php_versions` takes a comma-separated list or `all`. Admins change them on Users › Owners › default limits too. Existing owners keep their limits. |
 | `paddock owner-account remove OWNER` | Remove the owner's SFTP account: its sessions end and its jail and keys are deleted. |
 | `paddock reconcile -all` | Re-render and re-apply every vhost from Paddock's state. |
 | `paddock backup …` | Back up and restore; see [Backups](#backups). |

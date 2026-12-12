@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -643,4 +644,31 @@ func multiSiteLimits() Limits {
 	l := DefaultLimits()
 	l.MaxVhosts, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts = 5, 10, 10, 5
 	return l
+}
+
+func TestDefaultOwnerLimits(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	got, err := s.DefaultOwnerLimits(ctx)
+	if err != nil || !reflect.DeepEqual(got, DefaultLimits()) {
+		t.Fatalf("defaults before any change = %+v, %v", got, err)
+	}
+	want := DefaultLimits()
+	want.MaxVhosts, want.DiskMB, want.PHPVersions = 3, 5120, []string{"8.3"}
+	if err := s.SetDefaultOwnerLimits(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.DefaultOwnerLimits(ctx); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("saved defaults = %+v, %v; want %+v", got, err, want)
+	}
+
+	// A limit added after the defaults were saved starts at its built-in default, not zero.
+	if _, err := s.db.ExecContext(ctx, `UPDATE agent_meta SET value = '{"MaxVhosts":2}' WHERE key = 'default_limits'`); err != nil {
+		t.Fatal(err)
+	}
+	want = DefaultLimits()
+	want.MaxVhosts = 2
+	if got, err := s.DefaultOwnerLimits(ctx); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("partly saved defaults = %+v, %v; want %+v", got, err, want)
+	}
 }

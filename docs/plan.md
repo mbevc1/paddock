@@ -121,7 +121,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 
 Usernames are never derived from domains.
 
-**Owner limits** (stored in `limits`, enforced by the agent):
+**Owner limits** (stored in `limits`, enforced by the agent). A new owner starts with the default limits below, which an admin changes on the panel's default limits page or with `paddock owner-defaults set NAME VALUE` (`owner.defaults.get` and `owner.defaults.set`, admin operations root may call too). They are kept in `agent_meta`; a limit missing from what was saved, such as one added later, keeps its default from this table, and owners that exist keep their own limits:
 
 | Limit | Applies to | Default |
 | --- | --- | --- |

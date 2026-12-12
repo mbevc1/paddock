@@ -46,6 +46,8 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/unlock", Perm: PermServer, Handler: s.adminUnlock})
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/owners", Perm: PermOwners, Handler: s.ownersPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners", Perm: PermOwners, Handler: s.createOwner})
+	rt.Handle(Route{Method: "GET", Pattern: "/admin/owners/defaults", Perm: PermOwners, Handler: s.ownerDefaultsPage})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/defaults", Perm: PermOwners, Handler: s.setOwnerDefaults})
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/owners/{id}", Perm: PermOwners, Handler: s.ownerPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/limits", Perm: PermOwners, Handler: s.setLimits})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/totp", Perm: PermOwners, Handler: s.requireTOTP})
@@ -549,6 +551,42 @@ func (s *Server) setLimits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectFlash(w, r, ownerPath(oid), "Limits saved and applied to the owner's vhosts.")
+}
+
+// LimitsInputs are the limit fields of a form: the values to show and the PHP versions to offer.
+type LimitsInputs struct {
+	Limits      ops.LimitsView
+	PHPVersions []string
+}
+
+// OwnerDefaultsData is the default limits page.
+type OwnerDefaultsData struct {
+	Limits      ops.LimitsView
+	PHPVersions []string
+}
+
+const ownerDefaultsPath = "/admin/owners/defaults"
+
+func (s *Server) ownerDefaultsPage(w http.ResponseWriter, r *http.Request) {
+	var d OwnerDefaultsData
+	if !s.adminRead(w, r, "owner.defaults.get", struct{}{}, &d.Limits) ||
+		!s.adminRead(w, r, "php.version.list", struct{}{}, &d.PHPVersions) {
+		return
+	}
+	s.render(w, r, http.StatusOK, "owner_defaults.html", Page{Title: "Default limits", Data: d})
+}
+
+func (s *Server) setOwnerDefaults(w http.ResponseWriter, r *http.Request) {
+	limits, err := formLimits(r)
+	if err != nil {
+		redirectError(w, r, ownerDefaultsPath, err.Error())
+		return
+	}
+	if err := s.adminCall(r, "owner.defaults.set", limits, nil); err != nil {
+		s.agentFailed(w, r, ownerDefaultsPath, err)
+		return
+	}
+	redirectFlash(w, r, ownerDefaultsPath, "Default limits saved. Owners created from now on get them.")
 }
 
 // requireTOTP makes a second factor mandatory, or optional, for the owner's users.

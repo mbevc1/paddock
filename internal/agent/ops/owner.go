@@ -122,11 +122,37 @@ func displayName(name string) error {
 	return nil
 }
 
-// RegisterOwners adds owner.create, owner.update, owner.delete, owner.disable, owner.enable,
+// RegisterOwners adds owner.defaults.get and owner.defaults.set, owner.create, owner.update, owner.delete, owner.disable, owner.enable,
 // owner.limits.set, and the owner account ops.
 //
 // A limit change reaches the owner's running vhosts at once: see applyOwnerLimits.
 func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
+	r.Register(agent.Op{Name: "owner.defaults.get", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		l, err := store.DefaultOwnerLimits(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return limitsView(l), nil
+	}})
+	// Only owners created afterwards get changed defaults; existing owners keep their limits.
+	r.Register(agent.Op{Name: "owner.defaults.set", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[LimitsArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		current, err := store.DefaultOwnerLimits(ctx)
+		if err != nil {
+			return nil, err
+		}
+		l, err := args.apply(current)
+		if err != nil {
+			return nil, err
+		}
+		if err := store.SetDefaultOwnerLimits(ctx, l); err != nil {
+			return nil, err
+		}
+		return limitsView(l), nil
+	}})
 	r.Register(agent.Op{Name: "owner.create", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerCreateArgs](c)
 		if err != nil {
@@ -135,7 +161,11 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		if err := displayName(args.Name); err != nil {
 			return nil, err
 		}
-		limits, err := args.Limits.apply(state.DefaultLimits())
+		defaults, err := store.DefaultOwnerLimits(ctx)
+		if err != nil {
+			return nil, err
+		}
+		limits, err := args.Limits.apply(defaults)
 		if err != nil {
 			return nil, err
 		}

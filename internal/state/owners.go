@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -40,6 +41,38 @@ func DefaultLimits() Limits {
 		MaxUserConnections: 20,
 		MaxCronJobs:        5,
 	}
+}
+
+const metaDefaultLimits = "default_limits"
+
+// DefaultOwnerLimits returns the limits a new owner gets: the saved defaults, or
+// DefaultLimits before any are saved. A limit missing from what was saved, such as one added
+// since, keeps its value from DefaultLimits.
+func (s *Store) DefaultOwnerLimits(ctx context.Context) (Limits, error) {
+	l := DefaultLimits()
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM agent_meta WHERE key = ?`, metaDefaultLimits).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return l, nil
+	}
+	if err != nil {
+		return Limits{}, err
+	}
+	if err := json.Unmarshal([]byte(v), &l); err != nil {
+		return Limits{}, fmt.Errorf("saved default limits: %w", err)
+	}
+	return l, nil
+}
+
+// SetDefaultOwnerLimits saves the limits new owners get. Existing owners keep theirs.
+func (s *Store) SetDefaultOwnerLimits(ctx context.Context, l Limits) error {
+	v, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO agent_meta (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, metaDefaultLimits, string(v))
+	return err
 }
 
 // Owner is a customer who owns vhosts.
