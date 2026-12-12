@@ -147,18 +147,18 @@ func followOps(h *harness, prefix string) []string {
 func TestFollowLimit(t *testing.T) {
 	var f follows
 	for i := range maxFollows {
-		if !f.take(7) {
+		if !f.take(7, maxFollows) {
 			t.Fatalf("follow %d refused", i+1)
 		}
 	}
-	if f.take(7) {
+	if f.take(7, maxFollows) {
 		t.Error("one follow too many was allowed")
 	}
-	if !f.take(8) {
+	if !f.take(8, maxFollows) {
 		t.Error("another user's follow was refused")
 	}
 	f.give(7)
-	if !f.take(7) {
+	if !f.take(7, maxFollows) {
 		t.Error("a freed follow was not given again")
 	}
 }

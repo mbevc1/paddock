@@ -3,14 +3,12 @@ package web
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
-	"github.com/mbevc1/paddock/internal/web/store"
 )
 
 const (
@@ -22,19 +20,19 @@ const (
 	maxFollows = 4
 )
 
-// follows counts each user's open follow streams.
+// follows counts each user's open streams of one kind.
 type follows struct {
 	mu   sync.Mutex
 	open map[int64]int
 }
 
-func (f *follows) take(user int64) bool {
+func (f *follows) take(user int64, limit int) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.open == nil {
 		f.open = map[int64]int{}
 	}
-	if f.open[user] >= maxFollows {
+	if f.open[user] >= limit {
 		return false
 	}
 	f.open[user]++
@@ -67,7 +65,7 @@ func (s *Server) followStream(w http.ResponseWriter, r *http.Request, cursor str
 		return
 	}
 	id := identityFrom(r)
-	if !s.follows.take(id.User.ID) {
+	if !s.follows.take(id.User.ID, maxFollows) {
 		http.Error(w, "too many logs followed at once", http.StatusTooManyRequests)
 		return
 	}
@@ -96,10 +94,10 @@ func (s *Server) followStream(w http.ResponseWriter, r *http.Request, cursor str
 	}
 	// poll reads once and sends what it found; false ends the stream.
 	poll := func(first bool) bool {
-		if _, err := s.store.GetSession(r.Context(), id.Session.TokenHash); errors.Is(err, store.ErrNotFound) {
-			send("end", "", "Signed out.")
+		if live, err := s.sessionLive(r.Context(), id.Session); err != nil {
 			return false
-		} else if err != nil {
+		} else if !live {
+			send("end", "", "Signed out.")
 			return false
 		}
 		got, err := read(r.Context(), cursor, first)
