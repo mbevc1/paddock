@@ -85,7 +85,7 @@ func (s *Server) backupsPage(w http.ResponseWriter, r *http.Request) {
 	if !s.adminRead(w, r, "backup.status", struct{}{}, &st) {
 		return
 	}
-	s.render(w, r, http.StatusOK, "backups.html", Page{Title: "Backups", Data: backupsData(st), Error: r.URL.Query().Get("error")})
+	s.render(w, r, http.StatusOK, "backups.html", Page{Title: "Backups", Data: backupsData(st), Error: queryMessage(r, "error")})
 }
 
 func (s *Server) changeBackups(w http.ResponseWriter, r *http.Request) {

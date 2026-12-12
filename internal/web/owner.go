@@ -101,12 +101,7 @@ func (s *Server) agentFailed(w http.ResponseWriter, r *http.Request, back string
 }
 
 func redirectError(w http.ResponseWriter, r *http.Request, path, msg string) {
-	target := safeNext(path)
-	sep := "?"
-	if strings.Contains(target, "?") {
-		sep = "&"
-	}
-	http.Redirect(w, r, target+sep+"error="+url.QueryEscape(msg), http.StatusSeeOther) // #nosec G710 -- safeNext keeps the target a local path.
+	http.Redirect(w, r, withMessage(safeNext(path), "error", msg), http.StatusSeeOther) // #nosec G710 -- safeNext keeps the target a local path.
 }
 
 // startJob runs a long agent operation and shows its progress page.
@@ -328,7 +323,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		d.Counts.BackupsOK = true
 		d.Counts.BackupsFailed, _ = backupProblems(backups)
 	}
-	s.render(w, r, http.StatusOK, "dashboard.html", Page{Title: "Dashboard", Data: d, Error: r.URL.Query().Get("error")})
+	s.render(w, r, http.StatusOK, "dashboard.html", Page{Title: "Dashboard", Data: d, Error: queryMessage(r, "error")})
 }
 
 // VhostsData is the vhosts list; Status is the status it is filtered by, or empty. AdminView
@@ -528,7 +523,7 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 	d.Pager.Label, d.Pager.Noun, d.Pager.One = "Vhost pages", "vhosts", "vhost"
 	start := d.Pager.Offset(vhostPageSize)
 	d.Vhosts = matched[start:min(start+vhostPageSize, len(matched))]
-	s.render(w, r, http.StatusOK, "vhosts.html", Page{Title: "Vhosts", Data: d, Error: r.URL.Query().Get("error")})
+	s.render(w, r, http.StatusOK, "vhosts.html", Page{Title: "Vhosts", Data: d, Error: queryMessage(r, "error")})
 }
 
 // NewVhostData is what the create form offers: the PHP versions a new vhost may use, oldest
@@ -574,7 +569,7 @@ func (s *Server) newVhostPage(w http.ResponseWriter, r *http.Request) {
 			d.DefaultPHP = d.PHPVersions[n-1]
 		}
 	}
-	s.render(w, r, http.StatusOK, "vhost_new.html", Page{Title: "New vhost", Data: d, Error: r.URL.Query().Get("error")})
+	s.render(w, r, http.StatusOK, "vhost_new.html", Page{Title: "New vhost", Data: d, Error: queryMessage(r, "error")})
 }
 
 // offeredPHP returns the installed versions a new vhost may use, in release order: those not
@@ -684,7 +679,7 @@ func (s *Server) vhostPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, "vhost.html", Page{Title: data.Vhost.Primary, Data: data, Error: r.URL.Query().Get("error")})
+	s.render(w, r, http.StatusOK, "vhost.html", Page{Title: data.Vhost.Primary, Data: data, Error: queryMessage(r, "error")})
 }
 
 // VhostPageData is what the vhost page shows; Secret carries a password shown once.

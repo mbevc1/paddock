@@ -27,7 +27,7 @@ func TestJobPollKeepsTheListFilter(t *testing.T) {
 	b.header = http.Header{"Hx-Request": {"true"}}
 	rec := b.do("GET", "/jobs/0123456789abcdef0123456789abcdef?next="+next, nil)
 	b.header = nil
-	if got := rec.Header().Get("HX-Redirect"); got != "/vhosts?page=2&status=active&flash=Done." {
+	if got := rec.Header().Get("HX-Redirect"); !strings.HasPrefix(got, "/vhosts?page=2&status=active&flash=Done.&flash_sig=") {
 		t.Errorf("HX-Redirect = %q", got)
 	}
 	wantRedirect(t, b.do("GET", "/jobs/0123456789abcdef0123456789abcdef?next="+next, nil), "/vhosts?page=2&status=active&flash=Done.")
