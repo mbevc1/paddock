@@ -154,5 +154,9 @@ func (s *Server) openPMA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	// The page posts the token to phpMyAdmin's host, whose sign-on script takes it only with the
+	// panel's Origin. Under the panel's same-origin policy browsers send Origin: null on a post to
+	// another host; strict-origin sends the origin, and as Referer no more than that.
+	w.Header().Set("Referrer-Policy", "strict-origin")
 	s.render(w, r, http.StatusOK, "pma_go.html", Page{Title: "Opening phpMyAdmin", Data: PMAGoData{Hostname: l.Hostname, Token: token, VhostID: id}})
 }
