@@ -2238,7 +2238,8 @@ func TestVhostPageChangesTheSFTPPassword(t *testing.T) {
 	h, b := vhostBrowser(t)
 	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
 	if !strings.Contains(body, `<form method="post" action="/vhosts/v00006/access/password" class="inline">`) ||
-		!strings.Contains(body, `<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>`) {
+		!strings.Contains(body, `<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+    <label class="check"><input type="checkbox" name="generate"> Generate a password</label>`) {
 		t.Fatal("the vhost page lacks the SFTP password form")
 	}
 	if !strings.Contains(body, `One <a href="/sftp">owner SFTP account</a> can also reach all your vhosts at once.`) {

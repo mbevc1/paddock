@@ -12,7 +12,7 @@
 <p class="meta"><code>{{$v.ID}}</code> · {{with $v.Redirect}}Redirect {{.Code}}{{else}}PHP {{$v.PHPVersion}}{{end}} · {{if eq $v.SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{$v.Status}}">{{$v.Status}}</span>{{end}}{{if eq $v.SuspendedBy "admin"}} <span class="muted">Suspended by an admin.</span>{{end}}</p>
 
 {{with .Data.Secret}}
-{{template "one-time-password" (oneTimePassword "New password" .User .Password "Shown only once.")}}
+{{template "one-time-password" .}}
 {{end}}
 
 {{with $v.Redirect}}
@@ -245,11 +245,12 @@
   <h3>Password</h3>
   <form method="post" action="/vhosts/{{$v.ID}}/access/password" class="inline">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
-    <label>New password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+    <label>New password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+    <label class="check"><input type="checkbox" name="generate"> Generate a password</label>
     {{template "confirm-field" $p}}
     <button type="submit" class="secondary">Change password</button>
   </form>
-  <p class="muted">12 or more characters. An account with only keys starts taking the password too.</p>
+  <p class="muted">12 or more characters, or tick Generate for a random one shown once. An account with only keys starts taking the password too.</p>
   {{end}}
   <h3>SSH keys</h3>
   <ul class="items">{{range .Keys}}<li><code>{{.Fingerprint}}</code>
@@ -275,6 +276,7 @@
   <form method="post" action="/vhosts/{{$v.ID}}/access" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label>Password <input name="password" type="password" autocomplete="new-password" minlength="12"></label>
+    <label class="check"><input type="checkbox" name="generate"> Generate a password</label>
     <label>Public key <textarea name="key" rows="2"></textarea></label>
     {{template "confirm-field" .}}
     <button type="submit">Create account</button>

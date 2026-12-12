@@ -125,31 +125,44 @@ type JobData struct {
 	Next string
 	Job  agent.JobView
 	Done bool
+	// Keep holds the page when the job succeeds, for a password shown on it.
+	Keep   bool
+	Secret *OneTimePassword
+	// Polled marks the page's own refresh, which also updates the heading of a kept page.
+	Polled bool
 }
 
-func (s *Server) jobPage(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+// jobData reads job id; on failure it has answered the request.
+func (s *Server) jobData(w http.ResponseWriter, r *http.Request, id, next string) (JobData, bool) {
 	if !jobIDPattern.MatchString(id) {
 		http.NotFound(w, r)
-		return
+		return JobData{}, false
 	}
-	next := safeNext(r.URL.Query().Get("next"))
 	var v agent.JobView
 	if err := s.agentCall(r, "job.get", map[string]string{"job_id": id}, &v); err != nil {
 		s.agentFailed(w, r, next, err)
+		return JobData{}, false
+	}
+	return JobData{ID: id, Next: next, Job: v, Done: v.Status == state.JobSucceeded || v.Status == state.JobFailed}, true
+}
+
+func (s *Server) jobPage(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.jobData(w, r, r.PathValue("id"), safeNext(r.URL.Query().Get("next")))
+	if !ok {
 		return
 	}
-	done := v.Status == state.JobSucceeded || v.Status == state.JobFailed
-	if v.Status == state.JobSucceeded {
+	d.Keep = r.URL.Query().Get("keep") == "1"
+	d.Polled = r.Header.Get("HX-Request") == "true"
+	if d.Job.Status == state.JobSucceeded && !d.Keep {
 		// A job that finished before its page first loaded goes straight back, as one the
 		// page's poll sees finish does.
 		if r.Header.Get("HX-Request") != "true" {
-			redirectFlash(w, r, next, "Done.")
+			redirectFlash(w, r, d.Next, "Done.")
 			return
 		}
-		w.Header().Set("HX-Redirect", withFlash(next, "Done."))
+		w.Header().Set("HX-Redirect", withFlash(d.Next, "Done."))
 	}
-	s.render(w, r, http.StatusOK, "job.html", Page{Title: "Working", Data: JobData{ID: id, Next: next, Job: v, Done: done}})
+	s.render(w, r, http.StatusOK, "job.html", Page{Title: "Working", Data: d})
 }
 
 // DashboardData is what the dashboard shows.
@@ -678,7 +691,7 @@ func (s *Server) vhostPage(w http.ResponseWriter, r *http.Request) {
 type VhostPageData struct {
 	Vhost       ops.VhostDetail
 	PHPVersions []string
-	Secret      *ops.DBCredentials
+	Secret      *OneTimePassword
 	// SSHHost is where SFTP clients connect: the panel's hostname, which names this server.
 	SSHHost  string
 	HostKeys []ops.HostKeyView
@@ -929,13 +942,17 @@ func (s *Server) deleteDBUser(w http.ResponseWriter, r *http.Request) {
 	s.simpleAction(w, r, "dbuser.delete", ops.DBArgs{VhostID: r.PathValue("id"), Suffix: r.PathValue("suffix")}, "DB user deleted.")
 }
 
+func dbSecret(c ops.DBCredentials) OneTimePassword {
+	return OneTimePassword{Title: "New password", User: c.User, Password: c.Password, Note: "Shown only once."}
+}
+
 // showSecret renders the vhost page with a password the user sees only once.
-func (s *Server) showSecret(w http.ResponseWriter, r *http.Request, creds ops.DBCredentials, flash string) {
+func (s *Server) showSecret(w http.ResponseWriter, r *http.Request, secret OneTimePassword, flash string) {
 	data, ok := s.vhostPageData(w, r)
 	if !ok {
 		return
 	}
-	data.Secret = &creds
+	data.Secret = &secret
 	s.render(w, r, http.StatusOK, "vhost.html", Page{Title: data.Vhost.Primary, Flash: flash, Data: data})
 }
 
@@ -946,7 +963,7 @@ func (s *Server) createDBUser(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, vhostPath(r), err)
 		return
 	}
-	s.showSecret(w, r, creds, "DB user created. Copy the password now; it is shown only once.")
+	s.showSecret(w, r, dbSecret(creds), "DB user created. Copy the password now; it is shown only once.")
 }
 
 func (s *Server) resetDBPassword(w http.ResponseWriter, r *http.Request) {
@@ -955,15 +972,25 @@ func (s *Server) resetDBPassword(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, vhostPath(r), err)
 		return
 	}
-	s.showSecret(w, r, creds, "New password set. Copy it now; it is shown only once.")
+	s.showSecret(w, r, dbSecret(creds), "New password set. Copy it now; it is shown only once.")
 }
 
 func (s *Server) createAccess(w http.ResponseWriter, r *http.Request) {
-	args := ops.AccessCreateArgs{VhostID: r.PathValue("id"), Password: r.PostFormValue("password")}
+	password, generated, err := sftpPassword(r, false)
+	if err != nil {
+		s.sftpPasswordFailed(w, r, vhostPath(r), err)
+		return
+	}
+	args := ops.AccessCreateArgs{VhostID: r.PathValue("id"), Password: password}
 	if k := strings.TrimSpace(r.PostFormValue("key")); k != "" {
 		args.Keys = []string{k}
 	}
-	s.startJob(w, r, "access.create", args, vhostPath(r), vhostPath(r))
+	if !generated {
+		s.startJob(w, r, "access.create", args, vhostPath(r), vhostPath(r))
+		return
+	}
+	s.startJobShowingPassword(w, r, "access.create", args, vhostPath(r), vhostPath(r),
+		OneTimePassword{Title: "SFTP password", User: args.VhostID, Password: password, Note: "Shown only once. It works once the account is created."})
 }
 
 func (s *Server) deleteAccess(w http.ResponseWriter, r *http.Request) {
@@ -971,8 +998,21 @@ func (s *Server) deleteAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setAccessPassword(w http.ResponseWriter, r *http.Request) {
-	args := ops.AccessPasswordArgs{VhostID: r.PathValue("id"), Password: r.PostFormValue("password")}
-	s.simpleAction(w, r, "access.password", args, "SFTP password changed.")
+	password, generated, err := sftpPassword(r, true)
+	if err != nil {
+		s.sftpPasswordFailed(w, r, vhostPath(r), err)
+		return
+	}
+	args := ops.AccessPasswordArgs{VhostID: r.PathValue("id"), Password: password}
+	if !generated {
+		s.simpleAction(w, r, "access.password", args, "SFTP password changed.")
+		return
+	}
+	if err := s.agentCall(r, "access.password", args, nil); err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	s.showSecret(w, r, OneTimePassword{Title: "New SFTP password", User: args.VhostID, Password: password, Note: "Shown only once."}, "SFTP password changed.")
 }
 
 func (s *Server) addKey(w http.ResponseWriter, r *http.Request) {

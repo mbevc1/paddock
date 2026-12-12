@@ -323,6 +323,8 @@ type OwnerData struct {
 	Vhosts      []ops.VhostView
 	PHPVersions []string
 	Reset       *PasswordReset
+	// SFTPSecret is the owner's SFTP account's generated password, shown once.
+	SFTPSecret *OneTimePassword
 	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
 	Backups map[string]ops.BackupItemView
 	// Certs holds each vhost's certificate by vhost ID; nil when they could not be read.

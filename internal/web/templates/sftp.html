@@ -1,5 +1,6 @@
 {{define "content"}}
 <h1>SFTP account</h1>
 <p>One SFTP login for all your vhosts: each is a folder named after its primary domain. What you upload belongs to that vhost's site, as if its own account had uploaded it. There is no shell access.</p>
+{{with .Data.Secret}}{{template "one-time-password" .}}{{end}}
 <section>{{template "sftp-account" (sftpSection . .Data "/sftp" true)}}</section>
 {{end}}
