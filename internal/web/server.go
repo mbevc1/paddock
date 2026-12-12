@@ -57,6 +57,11 @@ type Server struct {
 	followEvery, followFor time.Duration
 	// notifyStreams counts each user's open notification streams.
 	notifyStreams follows
+	// downloads counts each user's downloads in progress, each holding a file the agent opened.
+	downloads follows
+	// downloadStall is how long a download may wait on a client that reads nothing;
+	// downloadStallMax, shorter in tests.
+	downloadStall time.Duration
 	// notifyCheck and notifyFor are sseKeepAlive and notifyMax, shorter in tests.
 	notifyCheck, notifyFor time.Duration
 	// bodyTimeout bounds reading a request's form; shorter in tests.
@@ -103,6 +108,7 @@ func New(cfg Config, d Deps) (*Server, error) {
 	s.hub = newHub()
 	s.followEvery, s.followFor = followInterval, followMax
 	s.notifyCheck, s.notifyFor = sseKeepAlive, notifyMax
+	s.downloadStall = downloadStallMax
 	s.bodyTimeout = bodyReadTimeout
 	pages, err := parsePages()
 	if err != nil {
