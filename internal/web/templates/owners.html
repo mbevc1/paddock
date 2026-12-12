@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="page-head"><h1>Owners</h1></div>
 {{with .Data.NewPassword}}
-<section class="secret"><p>User <code>{{$.Data.NewUser}}</code>, password <code>{{.}}</code>. Shown only once.</p></section>
+{{template "one-time-password" (oneTimePassword "First password" $.Data.NewUser . "Shown only once.")}}
 {{end}}
 {{$d := .Data}}{{$manage := and (.Can "owner.manage") .Unlocked}}{{$act := and (.Can "impersonate") .Unlocked}}{{$actions := or $manage $act}}
 {{if and (or (.Can "owner.manage") (.Can "impersonate")) (not .Unlocked)}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to act as, disable or enable owners here.</p>{{end}}

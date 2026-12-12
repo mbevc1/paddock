@@ -12,10 +12,7 @@
 <p class="meta"><code>{{$v.ID}}</code> · {{with $v.Redirect}}Redirect {{.Code}}{{else}}PHP {{$v.PHPVersion}}{{end}} · {{if eq $v.SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{$v.Status}}">{{$v.Status}}</span>{{end}}{{if eq $v.SuspendedBy "admin"}} <span class="muted">Suspended by an admin.</span>{{end}}</p>
 
 {{with .Data.Secret}}
-<section class="secret">
-  <h2>New password</h2>
-  <p>User <code>{{.User}}</code>, password <code>{{.Password}}</code>. It is shown only once.</p>
-</section>
+{{template "one-time-password" (oneTimePassword "New password" .User .Password "Shown only once.")}}
 {{end}}
 
 {{with $v.Redirect}}

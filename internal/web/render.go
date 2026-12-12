@@ -114,6 +114,9 @@ var funcs = template.FuncMap{
 	},
 	"vhostTable":   func(p Page, l VhostList) VhostTable { return VhostTable{Page: p, VhostList: l} },
 	"limitsInputs": func(l ops.LimitsView, php []string) LimitsInputs { return LimitsInputs{Limits: l, PHPVersions: php} },
+	"oneTimePassword": func(title, user, password, note string) OneTimePassword {
+		return OneTimePassword{Title: title, User: user, Password: password, Note: note}
+	},
 	"ownerFilter": func(owners []VhostOwner, chosen string) OwnerFilter {
 		return OwnerFilter{Owners: owners, Chosen: chosen}
 	},

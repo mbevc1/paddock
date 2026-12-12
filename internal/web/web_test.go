@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1207,6 +1206,9 @@ func TestNewPasswordPageKeepsTheConnectionDetails(t *testing.T) {
 		return ops.DBCredentials{User: "v00006", Password: "s3cret-once"}, nil
 	})
 	body := b.do("POST", "/vhosts/v00006/dbpassword", url.Values{}).Body.String()
+	if got := shownPassword(t, body, "v00006"); got != "s3cret-once" {
+		t.Errorf("shown password %q", got)
+	}
 	for _, want := range []string{"s3cret-once", "sftp v00006@panel.example.com", "mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("new password page lacks %q", want)
@@ -1819,10 +1821,7 @@ func TestAdminResetsAnOwnerUsersPassword(t *testing.T) {
 	}
 
 	body := admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/password", alice.ID), url.Values{}).Body.String()
-	m := regexp.MustCompile(`User <code>alice</code>, new password <code>([^<]+)</code>`).FindStringSubmatch(body)
-	if m == nil {
-		t.Fatalf("the new password is not shown once:\n%s", body)
-	}
+	m := []string{"", shownPassword(t, body, "alice")}
 	got, err := h.store.GetUser(ctx, alice.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -1910,9 +1909,13 @@ func TestAdminChoosesWhetherToRequestANewPassword(t *testing.T) {
 	if got, _ := h.store.GetUser(ctx, alice.ID); got.MustChangePassword {
 		t.Error("a reset with the box unticked still asks for a new password")
 	}
-	admin.do("POST", "/admin/owners", url.Values{"name": {"Carol Co"}, "username": {"carol"}})
-	if carol, err := h.store.GetUserByName(ctx, "carol"); err != nil || carol.MustChangePassword {
+	generated := shownPassword(t, admin.do("POST", "/admin/owners", url.Values{"name": {"Carol Co"}, "username": {"carol"}}).Body.String(), "carol")
+	carol, err := h.store.GetUserByName(ctx, "carol")
+	if err != nil || carol.MustChangePassword {
 		t.Errorf("a new owner with the box unticked = %+v, %v", carol, err)
+	}
+	if ok, _, _ := auth.VerifyPassword(generated, carol.PasswordHash); !ok {
+		t.Error("the shown password is not carol's")
 	}
 }
 
@@ -1964,10 +1967,7 @@ func TestAdminSetPasswordMustBeChanged(t *testing.T) {
 	}
 
 	body := admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/password", alice.ID), url.Values{"request_reset": {"on"}}).Body.String()
-	m := regexp.MustCompile(`new password <code>([^<]+)</code>`).FindStringSubmatch(body)
-	if m == nil {
-		t.Fatal("no new password shown")
-	}
+	m := []string{"", shownPassword(t, body, "alice")}
 	b := h.browser()
 	wantRedirect(t, b.login("alice", m[1]), "/dashboard")
 	wantRedirect(t, b.do("GET", "/dashboard", nil), "/security")
