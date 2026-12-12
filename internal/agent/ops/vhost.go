@@ -121,6 +121,19 @@ func loadVhost(ctx context.Context, store *state.Store, actor *api.Actor, vhostI
 	return v, err
 }
 
+// notPanelHost refuses the panel's hostname among a vhost's domains.
+func (h *Host) notPanelHost(primary string, aliases []string) error {
+	if h.PanelHost == "" {
+		return nil
+	}
+	for _, d := range append([]string{primary}, aliases...) {
+		if d == h.PanelHost {
+			return api.Errorf(api.CodeInvalidArgument, "%s is the panel's hostname", d)
+		}
+	}
+	return nil
+}
+
 func canonicalDomains(primary string, aliases []string) (string, []string, error) {
 	p, err := validate.Domain(primary)
 	if err != nil {
@@ -277,6 +290,9 @@ func createVhostAs(ctx context.Context, store *state.Store, h *Host, actor *api.
 	}
 	primary, aliases, err := canonicalDomains(args.PrimaryDomain, args.Aliases)
 	if err != nil {
+		return "", err
+	}
+	if err := h.notPanelHost(primary, aliases); err != nil {
 		return "", err
 	}
 	limits, err := store.GetLimits(ctx, args.OwnerID)

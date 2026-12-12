@@ -62,6 +62,11 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	srv.RegisterJobGet()
 	ops.RegisterAdmin(srv.Registry, store, gate)
 	host := &ops.Host{Run: system.Exec{}, Files: render.Writer{}, FS: &ops.HostFS{}, Platform: plat, Log: log, Version: version}
+	if host.PanelHost, err = panelHostFrom(webEnvPath); err != nil {
+		log.Warn("the panel's hostname is unknown, so a vhost could take it", "file", webEnvPath, "err", err)
+	} else if v, err := store.VhostByDomain(ctx, host.PanelHost); err == nil {
+		log.Error("a vhost uses the panel's hostname and is sent its session cookies; remove that domain", "vhost", v.ID, "domain", host.PanelHost)
+	}
 	ops.RegisterOwners(srv.Registry, store, host)
 	ops.RegisterPHP(srv.Registry, store, host)
 	ops.RegisterVhosts(srv.Registry, store, host)

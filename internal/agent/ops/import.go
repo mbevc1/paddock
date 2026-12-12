@@ -216,6 +216,9 @@ func checkImport(ctx context.Context, store *state.Store, h *Host, limits state.
 	if err != nil {
 		return err
 	}
+	if err := h.notPanelHost(primary, aliases); err != nil {
+		return err
+	}
 	for _, d := range append([]string{primary}, aliases...) {
 		if _, err := store.VhostByDomain(ctx, d); err == nil {
 			return api.Errorf(api.CodeConflict, "domain %s is already in use on this server", d)
