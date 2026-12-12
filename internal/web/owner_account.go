@@ -7,6 +7,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/validate"
 )
 
 const sftpPath = "/sftp"
@@ -44,6 +45,8 @@ type OwnerAccountData struct {
 	// LibraryBackups are the library's finished backups, newest first; nil when they could not
 	// be listed.
 	LibraryBackups []LibraryBackup
+	// Secret is a generated password, shown once.
+	Secret *OneTimePassword
 }
 
 // LibraryBackup is one finished backup of a library, by its folder name.
@@ -149,11 +152,26 @@ func (s *Server) createOwnerAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	args := ops.OwnerAccountArgs{OwnerID: oid, Password: r.PostFormValue("password")}
+	password, generated, err := sftpPassword(r, false)
+	if err != nil {
+		s.sftpPasswordFailed(w, r, back, err)
+		return
+	}
+	args := ops.OwnerAccountArgs{OwnerID: oid, Password: password}
 	if k := strings.TrimSpace(r.PostFormValue("key")); k != "" {
 		args.Keys = []string{k}
 	}
-	s.startJob(w, r, "owner.account.create", args, back, back)
+	if !generated {
+		s.startJob(w, r, "owner.account.create", args, back, back)
+		return
+	}
+	account, _, err := validate.OwnerAccount(oid)
+	if err != nil {
+		redirectError(w, r, back, err.Error())
+		return
+	}
+	s.startJobShowingPassword(w, r, "owner.account.create", args, back, back,
+		OneTimePassword{Title: "SFTP password", User: account, Password: password, Note: "Shown only once. It works once the account is created."})
 }
 
 func (s *Server) deleteOwnerAccount(w http.ResponseWriter, r *http.Request) {
@@ -181,7 +199,43 @@ func (s *Server) setOwnerAccountPassword(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	s.ownerAccountAction(w, r, back, "owner.account.password", ops.OwnerAccountArgs{OwnerID: oid, Password: r.PostFormValue("password")}, "SFTP password changed.")
+	password, generated, err := sftpPassword(r, true)
+	if err != nil {
+		s.sftpPasswordFailed(w, r, back, err)
+		return
+	}
+	args := ops.OwnerAccountArgs{OwnerID: oid, Password: password}
+	if !generated {
+		s.ownerAccountAction(w, r, back, "owner.account.password", args, "SFTP password changed.")
+		return
+	}
+	if err := s.agentCall(r, "owner.account.password", args, nil); err != nil {
+		s.agentFailed(w, r, back, err)
+		return
+	}
+	account, _, err := validate.OwnerAccount(oid)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	secret := &OneTimePassword{Title: "New SFTP password", User: account, Password: password, Note: "Shown only once."}
+	const flash = "SFTP password changed."
+	if back != sftpPath {
+		d, ok := s.ownerData(w, r, oid)
+		if !ok {
+			return
+		}
+		d.SFTPSecret = secret
+		s.render(w, r, http.StatusOK, "owner.html", Page{Title: d.Owner.Name, Flash: flash, Data: d})
+		return
+	}
+	d, err := s.ownerAccountData(r, oid)
+	if err != nil {
+		s.agentFailed(w, r, "/dashboard", err)
+		return
+	}
+	d.Secret = secret
+	s.render(w, r, http.StatusOK, "sftp.html", Page{Title: "SFTP account", Flash: flash, Data: d})
 }
 
 func (s *Server) addOwnerAccountKey(w http.ResponseWriter, r *http.Request) {

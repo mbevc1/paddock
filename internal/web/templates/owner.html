@@ -7,6 +7,7 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Act as owner</button>
   </form></div>{{end}}
 </div>
+{{with .Data.SFTPSecret}}{{template "one-time-password" .}}{{end}}
 {{with .Data.Reset}}
 {{template "one-time-password" (oneTimePassword "New password" .Username .Password "Shown only once. The user's sessions were ended.")}}
 {{end}}
