@@ -33,12 +33,14 @@ This page is an overview. [`plan.md`](plan.md) is the specification and has the 
 
 1. The owner submits a form. The web checks the session, the CSRF token and the route's permission. For risky actions it asks for the password or a TOTP code when the last check is older than 5 minutes.
 2. The web sends a typed request, one line of JSON, to `/run/paddock/agent.sock`.
-3. The agent checks the caller's UID, refuses calls made as a disabled owner, checks the owner's limits in `state.db`, and for admin operations a fresh admin TOTP code or an open admin window: 10 minutes after an accepted code, or up to 24 hours when root opens it from the command line. An admin working on an owner's resources must be an enabled admin in `state.db`, and needs the same code or window for anything that changes them or hands out their files.
+3. The agent checks the caller's UID, refuses calls made as a disabled owner, checks the owner's limits in `state.db`, and for admin operations a fresh admin TOTP code or an open admin window: 10 minutes after an accepted code, or up to 24 hours when root opens it from the command line. After a wrong code it waits before it checks another for that admin, from 1 second doubling to 15 minutes, so codes cannot be guessed at speed through the panel or by a compromised web process. An admin working on an owner's resources must be an enabled admin in `state.db`, and needs the same code or window for anything that changes them or hands out their files.
 4. The agent validates every name and path, renders the config to a temp file in the target directory, and tests it with `apachectl configtest`, `php-fpm -t` or `systemd-analyze verify`.
 5. The agent renames the file into place and reloads. If the reload fails, it restores the previous file and reloads again.
 6. The agent writes an audit entry. Long work runs as a job, and the panel polls it with `job.get`.
 
 The web holds no root privileges and writes no host config. A compromised web process can act as any owner within that owner's limits, but it cannot run admin operations without an admin's TOTP code or an open admin window, and it cannot change the host outside the agent's operations.
+
+No vhost may use the panel's hostname, which the agent reads from `PADDOCK_HOSTNAME` in `/etc/paddock/web.env`, a file only root writes. Browsers send a host's cookies to every port of it, so a site on the panel's hostname would be sent the panel's session cookies.
 
 ## Isolation between vhosts
 
@@ -71,7 +73,7 @@ The account can also hold a library at `lib/`: PHP code that several of the owne
 
 ## phpMyAdmin
 
-An admin enables phpMyAdmin at a hostname of its own, `db.<panel host>` by default. It runs like a vhost, as user `paddock-pma` on `127.64.0.0:81`. When an owner opens it from a vhost, the agent creates a temporary MariaDB account, `pma_<12 hex>`, that holds grants on that vhost's databases only and expires after 2 hours. The panel hands the browser a single-use token, and phpMyAdmin redeems it over the web's sign-on socket, so the password never reaches the browser.
+An admin enables phpMyAdmin at a hostname of its own, `db.<panel host>` by default. It runs like a vhost, as user `paddock-pma` on `127.64.0.0:81`. When an owner opens it from a vhost, the agent creates a temporary MariaDB account, `pma_<12 hex>`, that holds grants on that vhost's databases only and expires after 2 hours. The panel hands the browser a single-use token, and phpMyAdmin redeems it over the web's sign-on socket, so the password never reaches the browser. The sign-on script takes a token only from a request whose `Origin` is the panel's hostname, so a page elsewhere cannot sign a visitor in to an account of its choosing.
 
 The agent downloads phpMyAdmin releases from phpmyadmin.net and checks each tarball's signature with `gpgv` against the keyring in the RPM.
 

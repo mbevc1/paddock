@@ -97,6 +97,26 @@ sudo dnf upgrade paddock
 
 The upgrade restarts `paddock-agent` and `paddock-web`, and database migrations run at start.
 
+**Panel memory.** `paddock-web.service` caps the panel at `MemoryMax=768M`, with `MemoryHigh=512M` (above which the kernel reclaims its memory hard) and `TasksMax=512`. To change them, add a drop-in, which upgrades leave alone, then restart the panel and check the value:
+
+```bash
+sudo systemctl edit paddock-web
+```
+
+```ini
+[Service]
+MemoryHigh=768M
+MemoryMax=1G
+```
+
+```bash
+sudo systemctl restart paddock-web
+```
+
+```bash
+systemctl show paddock-web -p MemoryMax
+```
+
 The package does not update host configuration such as the Apache, SSH and MariaDB files; the bootstrap script does. To apply what a new release changes there, fetch that release's script, check it and rerun it with the arguments you installed with. A copy kept from an earlier install runs the checks and steps of the release it came from, which may refuse what a newer release created, so fetch it again each time:
 
 ```bash
