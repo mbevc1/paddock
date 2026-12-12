@@ -164,9 +164,9 @@ func newIdentity(se store.Session, u store.User) *Identity {
 	return id
 }
 
-// loadIdentity returns the request's live session, or nil. Expired or orphaned sessions are
-// deleted.
-func (s *Server) loadIdentity(r *http.Request) (*Identity, error) {
+// loadIdentity returns the request's live session, or nil, and records the activity when touch
+// is set. Expired or orphaned sessions are deleted.
+func (s *Server) loadIdentity(r *http.Request, touch bool) (*Identity, error) {
 	c, err := r.Cookie(cookieName)
 	if errors.Is(err, http.ErrNoCookie) {
 		return nil, nil
@@ -194,14 +194,10 @@ func (s *Server) loadIdentity(r *http.Request) (*Identity, error) {
 		return nil, err
 	}
 	now := s.now()
-	idle := ownerIdle
-	if u.Role == store.RoleAdmin {
-		idle = adminIdle
-	}
-	if now.Sub(se.LastSeen) > idle || now.Sub(se.CreatedAt) > absoluteLife {
+	if s.expired(se, u) {
 		return nil, s.store.DeleteSession(ctx, hash)
 	}
-	if now.Sub(se.LastSeen) > touchInterval {
+	if touch && now.Sub(se.LastSeen) > touchInterval {
 		if err := s.store.TouchSession(ctx, hash, now); err != nil {
 			return nil, err
 		}
@@ -210,13 +206,42 @@ func (s *Server) loadIdentity(r *http.Request) (*Identity, error) {
 	return newIdentity(se, u), nil
 }
 
+func (s *Server) expired(se store.Session, u store.User) bool {
+	idle := ownerIdle
+	if u.Role == store.RoleAdmin {
+		idle = adminIdle
+	}
+	now := s.now()
+	return now.Sub(se.LastSeen) > idle || now.Sub(se.CreatedAt) > absoluteLife
+}
+
+// sessionLive reports whether the session a stream was opened with is still one guard would
+// accept, as the same user and acting as the same owner.
+func (s *Server) sessionLive(ctx context.Context, opened store.Session) (bool, error) {
+	se, err := s.store.GetSession(ctx, opened.TokenHash)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	u, err := s.store.GetUser(ctx, se.UserID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return se.UserID == opened.UserID && se.Impersonating == opened.Impersonating && !u.Disabled && !s.expired(se, u), nil
+}
+
 var stateChanging = map[string]bool{http.MethodPost: true, http.MethodPut: true, http.MethodPatch: true, http.MethodDelete: true}
 
 // guard wraps a route: it identifies the user, enforces the route's permission, checks
 // Origin and the CSRF token on state-changing requests, and asks for step-up when needed.
 func (s *Server) guard(rt Route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, err := s.loadIdentity(r)
+		id, err := s.loadIdentity(r, !rt.Passive)
 		if err != nil {
 			s.serverError(w, r, err)
 			return

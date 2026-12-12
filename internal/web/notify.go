@@ -15,9 +15,14 @@ import (
 )
 
 const (
-	eventsCursorKey  = "events.cursor"
-	eventsPageSize   = 100
-	sseKeepAlive     = 25 * time.Second
+	eventsCursorKey = "events.cursor"
+	eventsPageSize  = 100
+	sseKeepAlive    = 25 * time.Second
+	// notifyMax ends a notification stream, so each tab passes guard again at least this often;
+	// the browser reconnects by itself.
+	notifyMax = 30 * time.Minute
+	// maxNotifyStreams bounds one user's open notification streams, one per tab.
+	maxNotifyStreams = 8
 	notificationsMax = 50
 )
 
@@ -162,7 +167,7 @@ func (s *Server) pollOnce(ctx context.Context) error {
 
 func (s *Server) notificationRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/notifications", Perm: PermSelf, Handler: s.notificationsPage})
-	rt.Handle(Route{Method: "GET", Pattern: "/notifications/stream", Perm: PermSelf, Handler: s.notificationStream})
+	rt.Handle(Route{Method: "GET", Pattern: "/notifications/stream", Perm: PermSelf, Passive: true, Handler: s.notificationStream})
 	rt.Handle(Route{Method: "POST", Pattern: "/notifications/read", Perm: PermSelf, Handler: s.markRead})
 }
 
@@ -198,20 +203,33 @@ func (s *Server) notificationStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	userID := identityFrom(r).User.ID
+	id := identityFrom(r)
+	userID := id.User.ID
+	if !s.notifyStreams.take(userID, maxNotifyStreams) {
+		http.Error(w, "too many notification streams", http.StatusTooManyRequests)
+		return
+	}
+	defer s.notifyStreams.give(userID)
 	ch := s.hub.subscribe(userID)
 	defer s.hub.unsubscribe(userID, ch)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
-	keep := time.NewTicker(sseKeepAlive)
+	keep := time.NewTicker(s.notifyCheck)
 	defer keep.Stop()
+	end := time.NewTimer(s.notifyFor)
+	defer end.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-end.C:
+			return
 		case <-keep.C:
+			if live, err := s.sessionLive(r.Context(), id.Session); err != nil || !live {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
 				return
 			}

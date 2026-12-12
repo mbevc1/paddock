@@ -84,7 +84,7 @@ func (s *Server) authRoutes(rt *Router) {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	id, err := s.loadIdentity(r)
+	id, err := s.loadIdentity(r, true)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -170,8 +170,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if needsSecond {
-		// The second factor still decides; the IP limiter key is kept until it passes.
-		s.limiter.Succeed(keys[1])
+		// Both limiter keys stay until the second factor passes, so knowing the password
+		// does not reset the wait between code guesses.
 		http.Redirect(w, r, withNext("/login/totp", loginNext(r)), http.StatusSeeOther)
 		return
 	}

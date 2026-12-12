@@ -17,7 +17,10 @@ type Route struct {
 	StepUp bool
 	// Secret marks a step-up route whose form holds a password or code: the confirm page
 	// carries none of its fields and does not repeat it.
-	Secret  bool
+	Secret bool
+	// Passive marks a request the browser makes on its own, such as a stream reconnecting: it
+	// does not count as activity, so an open tab cannot keep an idle session alive.
+	Passive bool
 	Handler http.HandlerFunc
 }
 

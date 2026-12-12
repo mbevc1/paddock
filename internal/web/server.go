@@ -55,6 +55,10 @@ type Server struct {
 	follows follows
 	// followEvery and followFor are followInterval and followMax, shorter in tests.
 	followEvery, followFor time.Duration
+	// notifyStreams counts each user's open notification streams.
+	notifyStreams follows
+	// notifyCheck and notifyFor are sseKeepAlive and notifyMax, shorter in tests.
+	notifyCheck, notifyFor time.Duration
 	// bodyTimeout bounds reading a request's form; shorter in tests.
 	bodyTimeout time.Duration
 	handler     http.Handler
@@ -98,6 +102,7 @@ func New(cfg Config, d Deps) (*Server, error) {
 	s.signons = newSignons(s.now)
 	s.hub = newHub()
 	s.followEvery, s.followFor = followInterval, followMax
+	s.notifyCheck, s.notifyFor = sseKeepAlive, notifyMax
 	s.bodyTimeout = bodyReadTimeout
 	pages, err := parsePages()
 	if err != nil {
