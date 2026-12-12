@@ -168,6 +168,8 @@ type browser struct {
 	header http.Header
 	// theme is the theme cookie the panel last set, sent back like a browser would.
 	theme string
+	// addr is the client address, 192.0.2.10 when empty.
+	addr string
 }
 
 func (h *harness) browser() *browser { return &browser{h: h, origin: h.srv.origin} }
@@ -194,6 +196,9 @@ func (b *browser) do(method, path string, form url.Values) *httptest.ResponseRec
 	}
 	req := httptest.NewRequestWithContext(context.Background(), method, "https://panel.example.com:8443"+path, body)
 	req.RemoteAddr = "192.0.2.10:50000"
+	if b.addr != "" {
+		req.RemoteAddr = b.addr + ":50000"
+	}
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}

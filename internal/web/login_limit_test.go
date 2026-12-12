@@ -8,6 +8,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/mbevc1/paddock/internal/auth"
 )
 
 // Concurrent sign-ins from one address must not all reach the password check: the limiter
@@ -48,4 +51,40 @@ func TestConcurrentSignInsFromOneAddress(t *testing.T) {
 	if checked != 1 {
 		t.Errorf("%d of %d concurrent sign-ins reached the password check, want 1", checked, n)
 	}
+}
+
+// A right password with the second factor still to come must not clear the account's backoff,
+// or someone who knows the password could guess codes from address after address.
+func TestRightPasswordKeepsTheSecondFactorBackoff(t *testing.T) {
+	h := newHarness(t)
+	u := h.user("alice", "owner", 3)
+	secret, err := auth.NewTOTPSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.SetTOTPSecret(context.Background(), u.ID, secret); err != nil {
+		t.Fatal(err)
+	}
+	guess := func(addr string) {
+		t.Helper()
+		b := h.browser()
+		b.addr = addr
+		wantRedirect(t, b.login("alice", ownerPassword), "/login/totp")
+		if rec := b.do("POST", "/login/totp", url.Values{"code": {"000000"}}); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong code from %s: status %d", addr, rec.Code)
+		}
+	}
+	guess("198.51.100.1")
+	h.now = h.now.Add(time.Second)
+	guess("198.51.100.2")
+	h.now = h.now.Add(time.Second)
+
+	b := h.browser()
+	b.addr = "198.51.100.3"
+	if rec := b.login("alice", ownerPassword); !strings.Contains(rec.Body.String(), "Too many failed attempts") {
+		t.Errorf("third address one second after the second wrong code: status %d", rec.Code)
+	}
+	h.now = h.now.Add(time.Second)
+	wantRedirect(t, b.login("alice", ownerPassword), "/login/totp")
+	wantRedirect(t, b.do("POST", "/login/totp", url.Values{"code": {auth.TOTPCode(secret, auth.TOTPStep(h.now))}}), "/dashboard")
 }
