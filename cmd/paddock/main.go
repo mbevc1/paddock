@@ -38,6 +38,7 @@ func commands() []command {
 		{"db", "show, restart, upgrade or tune the database server (root)", runDB},
 		{"admin", "add an admin, reset an admin's TOTP, or reset a password (root)", runAdmin},
 		{"owner-account", "create or remove an owner's SFTP account (root)", runOwnerAccount},
+		{"owner-defaults", "show or change the limits new owners start with (root)", runOwnerDefaults},
 		{"agent-notify", "as root, ask the agent to activate certificates mod_md renewed", runAgentNotify},
 		{"transfer", "extract or create a site archive (run by the agent as a vhost's user)", runTransfer},
 		{"version", "print the version, commit and Go toolchain; -agent or -all for the running agent's (root)", runVersion},

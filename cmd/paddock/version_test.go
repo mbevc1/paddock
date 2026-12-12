@@ -56,13 +56,22 @@ func TestVersion(t *testing.T) {
 // serveAgent answers agent.version with b on a socket in a temporary directory.
 func serveAgent(t *testing.T, b api.Build) string {
 	t.Helper()
+	return serveOps(t, agent.Op{Name: "agent.version", Class: agent.ClassRoot, Handler: func(context.Context, *agent.Call) (any, error) { return b, nil }})
+}
+
+// serveOps answers the given operations, as root's agent would, on a socket in a temporary
+// directory.
+func serveOps(t *testing.T, ops ...agent.Op) string {
+	t.Helper()
 	store, err := state.Open(context.Background(), filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	reg := agent.NewRegistry()
-	reg.Register(agent.Op{Name: "agent.version", Class: agent.ClassRoot, Handler: func(context.Context, *agent.Call) (any, error) { return b, nil }})
+	for _, op := range ops {
+		reg.Register(op)
+	}
 	srv := &agent.Server{Registry: reg, Store: store, PeerUID: func(*net.UnixConn) (uint32, error) { return 0, nil }}
 	path := filepath.Join(t.TempDir(), "agent.sock")
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})

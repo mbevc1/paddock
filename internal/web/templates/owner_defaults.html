@@ -1,0 +1,15 @@
+{{define "content"}}{{$d := .Data}}
+<p class="crumbs"><a href="/admin/owners">Owners</a></p>
+<div class="page-head"><h1>Default limits</h1></div>
+<p class="meta">A new owner starts with these limits. Only owners created after a change get the new defaults; an existing owner's limits change on their own page.</p>
+{{if .Can "owner.manage"}}
+<section>
+  <form method="post" action="/admin/owners/defaults" class="grid">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{template "limits-inputs" (limitsInputs $d.Limits $d.PHPVersions)}}
+    {{if not $.Unlocked}}<label>Your authenticator code <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>{{end}}
+    <button type="submit">Save defaults</button>
+  </form>
+</section>
+{{end}}
+{{end}}
