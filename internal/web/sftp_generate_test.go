@@ -32,7 +32,7 @@ func recordPassword(h *harness, op string, result any) *string {
 func TestVhostSFTPPasswordIsGenerated(t *testing.T) {
 	h, b := vhostBrowser(t)
 	sent := recordPassword(h, "access.password", nil)
-	rec := b.do("POST", "/vhosts/v00006/access/password", url.Values{"generate": {"on"}})
+	rec := b.do("POST", "/vhosts/v00006/access/password", url.Values{"password": {""}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -43,18 +43,29 @@ func TestVhostSFTPPasswordIsGenerated(t *testing.T) {
 	wantBody(t, body, "SFTP password changed.")
 }
 
-func TestSFTPPasswordIsTypedOrGeneratedNotBoth(t *testing.T) {
+func TestSFTPPasswordIsTypedOrGenerated(t *testing.T) {
 	h, b := vhostBrowser(t)
 	sent := recordPassword(h, "access.password", nil)
-	wantRedirect(t, b.do("POST", "/vhosts/v00006/access/password", url.Values{"password": {"a long enough password"}, "generate": {"on"}}),
-		"/vhosts/v00006?error=")
-	wantRedirect(t, b.do("POST", "/vhosts/v00006/access/password", url.Values{}), "/vhosts/v00006?error=")
-	if *sent != "" {
-		t.Errorf("the agent was asked to set %q", *sent)
-	}
 	wantRedirect(t, b.do("POST", "/vhosts/v00006/access/password", url.Values{"password": {"a long enough password"}}), "/vhosts/v00006?flash=")
 	if *sent != "a long enough password" {
 		t.Errorf("typed password sent as %q", *sent)
+	}
+}
+
+// A key alone still makes a key-only account: only a form with neither a password nor a key
+// gets a generated password.
+func TestSFTPAccountWithAKeyAloneHasNoPassword(t *testing.T) {
+	h, b := vhostBrowser(t)
+	sent := recordPassword(h, "access.create", api.JobResult{JobID: "j1"})
+	wantRedirect(t, b.do("POST", "/vhosts/v00006/access", url.Values{"password": {""}, "key": {"ssh-ed25519 AAAA laptop"}}), "/jobs/j1?")
+	if *sent != "" {
+		t.Errorf("a key-only account was given password %q", *sent)
+	}
+	h, b = sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Keys: []ops.KeyView{}, Folders: []string{}})
+	sent = recordPassword(h, "owner.account.create", api.JobResult{JobID: "j2"})
+	wantRedirect(t, b.do("POST", "/sftp", url.Values{"password": {""}, "key": {"ssh-ed25519 AAAA laptop"}}), "/jobs/j2?")
+	if *sent != "" {
+		t.Errorf("a key-only owner account was given password %q", *sent)
 	}
 }
 
@@ -67,7 +78,7 @@ func TestVhostSFTPAccountWithAGeneratedPassword(t *testing.T) {
 	h.agent.on("job.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return agent.JobView{ID: generatedJob, Op: "access.create", Status: status}, nil
 	})
-	rec := b.do("POST", "/vhosts/v00006/access", url.Values{"generate": {"on"}, "key": {""}})
+	rec := b.do("POST", "/vhosts/v00006/access", url.Values{"password": {""}, "key": {""}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, location %q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -100,17 +111,21 @@ func TestOwnerSFTPAccountWithAGeneratedPassword(t *testing.T) {
 	h.agent.on("job.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return agent.JobView{ID: generatedJob, Op: "owner.account.create", Status: state.JobRunning}, nil
 	})
-	body := b.do("POST", "/sftp", url.Values{"generate": {"on"}}).Body.String()
+	body := b.do("POST", "/sftp", url.Values{"password": {""}}).Body.String()
 	if shown := shownPassword(t, body, "o00003"); shown != *sent || len(shown) != 20 {
 		t.Errorf("shown %q, sent %q", shown, *sent)
 	}
-	wantBody(t, b.do("GET", "/sftp", nil).Body.String(), `<input type="checkbox" name="generate"> Generate a password`)
+	page := b.do("GET", "/sftp", nil).Body.String()
+	wantBody(t, page, `<label>Password (optional; generated if empty and no key is given) <input name="password"`)
+	if strings.Contains(page, `name="generate"`) {
+		t.Error("the form still has a Generate box")
+	}
 }
 
 func TestOwnerSFTPPasswordIsGenerated(t *testing.T) {
 	h, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}})
 	sent := recordPassword(h, "owner.account.password", nil)
-	body := b.do("POST", "/sftp/password", url.Values{"generate": {"on"}}).Body.String()
+	body := b.do("POST", "/sftp/password", url.Values{"password": {""}}).Body.String()
 	if shown := shownPassword(t, body, "o00003"); shown != *sent || len(shown) != 20 {
 		t.Errorf("shown %q, sent %q", shown, *sent)
 	}
@@ -129,7 +144,7 @@ func TestAdminGeneratesAnOwnersSFTPPassword(t *testing.T) {
 	})
 	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
 	sent := recordPassword(h, "owner.account.password", nil)
-	rec := b.do("POST", "/admin/owners/3/sftp/password", url.Values{"generate": {"on"}})
+	rec := b.do("POST", "/admin/owners/3/sftp/password", url.Values{"password": {""}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, location %q", rec.Code, rec.Header().Get("Location"))
 	}
