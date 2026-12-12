@@ -8,7 +8,7 @@
   </form></div>{{end}}
 </div>
 {{with .Data.Reset}}
-<section class="secret"><p>User <code>{{.Username}}</code>, new password <code>{{.Password}}</code>. Shown only once; the user's sessions were ended.</p></section>
+{{template "one-time-password" (oneTimePassword "New password" .Username .Password "Shown only once. The user's sessions were ended.")}}
 {{end}}
 {{if .Can "owner.manage"}}
 <section>

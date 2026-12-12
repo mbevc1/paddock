@@ -333,6 +333,12 @@ type OwnerData struct {
 	LastLogins map[int64]store.LoginRecord
 }
 
+// OneTimePassword is what the one-time-password partial shows: a user's password, alone in its
+// cell so that copying it picks up nothing else.
+type OneTimePassword struct {
+	Title, User, Password, Note string
+}
+
 // PasswordReset is a user's new password, shown once.
 type PasswordReset struct {
 	Username, Password string
