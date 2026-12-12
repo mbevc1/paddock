@@ -50,7 +50,7 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/defaults", Perm: PermOwners, Handler: s.setOwnerDefaults})
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/owners/{id}", Perm: PermOwners, Handler: s.ownerPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/limits", Perm: PermOwners, Handler: s.setLimits})
-	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/totp", Perm: PermOwners, Handler: s.requireTOTP})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/totp", Perm: PermOwners, StepUp: true, Handler: s.requireTOTP})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/name", Perm: PermOwners, Handler: s.renameOwner})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/username", Perm: PermOwners, StepUp: true, Handler: s.renameUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.resetUserPassword})
@@ -484,6 +484,9 @@ func (s *Server) renameUser(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if !s.adminUnlocked(w, r, ownerPath(oid)) {
+		return
+	}
 	username := strings.TrimSpace(r.PostFormValue("username"))
 	if err := validate.Username(username); err != nil {
 		redirectError(w, r, ownerPath(oid), err.Error())
@@ -602,6 +605,9 @@ func (s *Server) requireTOTP(w http.ResponseWriter, r *http.Request) {
 	oid, ok := pathID(r)
 	if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if !s.adminUnlocked(w, r, ownerPath(oid)) {
 		return
 	}
 	required := r.PostFormValue("required") == "on"
