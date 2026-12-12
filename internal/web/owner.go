@@ -891,23 +891,57 @@ func (s *Server) downloadDump(w http.ResponseWriter, r *http.Request) {
 
 // download streams a file the agent opened with op from the vhost's dumps or transfer folder.
 func (s *Server) download(w http.ResponseWriter, r *http.Request, op string) {
+	s.downloadFile(w, r, vhostPath(r), op, ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")})
+}
+
+const (
+	// maxDownloads bounds one user's downloads at once.
+	maxDownloads = 4
+	// downloadStallMax ends a download whose client has read nothing for this long.
+	downloadStallMax = time.Minute
+)
+
+// downloadFile sends the file the agent opens for op as an attachment, within the user's
+// download cap.
+func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, back, op string, args any) {
+	user := identityFrom(r).User.ID
+	if !s.downloads.take(user, maxDownloads) {
+		http.Error(w, "too many downloads at once", http.StatusTooManyRequests)
+		return
+	}
+	defer s.downloads.give(user)
 	var meta ops.DumpFile
-	f, err := s.agent.CallFile(r.Context(), op, identityFrom(r).Actor(), "",
-		ops.DumpArgs{VhostID: r.PathValue("id"), File: r.PostFormValue("file")}, &meta)
+	f, err := s.agent.CallFile(r.Context(), op, identityFrom(r).Actor(), "", args, &meta)
 	if err != nil {
-		s.agentFailed(w, r, vhostPath(r), err)
+		s.agentFailed(w, r, back, err)
 		return
 	}
 	defer f.Close()
-	serveDownload(w, r, meta, f)
+	s.serveDownload(w, r, meta, f)
 }
 
-// serveDownload sends an agent file as an attachment named after it.
-func serveDownload(w http.ResponseWriter, r *http.Request, meta ops.DumpFile, f io.ReadSeeker) {
+// serveDownload sends f as an attachment named after it.
+func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, meta ops.DumpFile, f io.ReadSeeker) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": meta.Name}))
 	w.Header().Set("Cache-Control", "no-store")
-	http.ServeContent(w, r, meta.Name, meta.ModTime, f)
+	rc := http.NewResponseController(w)
+	// The connection outlives the request, so its deadline must not.
+	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+	http.ServeContent(stallWriter{ResponseWriter: w, rc: rc, stall: s.downloadStall}, r, meta.Name, meta.ModTime, f)
+}
+
+// stallWriter moves the write deadline forward before each write, so a download fails only
+// when its client stops reading, not when it is merely long.
+type stallWriter struct {
+	http.ResponseWriter
+	rc    *http.ResponseController
+	stall time.Duration
+}
+
+func (w stallWriter) Write(p []byte) (int, error) {
+	_ = w.rc.SetWriteDeadline(time.Now().Add(w.stall))
+	return w.ResponseWriter.Write(p)
 }
 
 func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {

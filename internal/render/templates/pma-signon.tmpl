@@ -3,6 +3,15 @@
 // Redeems a single-use token from the panel for a temporary MariaDB account.
 declare(strict_types=1);
 
+// Only the panel may post a token, or a page elsewhere could sign a visitor into an account of its
+// choosing. Browsers send Origin with every cross-origin POST.
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+if (!is_string($origin) || parse_url($origin, PHP_URL_SCHEME) !== 'https' || parse_url($origin, PHP_URL_HOST) !== '{{.PanelHost}}') {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo "Open phpMyAdmin from the panel.\n";
+    exit;
+}
 $token = $_POST['token'] ?? '';
 if (!is_string($token) || preg_match('/^[A-Za-z0-9_-]{43}$/', $token) !== 1) {
     header('Location: https://{{.PanelHost}}/vhosts', true, 303);

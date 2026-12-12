@@ -284,15 +284,7 @@ func (s *Server) downloadLibraryArchive(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	var meta ops.DumpFile
-	f, err := s.agent.CallFile(r.Context(), "owner.library.archives.open", identityFrom(r).Actor(), "",
-		ops.LibraryFileArgs{OwnerID: oid, File: r.PostFormValue("file")}, &meta)
-	if err != nil {
-		s.agentFailed(w, r, back, err)
-		return
-	}
-	defer f.Close()
-	serveDownload(w, r, meta, f)
+	s.downloadFile(w, r, back, "owner.library.archives.open", ops.LibraryFileArgs{OwnerID: oid, File: r.PostFormValue("file")})
 }
 
 func (s *Server) deleteLibraryArchive(w http.ResponseWriter, r *http.Request) {

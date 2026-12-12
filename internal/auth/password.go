@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -165,16 +166,31 @@ func CheckPasswordPolicy(password, username string) error {
 
 const randomPasswordLength = 20
 
+const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+
 // RandomPassword returns a 20-character password of letters and digits without look-alikes,
 // for accounts whose first password is shown once.
 func RandomPassword() (string, error) {
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-	b := make([]byte, randomPasswordLength)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
+	return randomString(rand.Reader, passwordAlphabet, randomPasswordLength)
+}
+
+// randomString returns n characters of alphabet, each equally likely, chosen with bytes from
+// src. A byte at or past the last whole multiple of the alphabet's length is dropped, so no
+// character comes up more often than the others.
+func randomString(src io.Reader, alphabet string, n int) (string, error) {
+	limit := 256 / len(alphabet) * len(alphabet)
+	out := make([]byte, 0, n)
+	buf := make([]byte, n)
+	for len(out) < n {
+		chunk := buf[:n-len(out)]
+		if _, err := io.ReadFull(src, chunk); err != nil {
+			return "", err
+		}
+		for _, b := range chunk {
+			if int(b) < limit {
+				out = append(out, alphabet[int(b)%len(alphabet)])
+			}
+		}
 	}
-	for i := range b {
-		b[i] = alphabet[int(b[i])%len(alphabet)]
-	}
-	return string(b), nil
+	return string(out), nil
 }

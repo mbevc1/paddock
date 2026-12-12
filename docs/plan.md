@@ -508,6 +508,8 @@ Collaborators are phase 3.
 - Owners: 30 min idle, 12 h absolute. Admins: 20 min idle, 12 h absolute. Rotate the token on login and privilege change.
 - State-changing requests: `Origin` must equal the panel origin, plus a per-session CSRF token (form field or `X-CSRF-Token` header).
 - Rate limiting per IP (an IPv6 address counts as its /64, which one client usually holds) and per account with exponential backoff (1 s doubling to 15 min). A check of a password or code holds its IP and account until it ends, so concurrent attempts from one address or for one account wait rather than all reaching the check. A right password with a second factor still to come clears neither, so knowing the password does not reset the wait between code guesses.
+- A user may run at most 4 downloads at once. Each write moves the connection's write deadline a minute ahead, so a download whose client stops reading ends after a minute and closes the agent's file, however long a moving one takes.
+- Changes to an owner's users that live only in `web.db` (the MFA requirement, usernames, passwords) need the open admin window, as changes to the owner's sites do in the agent.
 - At most two Argon2id checks run at once in the panel, so a flood of sign-ins peaks near 260 MiB; `paddock-web.service` caps the panel at `MemoryMax=768M`, so it is the panel that restarts if that is ever reached.
 - The panel reads a request's body within 30 s and then lifts the deadline, so a client sending slowly cannot hold a connection, while downloads and streams run on; the plain-HTTP redirect on :8080 closes idle connections after 30 s. A `next` path with a control character is refused, since browsers drop tabs from a URL and would turn `/\t/host` into `//host`.
 - A message the panel shows from a link (`?flash=`, `?error=`) carries an HMAC of its kind and text under a per-process key; a page shows only messages whose signature checks, so a crafted link cannot put its own words on the panel.
@@ -534,6 +536,8 @@ Stored in `web.db`, delivered over SSE; optional SMTP relay and webhook forwardi
 **Config.** `/etc/paddock/phpmyadmin/config.inc.php`, which each release's own `config.inc.php` includes: `auth_type = signon`, `AllowRoot = false`, `AllowNoPassword = false`, no version check or error reports, and a cookie secret in `/var/lib/paddock/phpmyadmin/secret` (`root:paddock-pma`, `0640`).
 
 **Sign-on.** An owner clicks Open phpMyAdmin in a vhost's Databases section. The agent creates a MariaDB account `pma_<12 hex>` with full privileges on that vhost's databases only (the escaped `v00012\_%` grant pattern), the owner's `max_user_connections`, writes revoked while the owner is over the disk limit, and a 2 h expiry; at most 10 per vhost. The panel keeps the account under a single-use, 30 s token in memory and returns a page that posts the token to `https://<site>/paddock-signon.php`. That script redeems it over `/run/paddock/pma/signon.sock`, whose directory only group `paddock-pma` may enter and whose server answers only peers with paddock-pma's UID, and fills phpMyAdmin's sign-on session. The password never reaches the browser. Every 5 minutes the agent drops expired accounts and ends their connections; suspending or deleting a vhost drops its accounts, and disabling the site drops them all.
+
+**Sign-on origin.** The sign-on script redeems a token only from a request whose `Origin` is https on the panel's hostname, so a page elsewhere cannot post a token of its choosing and sign a visitor in to an account the attacker controls.
 
 ## 13. Data model
 
