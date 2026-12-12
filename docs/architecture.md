@@ -15,7 +15,7 @@ This page is an overview. [`plan.md`](plan.md) is the specification and has the 
 | PHP-FPM, `paddock-phpNN-fpm@vNNNNN` | the vhost user | `/run/paddock/fpm/vNNNNN/phpNN.sock`, `0600` | Same sandbox, in the owner's slice with CPU, memory and task caps. With the vhost's Library setting on, it also sees the owner's library, read-only. |
 | Cron job | the vhost user | nothing | A systemd timer and service with the vhost's sandbox, the library included when the pool has it. |
 | Archive and backup helper, `paddock transfer` | the vhost user | nothing; a backup's stream goes to the agent | Run by the agent through `systemd-run` in the vhost's sandbox and owner slice, at nice 10 and idle IO. |
-| `paddock web` | `paddock` | `:8443` TLS, `:8080` redirect, ACME and phpMyAdmin sign-on sockets | No root. Keeps `web.db`; every host change goes to the agent. |
+| `paddock web` | `paddock` | `:8443` TLS, `:8080` redirect, ACME and phpMyAdmin sign-on sockets | No root. Keeps `web.db`; every host change goes to the agent. systemd caps its memory at 768 MB, and it runs at most two password checks at once. |
 | `paddock agent` | root | `/run/paddock/agent.sock`, `root:paddock`, `0660` | Accepts only root and the `paddock` user (`SO_PEERCRED`), and runs a fixed set of typed operations. |
 | sshd | root, then the access account | `:22` | `internal-sftp` chrooted in `/srv/jail/vNNNNN` for a vhost's account or `/srv/jail/oNNNNN` for an owner's; port forwarding only to MariaDB. A disabled owner's accounts are refused (`DenyGroups paddock-locked`). |
 | phpMyAdmin | `paddock-pma` | `127.64.0.0:81` | The same sandboxed units as a vhost, read-only apart from its temp, session and log directories. |
@@ -33,7 +33,7 @@ This page is an overview. [`plan.md`](plan.md) is the specification and has the 
 
 1. The owner submits a form. The web checks the session, the CSRF token and the route's permission. For risky actions it asks for the password or a TOTP code when the last check is older than 5 minutes.
 2. The web sends a typed request, one line of JSON, to `/run/paddock/agent.sock`.
-3. The agent checks the caller's UID, refuses calls made as a disabled owner, checks the owner's limits in `state.db`, and for admin operations a fresh admin TOTP code or an admin window that root opened from the command line.
+3. The agent checks the caller's UID, refuses calls made as a disabled owner, checks the owner's limits in `state.db`, and for admin operations a fresh admin TOTP code or an open admin window: 10 minutes after an accepted code, or up to 24 hours when root opens it from the command line. An admin working on an owner's resources must be an enabled admin in `state.db`, and needs the same code or window for anything that changes them or hands out their files.
 4. The agent validates every name and path, renders the config to a temp file in the target directory, and tests it with `apachectl configtest`, `php-fpm -t` or `systemd-analyze verify`.
 5. The agent renames the file into place and reloads. If the reload fails, it restores the previous file and reloads again.
 6. The agent writes an audit entry. Long work runs as a job, and the panel polls it with `job.get`.
@@ -88,7 +88,7 @@ A backup stops before it takes its disk below a free-space floor (15 % by defaul
 
 ## State
 
-- **`state.db`:** kept by the agent and readable only by root. It holds vhosts, owners, limits, domains, databases, access accounts, certificates, admins and their TOTP secrets, jobs, the audit log, and backup plans, settings and records.
+- **`state.db`:** kept by the agent and readable only by root. It holds vhosts, owners, limits and the default limits for new owners, domains, databases, access accounts, certificates, admins and their TOTP secrets, jobs, the audit log, and backup plans, settings and records.
 - **`web.db`:** kept by the web as user `paddock`. It holds panel users, owners' TOTP secrets, sessions, API tokens and notifications. An admin's TOTP secret is never in it.
 
 ## Outbound connections
