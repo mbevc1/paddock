@@ -44,6 +44,11 @@ func registerPHPSettings(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
+		// The limits are the host's to set, not the owner's: only an admin acting as no owner,
+		// whom the server has already held to the admin gate, changes them.
+		if c.Actor == nil || c.Actor.Role != api.RoleAdmin {
+			return nil, api.Errorf(api.CodeForbidden, "only an admin changes a vhost's PHP limits")
+		}
 		return VhostResult{VhostID: args.VhostID}, setPHPSettings(ctx, store, h, c.Actor, args)
 	}})
 }

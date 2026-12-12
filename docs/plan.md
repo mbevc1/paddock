@@ -75,7 +75,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `php.version.install`, `php.version.remove` | admin | version, one of `validate.PHPVersions` |
 | `vhost.create` | owner | owner_id, primary domain, aliases, php version |
 | `vhost.update` | owner | vhost_id, aliases |
-| `vhost.php.settings` | owner | vhost_id, memory limit (32 MB to the owner's memory limit), upload size (1 to 512 MB), max execution time (1 to 300 s); rewrites the FPM pool, checks it, reloads a running master |
+| `vhost.php.settings` | owner class, admin only | vhost_id, memory limit (32 MB to the owner's memory limit), upload size (1 to 512 MB), max execution time (1 to 300 s); rewrites the FPM pool, checks it, reloads a running master; only an admin acting as no owner, through the admin gate, changes them, and owners see them read-only |
 | `vhost.php.switch` | owner | vhost_id, version |
 | `vhost.delete` | owner | vhost_id, confirm |
 | `vhost.suspend`, `vhost.resume` | admin | vhost_id |

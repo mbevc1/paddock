@@ -1664,31 +1664,46 @@ func TestVhostLogsPage(t *testing.T) {
 }
 
 func TestVhostPHPSettingsForm(t *testing.T) {
-	h, b := vhostBrowser(t)
-	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+	detail := func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com"},
 			PHP: ops.PHPSettingsView{MemoryLimitMB: 256, UploadMaxMB: 32, MaxExecutionS: 60, MemoryCapMB: 2048}}, nil
-	})
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
-	for _, want := range []string{
-		`action="/vhosts/v00006/php/settings"`,
-		`<input name="memory_limit_mb" type="number" min="32" max="2048" value="256" required>`,
-		`<input name="upload_max_mb" type="number" min="1" max="512" value="32" required>`,
-		`<input name="max_execution_s" type="number" min="1" max="300" value="60" required>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("vhost page lacks %q", want)
-		}
 	}
-
 	var asked ops.VhostPHPSettingsArgs
-	h.agent.on("vhost.php.settings", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+	settings := func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
 		if err := json.Unmarshal(raw, &asked); err != nil {
 			return nil, err
 		}
 		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, nil
-	})
-	rec := b.do("POST", "/vhosts/v00006/php/settings", url.Values{"memory_limit_mb": {"512"}, "upload_max_mb": {"64"}, "max_execution_s": {"120"}})
+	}
+
+	// An owner sees the limits and can still switch PHP, but not change the limits.
+	h, b := vhostBrowser(t)
+	h.agent.on("vhost.get", detail)
+	h.agent.on("vhost.php.settings", settings)
+	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	wantBody(t, body, `action="/vhosts/v00006/php"`,
+		`<tr><th>Memory limit</th><td>256 MB</td></tr>`, `<tr><th>Upload size</th><td>32 MB</td></tr>`, `<tr><th>Max execution time</th><td>60 s</td></tr>`,
+		"Only an admin changes these.")
+	if strings.Contains(body, `action="/vhosts/v00006/php/settings"`) {
+		t.Error("an owner is offered the PHP limits form")
+	}
+	wantRedirect(t, b.do("POST", "/vhosts/v00006/php/settings", url.Values{"memory_limit_mb": {"512"}, "upload_max_mb": {"64"}, "max_execution_s": {"120"}}), "/vhosts/v00006?error=")
+	if asked != (ops.VhostPHPSettingsArgs{}) {
+		t.Errorf("an owner's change reached the agent: %+v", asked)
+	}
+
+	// An admin acting as no owner gets the form.
+	h, admin := adminOverviewHarness(t)
+	h.agent.on("vhost.get", detail)
+	h.agent.on("vhost.php.settings", settings)
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
+	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
+	body = admin.do("GET", "/vhosts/v00006", nil).Body.String()
+	wantBody(t, body, `action="/vhosts/v00006/php/settings"`,
+		`<input name="memory_limit_mb" type="number" min="32" max="2048" value="256" required>`,
+		`<input name="upload_max_mb" type="number" min="1" max="512" value="32" required>`,
+		`<input name="max_execution_s" type="number" min="1" max="300" value="60" required>`)
+	rec := admin.do("POST", "/vhosts/v00006/php/settings", url.Values{"memory_limit_mb": {"512"}, "upload_max_mb": {"64"}, "max_execution_s": {"120"}})
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/jobs/") {
 		t.Errorf("POST = %d %q", rec.Code, rec.Header().Get("Location"))
 	}

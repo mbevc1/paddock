@@ -51,8 +51,10 @@
     <select name="php">{{range .Data.PHPVersions}}{{if eq . $v.PHPVersion}}<option value="{{.}}" selected>{{.}}{{if retired .}} (retired){{end}}</option>{{else if not (retired .)}}<option>{{.}}</option>{{end}}{{end}}</select>
     <button type="submit">Switch PHP</button>
   </form>
+  {{end}}
   {{with $v.PHP}}{{$b := $p.Data.PHPBounds}}
   <h3>Limits</h3>
+  {{if $p.Data.PHPLimitsEditable}}
   <form method="post" action="/vhosts/{{$v.ID}}/php/settings" class="grid">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Memory limit (MB) <input name="memory_limit_mb" type="number" min="{{$b.MinMemoryMB}}" max="{{.MemoryCapMB}}" value="{{.MemoryLimitMB}}" required></label>
@@ -60,8 +62,15 @@
     <label>Max execution time (s) <input name="max_execution_s" type="number" min="1" max="{{$b.MaxExecutionS}}" value="{{.MaxExecutionS}}" required></label>
     <button type="submit">Save limits</button>
   </form>
-  <p class="muted">Set with <code>php_admin_value</code>, so code on the vhost cannot raise them. The POST size limit follows the upload size and never drops below 8 MB.</p>
+  {{else}}
+  <table><tbody>
+    <tr><th>Memory limit</th><td>{{.MemoryLimitMB}} MB</td></tr>
+    <tr><th>Upload size</th><td>{{.UploadMaxMB}} MB</td></tr>
+    <tr><th>Max execution time</th><td>{{.MaxExecutionS}} s</td></tr>
+  </tbody></table>
+  <p class="muted">Only an admin changes these.</p>
   {{end}}
+  <p class="muted">Set with <code>php_admin_value</code>, so code on the vhost cannot raise them. The POST size limit follows the upload size and never drops below 8 MB.</p>
   {{end}}
   {{with $v.Library}}
   <h3>Library</h3>
