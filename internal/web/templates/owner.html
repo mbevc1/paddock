@@ -54,11 +54,12 @@
     <label class="check"><input type="checkbox" name="request_reset" checked> Request reset</label>
     <button type="submit">Add user</button>
   </form>
-  <form method="post" action="/admin/owners/{{$o.ID}}/totp" class="inline">
+  <div class="owner-wide"><form method="post" action="/admin/owners/{{$o.ID}}/totp" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="check"><input type="checkbox" name="required"{{if .Data.MFARequired}} checked{{end}}> Require MFA</label>
     <button type="submit">Save</button>
   </form>
+  <span class="muted">Applies to every user of this owner, including users added later.</span></div>
   {{end}}
 </section>
 <section class="flush">
