@@ -39,6 +39,7 @@
   <label>Username of their first user <input name="username" required pattern="[a-z][a-z0-9._-]{2,31}"></label>
   <label>Password (optional, generated if empty) <input name="password" type="password" autocomplete="new-password" minlength="12"></label>
   <label class="check"><input type="checkbox" name="request_reset" checked> Request reset at first sign-in</label>
+  <label class="check"><input type="checkbox" name="require_mfa"> Require MFA (set up at first sign-in)</label>
   {{if not $.Unlocked}}<label>Your authenticator code <input name="totp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code"></label>{{end}}
   <button type="submit">Create owner</button>
 </form>
