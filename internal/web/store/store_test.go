@@ -242,3 +242,50 @@ func TestMustChangePassword(t *testing.T) {
 		t.Error("flag not cleared")
 	}
 }
+
+// An admin disables one of an owner's users apart from the owner, so enabling the owner again
+// does not enable that user.
+func TestUserDisabledApartFromTheOwner(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	u, err := s.CreateUser(ctx, "alice", RoleOwner, 3, "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() User {
+		t.Helper()
+		got, err := s.GetUser(ctx, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if err := s.SetUserDisabled(ctx, u.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); !got.Disabled || !got.UserDisabled {
+		t.Errorf("after disabling the user: Disabled %v, UserDisabled %v", got.Disabled, got.UserDisabled)
+	}
+	if err := s.SetDisabled(ctx, u.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDisabled(ctx, u.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); !got.Disabled {
+		t.Error("enabling the owner enabled a user an admin disabled")
+	}
+	if err := s.SetUserDisabled(ctx, u.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); got.Disabled || got.UserDisabled {
+		t.Errorf("after enabling the user: Disabled %v, UserDisabled %v", got.Disabled, got.UserDisabled)
+	}
+	admin, err := s.CreateUser(ctx, "root1", RoleAdmin, 0, "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetUserDisabled(ctx, admin.ID, true); err == nil {
+		t.Error("an admin was disabled as an owner user")
+	}
+}

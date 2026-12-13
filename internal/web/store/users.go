@@ -30,23 +30,28 @@ type User struct {
 	TOTPRequired bool
 	// AdminLoginTOTP is whether an admin's login asks for a TOTP code; always true for owners.
 	AdminLoginTOTP bool
-	Disabled       bool
+	// Disabled is whether the user may not sign in: their owner is disabled, or UserDisabled.
+	Disabled bool
+	// UserDisabled is set when an admin disabled this user apart from their owner.
+	UserDisabled bool
 	// MustChangePassword is set while the user's password is one an admin chose or reset.
 	MustChangePassword bool
 	CreatedAt          time.Time
 }
 
 const userColumns = `id, username, role, owner_id, password_hash, totp_secret, totp_last_step, totp_required, admin_login_totp, disabled,
-	must_change_password, created_at`
+	must_change_password, created_at, user_disabled`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var owner sql.NullInt64
 	var created sql.NullString
+	var ownerDisabled bool
 	if err := row.Scan(&u.ID, &u.Username, &u.Role, &owner, &u.PasswordHash, &u.TOTPSecret, &u.TOTPLastStep,
-		&u.TOTPRequired, &u.AdminLoginTOTP, &u.Disabled, &u.MustChangePassword, &created); err != nil {
+		&u.TOTPRequired, &u.AdminLoginTOTP, &ownerDisabled, &u.MustChangePassword, &created, &u.UserDisabled); err != nil {
 		return User{}, err
 	}
+	u.Disabled = ownerDisabled || u.UserDisabled
 	u.OwnerID = owner.Int64
 	var err error
 	u.CreatedAt, err = parseTS(created)
@@ -161,7 +166,14 @@ func (s *Store) SetUsername(ctx context.Context, id int64, username string) erro
 	return affectedOne(res, err, fmt.Sprintf("user %d", id))
 }
 
-// SetDisabled enables or disables a user.
+// SetUserDisabled disables or enables one owner user apart from their owner.
+func (s *Store) SetUserDisabled(ctx context.Context, id int64, disabled bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET user_disabled = ? WHERE id = ? AND role = 'owner'`, disabled, id)
+	return affectedOne(res, err, fmt.Sprintf("owner user %d", id))
+}
+
+// SetDisabled disables or enables a user along with their owner; a user an admin disabled
+// with SetUserDisabled stays disabled.
 func (s *Store) SetDisabled(ctx context.Context, id int64, disabled bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE users SET disabled = ? WHERE id = ?`, disabled, id)
 	return affectedOne(res, err, fmt.Sprintf("user %d", id))

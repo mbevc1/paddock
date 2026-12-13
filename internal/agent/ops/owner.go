@@ -76,6 +76,17 @@ type OwnerUserPasswordArgs struct {
 	MustChange bool `json:"must_change"`
 }
 
+// OwnerUserCreateArgs are the arguments of owner.user.create; never the password. The user
+// has no ID until the panel adds them.
+type OwnerUserCreateArgs struct {
+	OwnerID  int64  `json:"owner_id"`
+	Username string `json:"username"`
+	// Generated is whether the panel made the password up rather than the admin.
+	Generated bool `json:"generated"`
+	// MustChange is whether the user must choose a new password at their first sign-in.
+	MustChange bool `json:"must_change"`
+}
+
 // OwnerMFARequireArgs are the arguments of owner.mfa.require.
 type OwnerMFARequireArgs struct {
 	OwnerID  int64 `json:"owner_id"`
@@ -264,6 +275,29 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, err
 		}
 		return nil, checkOwnerUser(ctx, store, args.OwnerUserArgs)
+	}})
+	for _, name := range []string{"owner.user.remove", "owner.user.disable", "owner.user.enable"} {
+		r.Register(agent.Op{Name: name, Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+			args, err := agent.DecodeArgs[OwnerUserArgs](c)
+			if err != nil {
+				return nil, err
+			}
+			return nil, checkOwnerUser(ctx, store, args)
+		}})
+	}
+	r.Register(agent.Op{Name: "owner.user.create", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[OwnerUserCreateArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkOwnerID(args.OwnerID); err != nil {
+			return nil, err
+		}
+		if err := validate.Username(args.Username); err != nil {
+			return nil, api.Errorf(api.CodeInvalidArgument, "%v", err)
+		}
+		_, err = store.GetOwner(ctx, args.OwnerID)
+		return nil, err
 	}})
 	r.Register(agent.Op{Name: "owner.mfa.require", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerMFARequireArgs](c)

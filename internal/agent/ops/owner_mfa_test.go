@@ -31,6 +31,10 @@ func TestOwnerUserChangesAreAuditedAdminOperations(t *testing.T) {
 		{"owner.user.rename", OwnerUserRenameArgs{OwnerUserArgs: alice, NewUsername: "alice.smith"}, []string{`"user_id":12`, `"username":"alice"`, `"new_username":"alice.smith"`}},
 		{"owner.user.password.reset", OwnerUserPasswordArgs{OwnerUserArgs: alice, Generated: true, MustChange: true}, []string{`"user_id":12`, `"generated":true`, `"must_change":true`}},
 		{"owner.mfa.require", OwnerMFARequireArgs{OwnerID: created.OwnerID, Required: true}, []string{`"required":true`}},
+		{"owner.user.create", OwnerUserCreateArgs{OwnerID: created.OwnerID, Username: "bob", Generated: true, MustChange: true}, []string{`"username":"bob"`, `"generated":true`, `"must_change":true`}},
+		{"owner.user.remove", alice, []string{`"user_id":12`, `"username":"alice"`}},
+		{"owner.user.disable", alice, []string{`"user_id":12`, `"username":"alice"`}},
+		{"owner.user.enable", alice, []string{`"user_id":12`, `"username":"alice"`}},
 	} {
 		t.Run(tc.op, func(t *testing.T) {
 			if err := web.Call(ctx, tc.op, admin, "", tc.args, nil); err != nil {
@@ -64,6 +68,11 @@ func TestOwnerUserChangesAreAuditedAdminOperations(t *testing.T) {
 		"same username":    {"owner.user.rename", OwnerUserRenameArgs{OwnerUserArgs: alice, NewUsername: "alice"}},
 		"unknown owner 2":  {"owner.mfa.require", OwnerMFARequireArgs{OwnerID: created.OwnerID + 1}},
 		"password in args": {"owner.user.password.reset", map[string]any{"owner_id": created.OwnerID, "user_id": 12, "username": "alice", "password": "x"}},
+		"create password":  {"owner.user.create", map[string]any{"owner_id": created.OwnerID, "username": "bob", "password": "x"}},
+		"create bad name":  {"owner.user.create", OwnerUserCreateArgs{OwnerID: created.OwnerID, Username: "Bob"}},
+		"create no owner":  {"owner.user.create", OwnerUserCreateArgs{OwnerID: created.OwnerID + 1, Username: "bob"}},
+		"remove no user":   {"owner.user.remove", OwnerUserArgs{OwnerID: created.OwnerID, Username: "alice"}},
+		"disable no owner": {"owner.user.disable", OwnerUserArgs{OwnerID: created.OwnerID + 1, UserID: 12, Username: "alice"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := web.Call(ctx, bad.op, admin, "", bad.args, nil); err == nil {
