@@ -446,6 +446,11 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	audit := ops.OwnerUserPasswordArgs{OwnerUserArgs: ops.OwnerUserArgs{OwnerID: oid, UserID: u.ID, Username: u.Username}, Generated: !chosen, MustChange: requestReset(r)}
+	if err := s.adminCall(r, "owner.user.password.reset", audit, nil); err != nil {
+		s.agentFailed(w, r, ownerPath(oid), err)
+		return
+	}
 	if err := s.store.SetPasswordHash(ctx, u.ID, hash); err != nil {
 		s.serverError(w, r, err)
 		return
@@ -469,7 +474,7 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 // resetUserMFA removes an owner user's authenticator and recovery codes, for a user who has
-// lost both. The agent's owner.mfa.reset holds it to the admin gate and audits it first.
+// lost both. The agent's owner.user.mfa.reset holds it to the admin gate and audits it first.
 func (s *Server) resetUserMFA(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	oid, ok := pathID(r)
@@ -487,8 +492,8 @@ func (s *Server) resetUserMFA(w http.ResponseWriter, r *http.Request) {
 		redirectError(w, r, ownerPath(oid), u.Username+" has no MFA to reset.")
 		return
 	}
-	args := ops.OwnerMFAResetArgs{OwnerID: oid, UserID: u.ID, Username: u.Username}
-	if err := s.adminCall(r, "owner.mfa.reset", args, nil); err != nil {
+	args := ops.OwnerUserArgs{OwnerID: oid, UserID: u.ID, Username: u.Username}
+	if err := s.adminCall(r, "owner.user.mfa.reset", args, nil); err != nil {
 		s.agentFailed(w, r, ownerPath(oid), err)
 		return
 	}
@@ -550,6 +555,18 @@ func (s *Server) renameUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if username == u.Username {
 		redirectFlash(w, r, ownerPath(oid), "The username is unchanged.")
+		return
+	}
+	if _, err := s.store.GetUserByName(ctx, username); err == nil {
+		redirectError(w, r, ownerPath(oid), "That username is taken.")
+		return
+	} else if !errors.Is(err, store.ErrNotFound) {
+		s.serverError(w, r, err)
+		return
+	}
+	rename := ops.OwnerUserRenameArgs{OwnerUserArgs: ops.OwnerUserArgs{OwnerID: oid, UserID: u.ID, Username: u.Username}, NewUsername: username}
+	if err := s.adminCall(r, "owner.user.rename", rename, nil); err != nil {
+		s.agentFailed(w, r, ownerPath(oid), err)
 		return
 	}
 	if err := s.store.SetUsername(ctx, u.ID, username); errors.Is(err, store.ErrConflict) {
@@ -670,6 +687,10 @@ func (s *Server) requireTOTP(w http.ResponseWriter, r *http.Request) {
 	users, err := s.store.ListUsers(r.Context(), oid)
 	if err != nil {
 		s.serverError(w, r, err)
+		return
+	}
+	if err := s.adminCall(r, "owner.mfa.require", ops.OwnerMFARequireArgs{OwnerID: oid, Required: required}, nil); err != nil {
+		s.agentFailed(w, r, ownerPath(oid), err)
 		return
 	}
 	for _, u := range users {

@@ -142,6 +142,9 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	h.srv = srv
+	for _, op := range []string{"owner.user.mfa.reset", "owner.user.rename", "owner.user.password.reset", "owner.mfa.require"} {
+		h.agent.on(op, func(*api.Actor, string, json.RawMessage) (any, error) { return nil, nil })
+	}
 	return h
 }
 
