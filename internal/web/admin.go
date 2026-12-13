@@ -52,6 +52,10 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/limits", Perm: PermOwners, Handler: s.setLimits})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/totp", Perm: PermOwners, StepUp: true, Handler: s.requireTOTP})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/name", Perm: PermOwners, Handler: s.renameOwner})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.addUser})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/disable", Perm: PermOwners, StepUp: true, Handler: s.disableUser})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/enable", Perm: PermOwners, StepUp: true, Handler: s.enableUser})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/remove", Perm: PermOwners, StepUp: true, Handler: s.removeUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/username", Perm: PermOwners, StepUp: true, Handler: s.renameUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.resetUserPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/mfa/reset", Perm: PermOwners, StepUp: true, Handler: s.resetUserMFA})
@@ -332,6 +336,8 @@ type OwnerData struct {
 	Reset       *PasswordReset
 	// SFTPSecret is the owner's SFTP account's generated password, shown once.
 	SFTPSecret *OneTimePassword
+	// NewUser is a user just added with a generated password, shown once.
+	NewUser *OneTimePassword
 	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
 	Backups map[string]ops.BackupItemView
 	// Certs holds each vhost's certificate by vhost ID; nil when they could not be read.

@@ -562,3 +562,43 @@ func TestAdminChangesToOwnerSitesNeedTheGate(t *testing.T) {
 		t.Error("impersonation started with the admin window closed")
 	}
 }
+
+// Adding, disabling and removing an owner's user go through the real agent, which audits each.
+func TestOwnerUsersThroughTheAgent(t *testing.T) {
+	ctx := context.Background()
+	rh := newRealHarness(t)
+	rh.now = time.Now()
+	o, _ := rh.ownerWithVhost("Acme", "alice", "a.example.com")
+	b := rh.adminBrowser()
+	page := "/admin/owners/" + itoa(o.ID)
+
+	wantRedirect(t, b.do("POST", page+"/users", url.Values{"username": {"bob"}, "password": {"Correct-Horse-7Battery"}}), page+"?flash=")
+	bob := mustUser(t, rh.store, "bob")
+	wantRedirect(t, b.do("POST", page+"/users/"+itoa(bob.ID)+"/disable", url.Values{}), page+"?flash=")
+	if got, _ := rh.store.GetUser(ctx, bob.ID); !got.UserDisabled {
+		t.Error("bob is not disabled")
+	}
+	wantRedirect(t, b.do("POST", page+"/users/"+itoa(bob.ID)+"/remove", url.Values{}), page+"?flash=")
+	if _, err := rh.store.GetUser(ctx, bob.ID); err == nil {
+		t.Error("bob is still there")
+	}
+
+	entries, err := rh.state.ListAudit(ctx, 0, 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, en := range entries {
+		if strings.Contains(en.Args, `"username":"bob"`) {
+			seen[en.Op] = en.Result == "ok"
+		}
+		if strings.Contains(en.Args, "Correct-Horse") {
+			t.Errorf("audit entry carries the password: %+v", en)
+		}
+	}
+	for _, op := range []string{"owner.user.create", "owner.user.disable", "owner.user.remove"} {
+		if !seen[op] {
+			t.Errorf("no ok audit entry for %s about bob; entries %+v", op, entries)
+		}
+	}
+}

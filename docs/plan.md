@@ -73,6 +73,8 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `owner.limits.set` | admin | owner_id, limits |
 | `owner.user.rename`, `owner.user.password.reset`, `owner.user.mfa.reset` | admin | owner_id, user_id, username; plus new_username for a rename, and for a password reset whether the panel generated it and whether the user must change it (never the password). They change nothing in `state.db`: owner users live in `web.db`, so the panel calls one before it changes the user there, and the change needs the admin gate and is in the audit log |
 | `owner.mfa.require` | admin | owner_id, required; as above, before the panel sets whether the owner's users require MFA |
+| `owner.user.create` | admin | owner_id, username, whether the panel generated the password and whether the user must change it (never the password); as above, before the panel adds a user to the owner |
+| `owner.user.disable`, `owner.user.enable`, `owner.user.remove` | admin | owner_id, user_id, username; as above, before the panel disables, enables or removes one of the owner's users |
 | `owner.disable`, `owner.enable` | admin | owner_id; a disabled owner's users cannot sign in, the agent refuses calls made as the owner, and their SFTP accounts are locked (§7.5). Their vhosts keep serving |
 | `php.version.install`, `php.version.remove` | admin | version, one of `validate.PHPVersions` |
 | `vhost.create` | owner | owner_id, primary domain, aliases, php version |
@@ -494,12 +496,12 @@ Known limits: a kernel exploit crosses every boundary; SELinux confines Apache a
 | phpMyAdmin sign-on | yes | yes, own databases |
 | API tokens | yes | yes, scoped to own rights |
 
-Collaborators are phase 3.
+An owner may have several users, each with the owner's full rights. Admins add them from the owner page (a generated password is shown once; Request reset makes the user choose their own at first sign-in), and can disable, enable or remove one without touching the others; the last user goes only with the owner. A user disabled by an admin stays disabled when the owner is enabled again, and a user added to a disabled owner starts disabled with it. Collaborators, restricted to selected vhosts, are phase 3.
 
 ### 11.2 Authentication
 
 - Local accounts: Argon2id (64 MiB, 3 iterations, parallelism 1, 16-byte salt, 32-byte key; parameters stored with the hash, rehash on login when they change). Minimum 12 characters, checked against an embedded list of common passwords. Unknown usernames still run one hash.
-- TOTP: RFC 6238, SHA-1, 6 digits, 30 s, ±1 step, used codes rejected. Owners' secrets live in `web.db`; admins' secrets live only in `state.db` and the web process checks an admin's code through `admin.totp.verify`. Mandatory for admin operations, which the agent gates; asked at admin login unless root turns that off per admin (`paddock admin login-totp-off`). Optional for owners (admins can require it per owner, from the owner page or with Require MFA on the New owner form). A user whose MFA is required and not yet set up signs in to the Security page and reaches no other page until an authenticator is set up. Ten single-use recovery codes for owners, stored hashed; admin recovery is `paddock admin totp-reset` as root.
+- TOTP: RFC 6238, SHA-1, 6 digits, 30 s, ±1 step, used codes rejected. Owners' secrets live in `web.db`; admins' secrets live only in `state.db` and the web process checks an admin's code through `admin.totp.verify`. Mandatory for admin operations, which the agent gates; asked at admin login unless root turns that off per admin (`paddock admin login-totp-off`). Optional for owners (admins can require it per owner, from the owner page or with Require MFA on the New owner form; a user added to an owner whose users all require it requires it too). A user whose MFA is required and not yet set up signs in to the Security page and reaches no other page until an authenticator is set up. Ten single-use recovery codes for owners, stored hashed; admin recovery is `paddock admin totp-reset` as root.
 - OIDC (phase 2): authorization code with PKCE (S256), `state`, `nonce`; verify signature via JWKS, `iss`, `aud`, `exp`; link by `iss` + `sub`; optional `hd` check for Google.
 - GitHub (phase 2): OAuth2 with PKCE and `state`; identity = numeric `id` from `GET /user`; verified emails from `GET /user/emails`; access token discarded.
 - Linking only from the profile page or through an invitation; never by matching email alone.

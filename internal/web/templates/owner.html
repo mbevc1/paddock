@@ -8,6 +8,7 @@
   </form></div>{{end}}
 </div>
 {{with .Data.SFTPSecret}}{{template "one-time-password" .}}{{end}}
+{{with .Data.NewUser}}{{template "one-time-password" .}}{{end}}
 {{with .Data.Reset}}
 {{template "one-time-password" (oneTimePassword "New password" .Username .Password "Shown only once. The user's sessions were ended.")}}
 {{end}}
@@ -24,7 +25,8 @@
 {{end}}
 <section>
   <h2>Users</h2>
-  <ul class="items">{{range .Data.Users}}<li>{{.Username}}{{if .TOTPSecret}} <span class="badge">MFA set</span>{{end}}{{if .TOTPRequired}} <span class="badge">MFA required</span>{{end}}
+  {{$several := gt (len .Data.Users) 1}}
+  <ul class="items">{{range .Data.Users}}<li>{{.Username}}{{if .UserDisabled}} <span class="badge failed">disabled</span>{{end}}{{if .TOTPSecret}} <span class="badge">MFA set</span>{{end}}{{if .TOTPRequired}} <span class="badge">MFA required</span>{{end}}
     <span class="muted">{{$l := index $.Data.LastLogins .ID}}{{if $l.Time.IsZero}}never signed in{{else}}last sign-in {{time $l.Time}} from {{$l.IP}}{{end}}</span>
     {{if $.Can "owner.manage"}}<span class="actions"><form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/username" class="inline" data-confirm="Rename {{.Username}}? They sign in with the new username from now on and are told so.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="username" value="{{.Username}}" required pattern="[a-z][a-z0-9._-]{2,31}" class="small" aria-label="New username for {{.Username}}">
@@ -36,9 +38,22 @@
       {{if .TOTPSecret}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/mfa/reset" class="inline" data-confirm="Reset the MFA of {{.Username}}? Their authenticator and recovery codes stop working and they are signed out everywhere. Do this only once you are sure it is them asking.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" class="small" aria-label="Your authenticator code">{{end}}
-      <button type="submit" class="secondary small">Reset MFA</button></form>{{end}}</span>{{end}}
+      <button type="submit" class="secondary small">Reset MFA</button></form>{{end}}
+      {{if .UserDisabled}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/enable" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Enable</button></form>
+      {{else}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/disable" class="inline" data-confirm="Disable {{.Username}}? They are signed out everywhere and cannot sign in until enabled again. The owner's other users and sites are not affected.">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Disable</button></form>{{end}}
+      {{if $several}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/remove" class="inline" data-confirm="Remove {{.Username}}? Their account, sessions and recovery codes are deleted. The owner's sites are not affected.">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger small">Remove</button></form>{{end}}</span>{{end}}
   </li>{{else}}<li class="muted">None.</li>{{end}}</ul>
   {{if .Can "owner.manage"}}
+  <form method="post" action="/admin/owners/{{$o.ID}}/users" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="username" required pattern="[a-z][a-z0-9._-]{2,31}" placeholder="Username" autocomplete="off" aria-label="New user's username">
+    <input name="password" type="password" autocomplete="new-password" minlength="12" placeholder="Generate if empty" aria-label="New user's password">
+    <label class="check"><input type="checkbox" name="request_reset" checked> Request reset</label>
+    <button type="submit">Add user</button>
+  </form>
   <form method="post" action="/admin/owners/{{$o.ID}}/totp" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="check"><input type="checkbox" name="required"{{if .Data.MFARequired}} checked{{end}}> Require MFA</label>
