@@ -13,6 +13,8 @@
 </form>
 {{template "pager" $d.Pager}}
 {{end}}
+<section class="flush">
 {{template "vhost-table" (vhostTable $ $d.List)}}
+</section>
 {{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
 {{end}}
