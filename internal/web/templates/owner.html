@@ -32,12 +32,16 @@
       <form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/password" class="inline" data-confirm="Reset the password of {{.Username}}? They are signed out everywhere and must sign in with the new password.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="password" type="password" autocomplete="new-password" minlength="12" class="small" placeholder="Generate if empty" aria-label="New password for {{.Username}}">
       <label class="check small"><input type="checkbox" name="request_reset" checked> Request reset</label>
-      <button type="submit" class="secondary small">Reset password</button></form></span>{{end}}
+      <button type="submit" class="secondary small">Reset password</button></form>
+      {{if .TOTPSecret}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/mfa/reset" class="inline" data-confirm="Reset the MFA of {{.Username}}? Their authenticator and recovery codes stop working and they are signed out everywhere. Do this only once you are sure it is them asking.">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" class="small" aria-label="Your authenticator code">{{end}}
+      <button type="submit" class="secondary small">Reset MFA</button></form>{{end}}</span>{{end}}
   </li>{{else}}<li class="muted">None.</li>{{end}}</ul>
   {{if .Can "owner.manage"}}
   <form method="post" action="/admin/owners/{{$o.ID}}/totp" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label class="check"><input type="checkbox" name="required"> Require MFA</label>
+    <label class="check"><input type="checkbox" name="required"{{if .Data.MFARequired}} checked{{end}}> Require MFA</label>
     <button type="submit">Save</button>
   </form>
   {{end}}

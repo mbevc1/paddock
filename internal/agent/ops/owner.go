@@ -53,6 +53,14 @@ type OwnerIDArgs struct {
 	OwnerID int64 `json:"owner_id"`
 }
 
+// OwnerMFAResetArgs are the arguments of owner.mfa.reset: the owner user whose MFA the panel
+// is about to remove. The user lives in web.db, so the agent records the panel's word for it.
+type OwnerMFAResetArgs struct {
+	OwnerID  int64  `json:"owner_id"`
+	UserID   int64  `json:"user_id"`
+	Username string `json:"username"`
+}
+
 // OwnerLimitsArgs are the arguments of owner.limits.set.
 type OwnerLimitsArgs struct {
 	OwnerID int64      `json:"owner_id"`
@@ -191,6 +199,26 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, err
 		}
 		return nil, store.RenameOwner(ctx, args.OwnerID, args.Name)
+	}})
+
+	// owner.mfa.reset changes nothing here: it holds the panel's MFA reset to the admin gate
+	// and puts it in the audit log.
+	r.Register(agent.Op{Name: "owner.mfa.reset", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[OwnerMFAResetArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkOwnerID(args.OwnerID); err != nil {
+			return nil, err
+		}
+		if args.UserID <= 0 {
+			return nil, api.Errorf(api.CodeInvalidArgument, "user_id must be positive")
+		}
+		if err := validate.Username(args.Username); err != nil {
+			return nil, api.Errorf(api.CodeInvalidArgument, "%v", err)
+		}
+		_, err = store.GetOwner(ctx, args.OwnerID)
+		return nil, err
 	}})
 
 	r.Register(agent.Op{Name: "owner.delete", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {

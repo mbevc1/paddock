@@ -54,6 +54,7 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/name", Perm: PermOwners, Handler: s.renameOwner})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/username", Perm: PermOwners, StepUp: true, Handler: s.renameUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.resetUserPassword})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/mfa/reset", Perm: PermOwners, StepUp: true, Handler: s.resetUserMFA})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/disable", Perm: PermOwners, Handler: s.disableOwner})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/enable", Perm: PermOwners, Handler: s.enableOwner})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/delete", Perm: PermOwners, StepUp: true, Handler: s.deleteOwner})
@@ -339,6 +340,8 @@ type OwnerData struct {
 	Account *OwnerAccountData
 	// LastLogins holds each user's most recent sign-in, by user ID.
 	LastLogins map[int64]store.LoginRecord
+	// MFARequired is whether the owner's Require MFA switch is on: every user requires it.
+	MFARequired bool
 }
 
 // OneTimePassword is what the one-time-password partial shows: a user's password, alone in its
@@ -381,6 +384,10 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 		return d, false
 	}
 	d.Users = users
+	d.MFARequired = len(users) > 0
+	for _, u := range users {
+		d.MFARequired = d.MFARequired && u.TOTPRequired
+	}
 	if d.LastLogins, err = s.store.LastLogins(r.Context()); err != nil {
 		s.serverError(w, r, err)
 		return d, false
@@ -459,6 +466,49 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Reset = &PasswordReset{Username: u.Username, Password: password}
 	s.render(w, r, http.StatusOK, "owner.html", Page{Title: d.Owner.Name, Data: d})
+}
+
+// resetUserMFA removes an owner user's authenticator and recovery codes, for a user who has
+// lost both. The agent's owner.mfa.reset holds it to the admin gate and audits it first.
+func (s *Server) resetUserMFA(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	oid, ok := pathID(r)
+	uid, err := strconv.ParseInt(r.PathValue("uid"), 10, 64)
+	if !ok || err != nil || uid <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	u, err := s.store.GetUser(ctx, uid)
+	if err != nil || u.Role != store.RoleOwner || u.OwnerID != oid {
+		http.NotFound(w, r)
+		return
+	}
+	if u.TOTPSecret == nil {
+		redirectError(w, r, ownerPath(oid), u.Username+" has no MFA to reset.")
+		return
+	}
+	args := ops.OwnerMFAResetArgs{OwnerID: oid, UserID: u.ID, Username: u.Username}
+	if err := s.adminCall(r, "owner.mfa.reset", args, nil); err != nil {
+		s.agentFailed(w, r, ownerPath(oid), err)
+		return
+	}
+	if err := s.store.SetTOTPSecret(ctx, u.ID, nil); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if err := s.store.ReplaceRecoveryCodes(ctx, u.ID, nil); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if err := s.store.DeleteUserSessions(ctx, u.ID, ""); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	msg := "MFA of " + u.Username + " reset and their sessions ended."
+	if u.TOTPRequired {
+		msg += " They set up a new authenticator at their next sign-in."
+	}
+	redirectFlash(w, r, ownerPath(oid), msg)
 }
 
 func (s *Server) renameOwner(w http.ResponseWriter, r *http.Request) {
