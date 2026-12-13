@@ -53,12 +53,33 @@ type OwnerIDArgs struct {
 	OwnerID int64 `json:"owner_id"`
 }
 
-// OwnerMFAResetArgs are the arguments of owner.mfa.reset: the owner user whose MFA the panel
-// is about to remove. The user lives in web.db, so the agent records the panel's word for it.
-type OwnerMFAResetArgs struct {
+// OwnerUserArgs name the owner user a panel-only change is about. Owner users live in web.db,
+// so the agent records the panel's word for them.
+type OwnerUserArgs struct {
 	OwnerID  int64  `json:"owner_id"`
 	UserID   int64  `json:"user_id"`
 	Username string `json:"username"`
+}
+
+// OwnerUserRenameArgs are the arguments of owner.user.rename.
+type OwnerUserRenameArgs struct {
+	OwnerUserArgs
+	NewUsername string `json:"new_username"`
+}
+
+// OwnerUserPasswordArgs are the arguments of owner.user.password.reset; never the password.
+type OwnerUserPasswordArgs struct {
+	OwnerUserArgs
+	// Generated is whether the panel made the password up rather than the admin.
+	Generated bool `json:"generated"`
+	// MustChange is whether the user must choose a new password at their next sign-in.
+	MustChange bool `json:"must_change"`
+}
+
+// OwnerMFARequireArgs are the arguments of owner.mfa.require.
+type OwnerMFARequireArgs struct {
+	OwnerID  int64 `json:"owner_id"`
+	Required bool  `json:"required"`
 }
 
 // OwnerLimitsArgs are the arguments of owner.limits.set.
@@ -121,6 +142,20 @@ func checkOwnerID(id int64) error {
 		return api.Errorf(api.CodeInvalidArgument, "owner_id must be positive")
 	}
 	return nil
+}
+
+func checkOwnerUser(ctx context.Context, store *state.Store, a OwnerUserArgs) error {
+	if err := checkOwnerID(a.OwnerID); err != nil {
+		return err
+	}
+	if a.UserID <= 0 {
+		return api.Errorf(api.CodeInvalidArgument, "user_id must be positive")
+	}
+	if err := validate.Username(a.Username); err != nil {
+		return api.Errorf(api.CodeInvalidArgument, "%v", err)
+	}
+	_, err := store.GetOwner(ctx, a.OwnerID)
+	return err
 }
 
 func displayName(name string) error {
@@ -201,21 +236,42 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		return nil, store.RenameOwner(ctx, args.OwnerID, args.Name)
 	}})
 
-	// owner.mfa.reset changes nothing here: it holds the panel's MFA reset to the admin gate
-	// and puts it in the audit log.
-	r.Register(agent.Op{Name: "owner.mfa.reset", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
-		args, err := agent.DecodeArgs[OwnerMFAResetArgs](c)
+	// These change nothing here: they hold the panel's changes to owner users in web.db to the
+	// admin gate and put them in the audit log.
+	r.Register(agent.Op{Name: "owner.user.mfa.reset", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[OwnerUserArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return nil, checkOwnerUser(ctx, store, args)
+	}})
+	r.Register(agent.Op{Name: "owner.user.rename", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[OwnerUserRenameArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		if err := validate.Username(args.NewUsername); err != nil {
+			return nil, api.Errorf(api.CodeInvalidArgument, "%v", err)
+		}
+		if args.NewUsername == args.Username {
+			return nil, api.Errorf(api.CodeInvalidArgument, "the new username is the current one")
+		}
+		return nil, checkOwnerUser(ctx, store, args.OwnerUserArgs)
+	}})
+	r.Register(agent.Op{Name: "owner.user.password.reset", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[OwnerUserPasswordArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return nil, checkOwnerUser(ctx, store, args.OwnerUserArgs)
+	}})
+	r.Register(agent.Op{Name: "owner.mfa.require", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[OwnerMFARequireArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		if err := checkOwnerID(args.OwnerID); err != nil {
 			return nil, err
-		}
-		if args.UserID <= 0 {
-			return nil, api.Errorf(api.CodeInvalidArgument, "user_id must be positive")
-		}
-		if err := validate.Username(args.Username); err != nil {
-			return nil, api.Errorf(api.CodeInvalidArgument, "%v", err)
 		}
 		_, err = store.GetOwner(ctx, args.OwnerID)
 		return nil, err

@@ -67,13 +67,13 @@ func TestAdminResetsAnOwnerUsersMFA(t *testing.T) {
 		t.Error("bob has no MFA to reset but is offered a reset")
 	}
 
-	var calls []ops.OwnerMFAResetArgs
+	var calls []ops.OwnerUserArgs
 	gate := api.Errorf(api.CodeTOTPRequired, "admin code required")
-	h.agent.on("owner.mfa.reset", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+	h.agent.on("owner.user.mfa.reset", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
 		if gate != nil {
 			return nil, gate
 		}
-		var a ops.OwnerMFAResetArgs
+		var a ops.OwnerUserArgs
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
@@ -87,7 +87,7 @@ func TestAdminResetsAnOwnerUsersMFA(t *testing.T) {
 
 	gate = nil
 	wantRedirect(t, admin.do("POST", resetPath(alice), url.Values{}), "/admin/owners/3?flash=")
-	if want := (ops.OwnerMFAResetArgs{OwnerID: 3, UserID: alice.ID, Username: "alice"}); len(calls) != 1 || calls[0] != want {
+	if want := (ops.OwnerUserArgs{OwnerID: 3, UserID: alice.ID, Username: "alice"}); len(calls) != 1 || calls[0] != want {
 		t.Errorf("agent calls = %+v, want %+v", calls, want)
 	}
 	got, err := h.store.GetUser(ctx, alice.ID)
@@ -110,5 +110,63 @@ func TestAdminResetsAnOwnerUsersMFA(t *testing.T) {
 	}
 	if len(calls) != 1 {
 		t.Errorf("the agent was asked %d times, want once", len(calls))
+	}
+}
+
+// Renaming an owner user, resetting their password and switching their owner's MFA
+// requirement change only web.db, so each asks the agent first: the agent audits it, and a
+// refusal leaves the user as they were.
+func TestOwnerUserChangesReachTheAuditLog(t *testing.T) {
+	ctx := context.Background()
+	h, admin := adminOverviewHarness(t)
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
+	})
+	alice := h.user("alice", store.RoleOwner, 3)
+	user := fmt.Sprintf("/admin/owners/3/users/%d", alice.ID)
+	ops3 := []string{"owner.user.rename", "owner.user.password.reset", "owner.mfa.require"}
+	got := map[string]string{}
+	var refuse error = api.Errorf(api.CodeForbidden, "refused")
+	for _, op := range ops3 {
+		h.agent.on(op, func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+			got[op] = string(raw)
+			return nil, refuse
+		})
+	}
+	post := func() {
+		admin.do("POST", user+"/username", url.Values{"username": {"alice.smith"}})
+		admin.do("POST", user+"/password", url.Values{"password": {"Correct-Horse-7Battery"}, "request_reset": {"on"}})
+		admin.do("POST", "/admin/owners/3/totp", url.Values{"required": {"on"}})
+	}
+
+	post()
+	u, err := h.store.GetUser(ctx, alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Username != "alice" || u.TOTPRequired || u.MustChangePassword {
+		t.Errorf("alice changed although the agent refused: %+v", u)
+	}
+	if ok, _, _ := auth.VerifyPassword(ownerPassword, u.PasswordHash); !ok {
+		t.Error("alice's password changed although the agent refused")
+	}
+
+	refuse = nil
+	post()
+	want := map[string]string{
+		"owner.user.rename":         fmt.Sprintf(`{"owner_id":3,"user_id":%d,"username":"alice","new_username":"alice.smith"}`, alice.ID),
+		"owner.user.password.reset": fmt.Sprintf(`{"owner_id":3,"user_id":%d,"username":"alice.smith","generated":false,"must_change":true}`, alice.ID),
+		"owner.mfa.require":         `{"owner_id":3,"required":true}`,
+	}
+	for op, w := range want {
+		if got[op] != w {
+			t.Errorf("%s args = %s, want %s", op, got[op], w)
+		}
+		if strings.Contains(got[op], "Correct-Horse") {
+			t.Errorf("%s args carry the password: %s", op, got[op])
+		}
+	}
+	if u, _ = h.store.GetUser(ctx, alice.ID); u.Username != "alice.smith" || !u.TOTPRequired || !u.MustChangePassword {
+		t.Errorf("alice after the accepted changes = %+v", u)
 	}
 }
