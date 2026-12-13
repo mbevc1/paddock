@@ -297,6 +297,12 @@ func (s *Server) createOwner(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if r.PostFormValue("require_mfa") != "" {
+		if err := s.store.SetTOTPRequired(ctx, user.ID, true); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+	}
 	var owners []ops.OwnerView
 	if err := s.adminCall(r, "owner.list", struct{}{}, &owners); err != nil {
 		s.agentFailed(w, r, "/admin/owners", err)
