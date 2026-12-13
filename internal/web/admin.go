@@ -174,8 +174,11 @@ type OwnerLogin struct {
 	store.LoginRecord
 }
 
-// MFACount is how many of an owner's users have a second factor set.
-type MFACount struct{ Users, Enrolled int }
+// MFACount is how many of an owner's users have a second factor set, and how many must.
+type MFACount struct{ Users, Enrolled, Required int }
+
+// AllRequired is whether the owner's Require MFA switch is on: every user requires MFA.
+func (c MFACount) AllRequired() bool { return c.Users > 0 && c.Required == c.Users }
 
 func (s *Server) ownersPage(w http.ResponseWriter, r *http.Request) {
 	var owners []ops.OwnerView
@@ -224,6 +227,9 @@ func (s *Server) ownersData(r *http.Request, owners []ops.OwnerView) (OwnersData
 		c.Users++
 		if u.TOTPSecret != nil {
 			c.Enrolled++
+		}
+		if u.TOTPRequired {
+			c.Required++
 		}
 		d.MFA[u.OwnerID] = c
 	}
