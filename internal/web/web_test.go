@@ -2291,6 +2291,22 @@ func TestOwnersPageShowsMFA(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(), `<span class="badge failed" title="MFA set for 0 of 1 users">no MFA</span>`)
+
+	required := `<span class="badge outline" title="Every user must set up MFA; one who has not is held at the Security page">required</span>`
+	if strings.Contains(b.do("GET", "/admin/owners", nil).Body.String(), required) {
+		t.Error("an owner whose users do not require MFA is shown as requiring it")
+	}
+	if err := h.store.SetTOTPRequired(ctx, carol.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	wantBody(t, b.do("GET", "/admin/owners", nil).Body.String(),
+		`<span class="badge failed" title="MFA set for 0 of 1 users">no MFA</span> `+required)
+	if err := h.store.SetTOTPRequired(ctx, alice.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(b.do("GET", "/admin/owners", nil).Body.String(), required) != 1 {
+		t.Error("an owner with only some users requiring MFA is shown as requiring it")
+	}
 }
 
 func TestOwnersShowTheirLastSignIn(t *testing.T) {
