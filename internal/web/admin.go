@@ -339,6 +339,8 @@ type OwnerData struct {
 	Account *OwnerAccountData
 	// LastLogins holds each user's most recent sign-in, by user ID.
 	LastLogins map[int64]store.LoginRecord
+	// MFARequired is whether the owner's Require MFA switch is on: every user requires it.
+	MFARequired bool
 }
 
 // OneTimePassword is what the one-time-password partial shows: a user's password, alone in its
@@ -381,6 +383,10 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 		return d, false
 	}
 	d.Users = users
+	d.MFARequired = len(users) > 0
+	for _, u := range users {
+		d.MFARequired = d.MFARequired && u.TOTPRequired
+	}
 	if d.LastLogins, err = s.store.LastLogins(r.Context()); err != nil {
 		s.serverError(w, r, err)
 		return d, false

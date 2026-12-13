@@ -37,7 +37,7 @@
   {{if .Can "owner.manage"}}
   <form method="post" action="/admin/owners/{{$o.ID}}/totp" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label class="check"><input type="checkbox" name="required"> Require MFA</label>
+    <label class="check"><input type="checkbox" name="required"{{if .Data.MFARequired}} checked{{end}}> Require MFA</label>
     <button type="submit">Save</button>
   </form>
   {{end}}
