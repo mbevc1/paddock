@@ -24,7 +24,12 @@ func TestRequireMFABoxShowsTheOwnersSetting(t *testing.T) {
 	alice := h.user("alice", store.RoleOwner, 3)
 	off := `<label class="check"><input type="checkbox" name="required"> Require MFA</label>`
 	on := `<label class="check"><input type="checkbox" name="required" checked> Require MFA</label>`
-	wantBody(t, b.do("GET", "/admin/owners/3", nil).Body.String(), off)
+	page := b.do("GET", "/admin/owners/3", nil).Body.String()
+	wantBody(t, page, off, `<div class="owner-wide"><form method="post" action="/admin/owners/3/totp" class="inline">`,
+		"Applies to every user of this owner")
+	if add, mfa := strings.Index(page, `action="/admin/owners/3/users"`), strings.Index(page, `action="/admin/owners/3/totp"`); add < 0 || mfa < add {
+		t.Error("Require MFA is not below Add user")
+	}
 	if err := h.store.SetTOTPRequired(ctx, alice.ID, true); err != nil {
 		t.Fatal(err)
 	}
