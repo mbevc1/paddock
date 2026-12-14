@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strconv"
 
 	"github.com/mbevc1/paddock/internal/agent"
@@ -249,6 +250,11 @@ func extractArchive(ctx context.Context, store *state.Store, h *Host, actor *api
 		"-target", args.Target, "-max-bytes", strconv.FormatInt(int64(limits.DiskMB)<<20, 10)}
 	if args.Replace {
 		helper = append(helper, "-replace")
+		// The vhost's own folder is not its user's to write, so a whole top folder cannot be
+		// staged beside itself; it keeps its place and swaps its contents instead.
+		if slices.Contains(transfer.Roots, args.Target) {
+			helper = append(helper, "-in-place")
+		}
 	}
 	if args.Unwrap {
 		helper = append(helper, "-unwrap")

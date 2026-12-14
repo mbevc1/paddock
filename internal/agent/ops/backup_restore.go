@@ -204,7 +204,8 @@ func restoreTree(ctx context.Context, store *state.Store, h *Host, sv state.Vhos
 				_, err := transfer.WriteTar(files, []string{f}, w)
 				return err
 			},
-			"extract", "-dir", BaseWWW+"/"+sv.ID, "-archive", "-", "-target", f, "-replace", "-unwrap",
+			// f is public or private, whose parent is not the vhost user's to write.
+			"extract", "-dir", BaseWWW+"/"+sv.ID, "-archive", "-", "-target", f, "-replace", "-in-place", "-unwrap",
 			"-max-bytes", strconv.FormatInt(int64(limits.DiskMB)<<20, 10))
 		if err != nil {
 			if i > 0 {

@@ -66,6 +66,31 @@ func TestFilesExtract(t *testing.T) {
 	}
 }
 
+// The vhost's own folder belongs to root, so replacing public or private as a whole cannot
+// stage the new copy beside it: the helper swaps the folder's contents in place instead.
+func TestFilesExtractReplacesATopFolderInPlace(t *testing.T) {
+	e, web, owner := transferVhost(t)
+	e.run.On(systemdRun).Return(system.Result{Stdout: []byte(`{"files":1,"dirs":0,"links":0,"bytes":1}` + "\n")}, nil)
+	for target, want := range map[string]string{
+		"public":      "-target public -max-bytes 10737418240 -replace -in-place",
+		"private":     "-target private -max-bytes 10737418240 -replace -in-place",
+		"public/shop": "-target public/shop -max-bytes 10737418240 -replace",
+	} {
+		mark := len(e.run.Calls())
+		if v := runJob(t, web, "files.extract", owner, TransferExtractArgs{VhostID: "v00001", File: "site.zip", Target: target, Replace: true}); v.Status != state.JobSucceeded {
+			t.Fatalf("%s: %+v", target, v)
+		}
+		c, ok := helperCall(e, mark)
+		if !ok {
+			t.Fatalf("%s: the helper did not run", target)
+		}
+		argv := strings.Join(c.Argv, " ")
+		if !strings.HasSuffix(argv, want) {
+			t.Errorf("%s: helper argv ends %q, want %q", target, argv[max(0, len(argv)-len(want)-20):], want)
+		}
+	}
+}
+
 func TestHelperPipesPassSELinux(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "selinux", "paddock.cil"))
 	if err != nil {
