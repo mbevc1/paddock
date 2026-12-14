@@ -91,7 +91,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `dbuser.connections` | owner | vhost_id; open connections and limit per DB user |
 | `db.dumps.open`, `db.dumps.delete` | owner | vhost_id, file in the vhost's `dumps/` directory |
 | `files.archives.list`, `files.archives.open`, `files.archives.delete` | owner | vhost_id, file in the vhost's `transfer/` directory (not list) |
-| `files.extract` | owner | vhost_id, file, target (`public` or `private`, or a folder in them), replace |
+| `files.extract` | owner | vhost_id, file, target (`public` or `private`, or a folder in them), replace (a whole `public` or `private` swaps its contents in place; a folder in them is staged beside itself) |
 | `files.export` | owner | vhost_id, scope (`public` or `site`) |
 | `cron.create`, `cron.update` | owner | vhost_id, job_id (update), schedule, script, args, enabled |
 | `cron.list`, `cron.delete`, `cron.run`, `cron.log` | owner | vhost_id, job_id (not list) |
@@ -736,7 +736,7 @@ Every path in it is recorded in `server.json` with its owner, group and mode, by
 
 ### 17.6 Restore
 
-- **Owners (panel, step-up):** restore `public`, `private` or both from a chosen backup, through the Replace path of `files.extract` (unpacked as the vhost user into staging, then swapped in); restore one database from its dump, through `db.import` with Replace; copy a backup into `transfer/` as a `.tar.gz` to download it, which counts against the owner's disk limit while it is there. Restores refuse while the owner is over their disk limit.
+- **Owners (panel, step-up):** restore `public`, `private` or both from a chosen backup, through the Replace path of `files.extract` (unpacked as the vhost user into a staging folder inside `public` or `private`, whose contents are then swapped, since the vhost's own folder is not its user's to write); restore one database from its dump, through `db.import` with Replace; copy a backup into `transfer/` as a `.tar.gz` to download it, which counts against the owner's disk limit while it is there. Restores refuse while the owner is over their disk limit.
 - **Admins:** the same for any vhost, and restore to a new vhost, which is an import (§17.7) from a backup folder.
 - **Server (CLI only):** `paddock backup restore-server -yes FOLDER` repairs this server from a server backup. It refuses a backup whose `server.json` names an unknown item, a path outside the folder, an owner this host lacks or a mode with special bits, and one whose `state.db` names an active or suspended vhost without a Linux user here, all before stopping anything. It then stops `paddock-web` and `paddock-agent`, moves each path it replaces aside with the suffix `.before-restore-<time>`, copies the backup's in with the owners and modes the backup recorded by name, and relabels them; a failure here puts every replaced path back and starts Paddock again. It starts the agent, puts back the SFTP and DB password hashes of the accounts the restored `state.db` knows (`backup.restore-accounts`), reconciles, reloads the front Apache and starts the web process. A web process cannot restore its own database, so this has no panel action. Rebuilding a new server, with each vhost's user, folders, XFS project, databases and DB users, is not part of it: that waits for import (§17.7).
 

@@ -76,7 +76,7 @@ func TestRestoreFiles(t *testing.T) {
 	}
 	for i, f := range []string{"public", "private"} {
 		joined := strings.Join(argvs[i], " ")
-		if !strings.Contains(joined, "extract -dir /srv/www/v00001 -archive - -target "+f+" -replace -unwrap -max-bytes") {
+		if !strings.Contains(joined, "extract -dir /srv/www/v00001 -archive - -target "+f+" -replace -in-place -unwrap -max-bytes") {
 			t.Errorf("run %d = %s", i, joined)
 		}
 		if !slices.ContainsFunc(names[i], func(n string) bool { return strings.HasPrefix(n, f+"/") && strings.HasSuffix(n, ".php") }) ||
