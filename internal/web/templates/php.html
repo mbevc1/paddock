@@ -27,16 +27,20 @@
   {{end}}
   {{if $.Can "php.manage"}}
   {{if .Enabled}}
-  <form method="post" action="/admin/php/sqlsrv" class="inline">
+  <div class="buttons">
+  {{if .Missing}}
+  <form method="post" action="/admin/php/sqlsrv" class="inline" title="Adds sqlsrv to the versions marked not available, if Remi has a package for them now">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="enabled" value="on"><input type="hidden" name="accept_eula" value="on">
     {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-    <button type="submit" class="secondary">Install what is missing</button>
+    <button type="submit" class="secondary">Retry missing versions</button>
   </form>
+  {{end}}
   <form method="post" action="/admin/php/sqlsrv" class="inline" data-confirm="Turn SQL Server support off? It removes sqlsrv from every PHP version and Microsoft's driver; sites that connect to SQL Server stop working, and requests in flight while PHP restarts may fail.">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="enabled" value="off">
     {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
     <button type="submit" class="danger">Turn off</button>
   </form>
+  </div>
   {{else}}
   <form method="post" action="/admin/php/sqlsrv" class="stack">
     <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="enabled" value="on">
