@@ -22,7 +22,7 @@ func ownerUsersHarness(t *testing.T, disabled bool) (*harness, *browser, map[str
 		return ops.OwnerView{ID: 3, Name: "Acme Ltd", Disabled: disabled}, nil
 	})
 	calls := map[string][]string{}
-	for _, op := range []string{"owner.user.create", "owner.user.remove", "owner.user.disable", "owner.user.enable"} {
+	for _, op := range []string{"owner.user.create", "owner.user.remove", "owner.user.disable", "owner.user.enable", "owner.user.primary"} {
 		h.agent.on(op, func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
 			calls[op] = append(calls[op], string(raw))
 			return nil, nil
@@ -127,7 +127,7 @@ func TestAdminDisablesAndRemovesOneOwnerUser(t *testing.T) {
 	}
 
 	page := admin.do("GET", "/admin/owners/3", nil).Body.String()
-	for _, want := range []string{user(bob, "disable"), user(bob, "remove"), user(alice, "remove")} {
+	for _, want := range []string{user(bob, "disable"), user(bob, "remove"), user(alice, "disable")} {
 		wantBody(t, page, `action="`+want+`"`)
 	}
 
@@ -197,5 +197,65 @@ func TestOwnerUserChangesNeedTheAgent(t *testing.T) {
 	}
 	if got, err := h.store.GetUser(ctx, bob.ID); err != nil || got.Disabled {
 		t.Errorf("bob = %+v, %v; want present and enabled", got, err)
+	}
+}
+
+// The owner's primary user goes only with the owner: an admin hands the role to another user
+// before removing them, and may still disable them.
+func TestPrimaryUserIsProtected(t *testing.T) {
+	ctx := context.Background()
+	h, admin, calls := ownerUsersHarness(t, false)
+	alice := h.user("alice", store.RoleOwner, 3)
+	bob := h.user("bob", store.RoleOwner, 3)
+	mallory := h.user("mallory", store.RoleOwner, 4)
+	user := func(u store.User, action string) string {
+		return fmt.Sprintf("/admin/owners/3/users/%d/%s", u.ID, action)
+	}
+
+	page := admin.do("GET", "/admin/owners/3", nil).Body.String()
+	wantBody(t, page, `alice <span class="badge" title="Goes only with the owner">primary</span>`,
+		`action="`+user(bob, "remove")+`"`, `action="`+user(bob, "primary")+`"`, `action="`+user(alice, "disable")+`"`)
+	for _, unwanted := range []string{user(alice, "remove"), user(alice, "primary")} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("the primary user is offered %s", unwanted)
+		}
+	}
+
+	if rec := admin.do("POST", user(alice, "remove"), url.Values{}); rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "error=") {
+		t.Errorf("removing the primary user: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if _, err := h.store.GetUser(ctx, alice.ID); err != nil {
+		t.Fatal("the primary user was removed")
+	}
+	if len(calls["owner.user.remove"]) != 0 {
+		t.Error("the agent was asked to remove the primary user")
+	}
+
+	wantRedirect(t, admin.do("POST", user(bob, "primary"), url.Values{}), "/admin/owners/3?flash=")
+	if want := fmt.Sprintf(`{"owner_id":3,"user_id":%d,"username":"bob"}`, bob.ID); len(calls["owner.user.primary"]) != 1 || calls["owner.user.primary"][0] != want {
+		t.Errorf("owner.user.primary calls = %v, want %s", calls["owner.user.primary"], want)
+	}
+	if a, _ := h.store.GetUser(ctx, alice.ID); a.Primary {
+		t.Error("alice is still primary after the handover")
+	}
+	if b, _ := h.store.GetUser(ctx, bob.ID); !b.Primary {
+		t.Error("bob is not primary after the handover")
+	}
+	wantRedirect(t, admin.do("POST", user(alice, "remove"), url.Values{}), "/admin/owners/3?flash=")
+	wantRedirect(t, admin.do("POST", user(bob, "disable"), url.Values{}), "/admin/owners/3?flash=")
+	if b, _ := h.store.GetUser(ctx, bob.ID); !b.UserDisabled {
+		t.Error("an admin could not disable the primary user")
+	}
+	if rec := admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/primary", mallory.ID), url.Values{}); rec.Code != http.StatusNotFound {
+		t.Errorf("making another owner's user primary = %d, want 404", rec.Code)
+	}
+
+	h.agent.on("owner.user.primary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeForbidden, "refused")
+	})
+	carol := h.user("carol", store.RoleOwner, 3)
+	admin.do("POST", user(carol, "primary"), url.Values{})
+	if c, _ := h.store.GetUser(ctx, carol.ID); c.Primary {
+		t.Error("carol became primary although the agent refused")
 	}
 }

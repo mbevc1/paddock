@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -583,9 +584,21 @@ func TestOwnerUsersThroughTheAgent(t *testing.T) {
 		t.Error("bob is still there")
 	}
 
+	wantRedirect(t, b.do("POST", page+"/users", url.Values{"username": {"carol"}, "password": {"Correct-Horse-8Battery"}}), page+"?flash=")
+	carol := mustUser(t, rh.store, "carol")
+	wantRedirect(t, b.do("POST", page+"/users/"+itoa(carol.ID)+"/primary", url.Values{}), page+"?flash=")
+	if got, _ := rh.store.GetUser(ctx, carol.ID); !got.Primary {
+		t.Error("carol is not primary")
+	}
+
 	entries, err := rh.state.ListAudit(ctx, 0, 0, 20)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(entries, func(en state.AuditEntry) bool {
+		return en.Op == "owner.user.primary" && en.Result == "ok" && strings.Contains(en.Args, `"username":"carol"`)
+	}) {
+		t.Errorf("no ok audit entry for owner.user.primary about carol; entries %+v", entries)
 	}
 	seen := map[string]bool{}
 	for _, en := range entries {

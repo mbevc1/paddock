@@ -161,12 +161,16 @@ func (s *Server) setUserDisabled(w http.ResponseWriter, r *http.Request, disable
 	redirectFlash(w, r, ownerPath(oid), done)
 }
 
-// removeUser deletes one of an owner's users with their sessions and recovery codes. The last
-// user goes only with the owner.
+// removeUser deletes one of an owner's users with their sessions and recovery codes. The
+// primary user, and so the last one, goes only with the owner.
 func (s *Server) removeUser(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	oid, u, ok := s.ownerUser(w, r)
 	if !ok || !s.adminUnlocked(w, r, ownerPath(oid)) {
+		return
+	}
+	if u.Primary {
+		redirectError(w, r, ownerPath(oid), u.Username+" is the owner's primary user; make another user primary first, or delete the owner.")
 		return
 	}
 	users, err := s.store.ListUsers(ctx, oid)
@@ -188,4 +192,27 @@ func (s *Server) removeUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("owner user removed by an admin", "admin", identityFrom(r).User.Username, "owner", oid, "user", u.Username)
 	redirectFlash(w, r, ownerPath(oid), "Removed "+u.Username+".")
+}
+
+// makePrimary hands the owner's primary role to another of the owner's users.
+func (s *Server) makePrimary(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	oid, u, ok := s.ownerUser(w, r)
+	if !ok || !s.adminUnlocked(w, r, ownerPath(oid)) {
+		return
+	}
+	if u.Primary {
+		redirectFlash(w, r, ownerPath(oid), u.Username+" is already the primary user.")
+		return
+	}
+	if err := s.adminCall(r, "owner.user.primary", ops.OwnerUserArgs{OwnerID: oid, UserID: u.ID, Username: u.Username}, nil); err != nil {
+		s.agentFailed(w, r, ownerPath(oid), err)
+		return
+	}
+	if err := s.store.SetPrimary(ctx, oid, u.ID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.log.Info("primary user changed by an admin", "admin", identityFrom(r).User.Username, "owner", oid, "user", u.Username)
+	redirectFlash(w, r, ownerPath(oid), u.Username+" is now the primary user.")
 }

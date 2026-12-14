@@ -34,13 +34,15 @@ type User struct {
 	Disabled bool
 	// UserDisabled is set when an admin disabled this user apart from their owner.
 	UserDisabled bool
+	// Primary marks the owner's one primary user, who goes only with the owner.
+	Primary bool
 	// MustChangePassword is set while the user's password is one an admin chose or reset.
 	MustChangePassword bool
 	CreatedAt          time.Time
 }
 
 const userColumns = `id, username, role, owner_id, password_hash, totp_secret, totp_last_step, totp_required, admin_login_totp, disabled,
-	must_change_password, created_at, user_disabled`
+	must_change_password, created_at, user_disabled, is_primary`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
@@ -48,7 +50,7 @@ func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var created sql.NullString
 	var ownerDisabled bool
 	if err := row.Scan(&u.ID, &u.Username, &u.Role, &owner, &u.PasswordHash, &u.TOTPSecret, &u.TOTPLastStep,
-		&u.TOTPRequired, &u.AdminLoginTOTP, &ownerDisabled, &u.MustChangePassword, &created, &u.UserDisabled); err != nil {
+		&u.TOTPRequired, &u.AdminLoginTOTP, &ownerDisabled, &u.MustChangePassword, &created, &u.UserDisabled, &u.Primary); err != nil {
 		return User{}, err
 	}
 	u.Disabled = ownerDisabled || u.UserDisabled
@@ -65,8 +67,10 @@ func (s *Store) CreateUser(ctx context.Context, username string, role Role, owne
 		owner = sql.NullInt64{Int64: ownerID, Valid: true}
 	}
 	now := s.now()
-	res, err := s.db.ExecContext(ctx, `INSERT INTO users (username, role, owner_id, password_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
-		username, role, owner, passwordHash, s.ts(now))
+	// An owner's first user is their primary user.
+	res, err := s.db.ExecContext(ctx, `INSERT INTO users (username, role, owner_id, password_hash, created_at, is_primary)
+		VALUES (?, ?, ?, ?, ?, ? = 'owner' AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'owner' AND owner_id = ?))`,
+		username, role, owner, passwordHash, s.ts(now), role, owner)
 	if isConstraint(err) {
 		return User{}, fmt.Errorf("%w: user %q", ErrConflict, username)
 	}
@@ -164,6 +168,24 @@ func (s *Store) SetUsername(ctx context.Context, id int64, username string) erro
 		return fmt.Errorf("%w: user %q", ErrConflict, username)
 	}
 	return affectedOne(res, err, fmt.Sprintf("user %d", id))
+}
+
+// SetPrimary makes one of an owner's users their primary user in place of the current one.
+func (s *Store) SetPrimary(ctx context.Context, ownerID, userID int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id = ? AND role = 'owner' AND owner_id = ?`, userID, ownerID).Scan(&n); err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf("%w: owner %d has no user %d", ErrNotFound, ownerID, userID)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET is_primary = 0 WHERE owner_id = ? AND is_primary = 1`, ownerID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE users SET is_primary = 1 WHERE id = ?`, userID)
+		return err
+	})
 }
 
 // SetUserDisabled disables or enables one owner user apart from their owner.
