@@ -347,11 +347,7 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 	if err != nil {
 		return v, ref, err
 	}
-	lines := make([]string, len(keys))
-	for i, k := range keys {
-		lines[i] = k.PublicKey
-	}
-	ak, err := render.AuthorizedKeys(v, lines)
+	ak, err := render.AuthorizedKeys(v, activeKeys(keys))
 	if err != nil {
 		return v, ref, err
 	}

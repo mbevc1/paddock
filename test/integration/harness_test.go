@@ -142,6 +142,7 @@ func startAgent() (*agentHarness, error) {
 	ops.RegisterAdmin(srv.Registry, store, gate)
 	host := &ops.Host{Run: system.Exec{}, Files: render.Writer{}, FS: &ops.HostFS{}, Platform: plat, Log: log}
 	ops.RegisterOwners(srv.Registry, store, host)
+	ops.RegisterCollaborators(srv.Registry, store, host)
 	ops.RegisterPHP(srv.Registry, store, host)
 	ops.RegisterVhosts(srv.Registry, store, host)
 

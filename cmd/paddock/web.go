@@ -88,6 +88,7 @@ func runWeb(ctx context.Context, args []string, _, stderr io.Writer) error {
 	}()
 	certs.Prefetch()
 	go srv.PollEvents(ctx, eventsInterval)
+	go srv.SyncAllOwnerUsers(ctx, 30*time.Second)
 	return srv.Run(ctx)
 }
 

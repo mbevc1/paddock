@@ -30,7 +30,7 @@
       <button type="submit" name="theme" value="dark" title="Dark theme" aria-pressed="{{eq .Theme "dark"}}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><span class="visually-hidden">Dark</span></button>
     </form>
     <a class="bell" href="/notifications"{{if .Active "/notifications"}} aria-current="page"{{end}} title="Notifications"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Zm-2.5 15.5a2.5 2.5 0 0 0 5 0Z" fill="currentColor"/></svg><span class="visually-hidden">Notifications</span> <span id="unread" data-stream="/notifications/stream">{{if .Unread}}{{.Unread}}{{end}}</span></a>
-    <a class="whoami" href="/security"{{if .Active "/security"}} aria-current="page"{{end}}>{{.Identity.User.Username}} {{if .Identity.Admin}}<span class="badge">admin</span>{{else if .Identity.User.Primary}}<span class="badge" title="The owner's primary user">owner</span>{{else}}<span class="badge" title="A user of the owner">user</span>{{end}}</a>
+    <a class="whoami" href="/security"{{if .Active "/security"}} aria-current="page"{{end}}>{{.Identity.User.Username}} {{if .Identity.Admin}}<span class="badge">admin</span>{{else if .Identity.User.Primary}}<span class="badge" title="The owner's primary user">owner</span>{{else}}<span class="badge" title="Reaches only the sites granted to them">collaborator</span>{{end}}</a>
     <form method="post" action="/logout" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button type="submit">Sign out</button>

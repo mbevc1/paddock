@@ -140,14 +140,14 @@ type LibraryBackupArgs struct {
 // registerLibraryBackups adds owner.library.restore and owner.library.backup.download. Owners
 // use them on their own library, admins and root on any.
 func registerLibraryBackups(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "owner.library.restore", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.restore", Class: agent.ClassOwner, Collab: agent.CollabNo, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[LibraryBackupArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return restoreLibrary(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "owner.library.backup.download", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.backup.download", Class: agent.ClassOwner, Collab: agent.CollabNo, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[LibraryBackupArgs](c)
 		if err != nil {
 			return nil, err

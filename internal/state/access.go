@@ -19,6 +19,10 @@ type SSHKey struct {
 	Account     string
 	PublicKey   string
 	Fingerprint string
+	// AddedBy is the collaborator who added the key, or 0.
+	AddedBy int64
+	// Active is false while the collaborator who added the key is disabled.
+	Active bool
 }
 
 // AccessAccountOf returns the access account of vhost n.
@@ -38,10 +42,11 @@ func (s *Store) DeleteAccessAccount(ctx context.Context, name string) error {
 	return affectedOne(res, err, "access account "+name)
 }
 
-// AddSSHKey records a public key for an account.
-func (s *Store) AddSSHKey(ctx context.Context, account, publicKey, fingerprint string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO ssh_keys (account, public_key, fingerprint, created_at) VALUES (?, ?, ?, ?)`,
-		account, publicKey, fingerprint, s.timestamp())
+// AddSSHKey records a public key for an account; addedBy is the collaborator adding it, or 0.
+func (s *Store) AddSSHKey(ctx context.Context, account, publicKey, fingerprint string, addedBy int64) error {
+	by := sql.NullInt64{Int64: addedBy, Valid: addedBy > 0}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO ssh_keys (account, public_key, fingerprint, created_at, added_by) VALUES (?, ?, ?, ?, ?)`,
+		account, publicKey, fingerprint, s.timestamp(), by)
 	if isConstraint(err) {
 		return fmt.Errorf("%w: key %s for %s", ErrConflict, fingerprint, account)
 	}
@@ -56,7 +61,8 @@ func (s *Store) RemoveSSHKey(ctx context.Context, account, fingerprint string) e
 
 // ListSSHKeys returns an account's keys in the order they were added.
 func (s *Store) ListSSHKeys(ctx context.Context, account string) ([]SSHKey, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, account, public_key, fingerprint FROM ssh_keys WHERE account = ? ORDER BY id`, account)
+	rows, err := s.db.QueryContext(ctx, `SELECT k.id, k.account, k.public_key, k.fingerprint, coalesce(k.added_by, 0), coalesce(u.disabled, 0) = 0
+		FROM ssh_keys k LEFT JOIN owner_users u ON u.user_id = k.added_by WHERE k.account = ? ORDER BY k.id`, account)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +70,7 @@ func (s *Store) ListSSHKeys(ctx context.Context, account string) ([]SSHKey, erro
 	var out []SSHKey
 	for rows.Next() {
 		var k SSHKey
-		if err := rows.Scan(&k.ID, &k.Account, &k.PublicKey, &k.Fingerprint); err != nil {
+		if err := rows.Scan(&k.ID, &k.Account, &k.PublicKey, &k.Fingerprint, &k.AddedBy, &k.Active); err != nil {
 			return nil, err
 		}
 		out = append(out, k)

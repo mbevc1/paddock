@@ -126,7 +126,10 @@ func (s *Store) VhostSettings(ctx context.Context, n int) (VhostSettings, error)
 		}
 		out.Access = &SettingsAccess{Name: account.Name}
 		for _, k := range keys {
-			out.Access.Keys = append(out.Access.Keys, k.PublicKey)
+			// A collaborator's key belongs to their access on this server, not to the vhost.
+			if k.AddedBy == 0 {
+				out.Access.Keys = append(out.Access.Keys, k.PublicKey)
+			}
 		}
 	}
 

@@ -182,7 +182,7 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 }
 
 func registerReads(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "vhost.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "vhost.list", Class: agent.ClassOwner, Collab: agent.CollabFiltered, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostListArgs](c)
 		if err != nil {
 			return nil, err
@@ -195,8 +195,15 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
+		granted, err := grantFilter(ctx, store, c.Actor)
+		if err != nil {
+			return nil, err
+		}
 		out := []VhostView{}
 		for _, sv := range vhosts {
+			if granted != nil && !granted(sv.N) {
+				continue
+			}
 			v, err := vhostView(ctx, store, sv)
 			if err != nil {
 				return nil, err
@@ -206,7 +213,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return out, nil
 	}})
 
-	r.Register(agent.Op{Name: "vhost.get", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "vhost.get", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -266,7 +273,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return d, nil
 	}})
 
-	r.Register(agent.Op{Name: "db.server.version", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.server.version", Class: agent.ClassOwner, Collab: agent.CollabAny, Read: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		v, err := h.db().Version(ctx)
 		if err != nil {
 			return nil, h.applyFailed("reading the MariaDB version", err)
@@ -282,7 +289,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return DBServerCheck{UpgradeNeeded: needed}, nil
 	}})
 
-	r.Register(agent.Op{Name: "php.version.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "php.version.list", Class: agent.ClassOwner, Collab: agent.CollabAny, Read: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
 		v, err := store.ListPHPVersions(ctx)
 		if v == nil {
 			v = []string{}
@@ -290,7 +297,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return v, err
 	}})
 
-	r.Register(agent.Op{Name: "owner.get", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.get", Class: agent.ClassOwner, Collab: agent.CollabNo, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -352,7 +359,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		return entries, err
 	}})
 
-	r.Register(agent.Op{Name: "vhost.update", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "vhost.update", Class: agent.ClassOwner, Collab: agent.CollabSite, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostUpdateArgs](c)
 		if err != nil {
 			return nil, err

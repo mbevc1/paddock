@@ -45,21 +45,21 @@ func (h *Host) db() mariadb.Client { return mariadb.Client{Run: h.Run} }
 // registerDatabases adds db.create, db.delete, dbuser.create, dbuser.delete, and
 // dbuser.password.reset.
 func registerDatabases(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "db.create", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.create", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return createDatabase(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "db.delete", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.delete", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, deleteDatabase(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "dbuser.connections", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "dbuser.connections", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -70,21 +70,21 @@ func registerDatabases(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return userConnections(ctx, store, h, sv)
 	}})
-	r.Register(agent.Op{Name: "dbuser.create", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "dbuser.create", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBUserCreateArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return createDBUser(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "dbuser.delete", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "dbuser.delete", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, deleteDBUser(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "dbuser.password.reset", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "dbuser.password.reset", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBArgs](c)
 		if err != nil {
 			return nil, err

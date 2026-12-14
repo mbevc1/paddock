@@ -63,7 +63,7 @@ func registerBackupStatus(r *agent.Registry, store *state.Store, h *Host) {
 		return backupStatus(ctx, store, h)
 	}})
 	// Owners see their own vhosts; admins and root any owner's, or every owner's with none named.
-	r.Register(agent.Op{Name: "backup.summary", Class: agent.ClassOwner, Read: true, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.summary", Class: agent.ClassOwner, Collab: agent.CollabFiltered, Read: true, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostListArgs](c)
 		if err != nil {
 			return nil, err
@@ -72,11 +72,25 @@ func registerBackupStatus(r *agent.Registry, store *state.Store, h *Host) {
 		if c.Actor != nil && c.Actor.Role == api.RoleOwner {
 			owner = c.Actor.OwnerID
 		}
-		return backupItems(ctx, store, owner, false)
+		granted, err := grantedIDs(ctx, store, c.Actor)
+		if err != nil {
+			return nil, err
+		}
+		items, err := backupItems(ctx, store, owner, false)
+		if err != nil || granted == nil {
+			return items, err
+		}
+		out := []BackupItemView{}
+		for _, it := range items {
+			if !it.Library && granted(it.VhostID) {
+				out = append(out, it)
+			}
+		}
+		return out, nil
 	}})
 	// Owners list their own vhosts' and library's backups; admins and root list any vhost's, a
 	// deleted one's by number, any library's, and the server's.
-	r.Register(agent.Op{Name: "backup.list", Class: agent.ClassOwner, Read: true, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.list", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupListArgs](c)
 		if err != nil {
 			return nil, err

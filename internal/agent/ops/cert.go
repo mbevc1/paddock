@@ -82,7 +82,7 @@ type MDDomain struct {
 // paddock agent-notify run by hand; the usage scan activates renewals on its own).
 func registerCerts(r *agent.Registry, store *state.Store, h *Host) {
 	registerCertLog(r, store, h)
-	r.Register(agent.Op{Name: "cert.upload", Class: agent.ClassOwner, Secrets: []string{"key_pem"},
+	r.Register(agent.Op{Name: "cert.upload", Class: agent.ClassOwner, Collab: agent.CollabSite, Secrets: []string{"key_pem"},
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[CertUploadArgs](c)
 			if err != nil {
@@ -91,7 +91,7 @@ func registerCerts(r *agent.Registry, store *state.Store, h *Host) {
 			return uploadCert(ctx, store, h, c.Actor, args)
 		}})
 
-	r.Register(agent.Op{Name: "cert.acme", Class: agent.ClassOwner,
+	r.Register(agent.Op{Name: "cert.acme", Class: agent.ClassOwner, Collab: agent.CollabSite,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostIDArgs](c)
 			if err != nil {
@@ -100,7 +100,7 @@ func registerCerts(r *agent.Registry, store *state.Store, h *Host) {
 			return useACME(ctx, store, h, c.Actor, args.VhostID)
 		}})
 
-	r.Register(agent.Op{Name: "cert.status", Class: agent.ClassOwner, Read: true,
+	r.Register(agent.Op{Name: "cert.status", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostIDArgs](c)
 			if err != nil {

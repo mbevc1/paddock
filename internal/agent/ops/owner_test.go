@@ -120,7 +120,7 @@ func TestLimitExceededReachesCaller(t *testing.T) {
 	if err := e.store.CreateAccessAccount(ctx, v.N, "v00001"); err != nil {
 		t.Fatal(err)
 	}
-	e.reg.Register(agent.Op{Name: "test.consume", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	e.reg.Register(agent.Op{Name: "test.consume", Class: agent.ClassOwner, Collab: agent.CollabNo, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[struct {
 			What string `json:"what"`
 		}](c)

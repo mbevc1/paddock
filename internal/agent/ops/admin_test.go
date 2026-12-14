@@ -66,6 +66,7 @@ func newEnv(t *testing.T) *env {
 		DiskSpace:  func(string) (uint64, uint64, error) { return 50 << 30, 100 << 30, nil },
 		DiskDevice: func(string) (uint64, error) { return 1, nil }}
 	RegisterOwners(e.reg, store, e.host)
+	RegisterCollaborators(e.reg, store, e.host)
 	RegisterPHP(e.reg, store, e.host)
 	RegisterVhosts(e.reg, store, e.host)
 	RegisterPMA(e.reg, store, e.host)

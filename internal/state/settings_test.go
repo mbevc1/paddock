@@ -43,7 +43,7 @@ func TestVhostSettings(t *testing.T) {
 	if err := s.CreateAccessAccount(ctx, v.N, "shop"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddSSHKey(ctx, "shop", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOm1 me@laptop", "SHA256:abc"); err != nil {
+	if err := s.AddSSHKey(ctx, "shop", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOm1 me@laptop", "SHA256:abc", 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CreateDatabase(ctx, v.N, v.ID+"_app"); err != nil {

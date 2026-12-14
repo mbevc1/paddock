@@ -121,9 +121,13 @@ func wantCode(t *testing.T, resp api.Response, code api.Code) {
 var owner7 = &api.Actor{UserID: 7, Role: api.RoleOwner, OwnerID: 12}
 
 func echoOp(name string, class Class) Op {
-	return Op{Name: name, Class: class, Handler: func(_ context.Context, c *Call) (any, error) {
+	op := Op{Name: name, Class: class, Handler: func(_ context.Context, c *Call) (any, error) {
 		return map[string]any{"caller": c.CallerUID}, nil
 	}}
+	if class == ClassOwner {
+		op.Collab = CollabAny
+	}
+	return op
 }
 
 func TestPeerUIDOverSocketpair(t *testing.T) {
@@ -273,9 +277,9 @@ func TestAdminGateIsConsulted(t *testing.T) {
 
 func TestAuditContent(t *testing.T) {
 	h := start(t, webUID, func(s *Server) {
-		s.Registry.Register(Op{Name: "access.create", Class: ClassOwner, Secrets: []string{"keys"},
+		s.Registry.Register(Op{Name: "access.create", Class: ClassOwner, Collab: CollabAny, Secrets: []string{"keys"},
 			Handler: func(context.Context, *Call) (any, error) { return nil, nil }})
-		s.Registry.Register(Op{Name: "boom", Class: ClassOwner,
+		s.Registry.Register(Op{Name: "boom", Class: ClassOwner, Collab: CollabAny,
 			Handler: func(context.Context, *Call) (any, error) { return nil, errors.New("db at /secret/path exploded") }})
 	})
 	args := `{"vhost_id":"v00012","kind":"sftp","password":"hunter2-long-pass","keys":["ssh-ed25519 AAAA"],"nested":{"admin_totp":"123456"}}`
@@ -312,9 +316,9 @@ func TestAuditContent(t *testing.T) {
 
 func TestQuietOperationLeavesNoAuditEntry(t *testing.T) {
 	h := start(t, webUID, func(s *Server) {
-		s.Registry.Register(Op{Name: "log.read", Class: ClassOwner, Quiet: true,
+		s.Registry.Register(Op{Name: "log.read", Class: ClassOwner, Collab: CollabAny, Quiet: true,
 			Handler: func(context.Context, *Call) (any, error) { return nil, nil }})
-		s.Registry.Register(Op{Name: "log.fail", Class: ClassOwner, Quiet: true,
+		s.Registry.Register(Op{Name: "log.fail", Class: ClassOwner, Collab: CollabAny, Quiet: true,
 			Handler: func(context.Context, *Call) (any, error) { return nil, api.Errorf(api.CodeInvalidArgument, "no") }})
 	})
 	if resp := h.request(api.Request{ID: "q1", Op: "log.read", Actor: owner7}); !resp.OK {
@@ -329,13 +333,13 @@ func TestQuietOperationLeavesNoAuditEntry(t *testing.T) {
 			t.Error("a quiet long operation was registered")
 		}
 	}()
-	NewRegistry().Register(Op{Name: "x", Class: ClassOwner, Quiet: true, Long: true, Handler: func(context.Context, *Call) (any, error) { return nil, nil }})
+	NewRegistry().Register(Op{Name: "x", Class: ClassOwner, Collab: CollabAny, Quiet: true, Long: true, Handler: func(context.Context, *Call) (any, error) { return nil, nil }})
 }
 
 func TestLongOperationRunsAsJob(t *testing.T) {
 	release := make(chan struct{})
 	h := start(t, webUID, func(s *Server) {
-		s.Registry.Register(Op{Name: "php.version.install", Class: ClassOwner, Long: true,
+		s.Registry.Register(Op{Name: "php.version.install", Class: ClassOwner, Collab: CollabAny, Long: true,
 			Handler: func(context.Context, *Call) (any, error) {
 				<-release
 				return map[string]string{"version": "8.4"}, nil
@@ -406,6 +410,8 @@ func TestRegistryPanics(t *testing.T) {
 		"duplicate":  echoOp("x", ClassOwner),
 		"no handler": {Name: "y", Class: ClassOwner},
 		"no class":   {Name: "z", Handler: echoOp("z", ClassOwner).Handler},
+		"no rule":    {Name: "v", Class: ClassOwner, Handler: echoOp("v", ClassOwner).Handler},
+		"admin rule": {Name: "u", Class: ClassAdmin, Collab: CollabAny, Handler: echoOp("u", ClassAdmin).Handler},
 		"root twice": {Name: "w", Class: ClassRoot, Root: true, Handler: echoOp("w", ClassRoot).Handler},
 	} {
 		func() {

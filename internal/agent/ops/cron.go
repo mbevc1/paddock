@@ -74,7 +74,7 @@ const cronFollowRows = 200
 
 // registerCron adds cron.list, cron.create, cron.update, cron.delete, cron.run, and cron.log.
 func registerCron(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "cron.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "cron.list", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -85,35 +85,35 @@ func registerCron(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return listCron(ctx, store, h, sv)
 	}})
-	r.Register(agent.Op{Name: "cron.create", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "cron.create", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[CronJobArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, createCron(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "cron.update", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "cron.update", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[CronJobArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, updateCron(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "cron.delete", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "cron.delete", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[CronJobRef](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, deleteCron(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "cron.run", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "cron.run", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[CronJobRef](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, runCron(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "cron.log", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "cron.log", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[CronJobRef](c)
 		if err != nil {
 			return nil, err
@@ -128,8 +128,8 @@ func registerCron(r *agent.Registry, store *state.Store, h *Host) {
 		return followCronLog(ctx, store, h, c.Actor, args)
 	}
 	// A stream's first read is audited, so every stream leaves one entry; the reads after it are quiet.
-	r.Register(agent.Op{Name: "cron.log.follow.start", Class: agent.ClassOwner, Read: true, Handler: follow})
-	r.Register(agent.Op{Name: "cron.log.follow", Class: agent.ClassOwner, Read: true, Quiet: true, Handler: follow})
+	r.Register(agent.Op{Name: "cron.log.follow.start", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: follow})
+	r.Register(agent.Op{Name: "cron.log.follow", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Quiet: true, Handler: follow})
 }
 
 // cronJob validates a job's fields and returns it with its schedule in canonical form.

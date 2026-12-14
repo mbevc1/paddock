@@ -25,7 +25,7 @@
 {{end}}
 <section>
   <h2>Users</h2>
-  <ul class="items">{{range .Data.Users}}<li>{{.Username}}{{if .Primary}} <span class="badge" title="Goes only with the owner">primary</span>{{end}}{{if .UserDisabled}} <span class="badge failed">disabled</span>{{end}}{{if .TOTPSecret}} <span class="badge">MFA set</span>{{end}}{{if .TOTPRequired}} <span class="badge">MFA required</span>{{end}}
+  <ul class="items">{{range .Data.Users}}<li>{{.Username}}{{if .Primary}} <span class="badge" title="Goes only with the owner">primary</span>{{else}} <span class="badge" title="Reaches only the sites granted below">collaborator</span>{{end}}{{if .UserDisabled}} <span class="badge failed">disabled</span>{{end}}{{if .TOTPSecret}} <span class="badge">MFA set</span>{{end}}{{if .TOTPRequired}} <span class="badge">MFA required</span>{{end}}
     <span class="muted">{{$l := index $.Data.LastLogins .ID}}{{if $l.Time.IsZero}}never signed in{{else}}last sign-in {{time $l.Time}} from {{$l.IP}}{{end}}</span>
     {{if $.Can "owner.manage"}}<span class="actions"><form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/username" class="inline" data-confirm="Rename {{.Username}}? They sign in with the new username from now on and are told so.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input name="username" value="{{.Username}}" required pattern="[a-z][a-z0-9._-]{2,31}" class="small" aria-label="New username for {{.Username}}">
@@ -45,7 +45,12 @@
       {{if not .Primary}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/primary" class="inline" data-confirm="Make {{.Username}} the primary user? The current primary user becomes an ordinary user, who can then be removed.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Make primary</button></form>
       <form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/remove" class="inline" data-confirm="Remove {{.Username}}? Their account, sessions and recovery codes are deleted. The owner's sites are not affected.">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger small">Remove</button></form>{{end}}</span>{{end}}
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger small">Remove</button></form>{{end}}</span>
+    {{if and (not .Primary) $.Data.Grants}}{{$u := .}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/sites" class="inline sites">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><span class="muted">Sites:</span>
+      {{range $.Data.Vhosts}}<label class="check small"><input type="checkbox" name="vhost" value="{{.ID}}"{{if $.Data.Granted $u.ID .ID}} checked{{end}}> {{.Primary}}</label>
+      {{else}}<span class="muted">the owner has none yet</span>{{end}}
+      <button type="submit" class="secondary small">Save sites</button></form>{{end}}{{end}}
   </li>{{else}}<li class="muted">None.</li>{{end}}</ul>
   {{if .Can "owner.manage"}}
   <form method="post" action="/admin/owners/{{$o.ID}}/users" class="inline">
