@@ -259,3 +259,20 @@ func TestPrimaryUserIsProtected(t *testing.T) {
 		t.Error("carol became primary although the agent refused")
 	}
 }
+
+// The header names the kind of account: admin, the owner's primary user, or another user of
+// the owner.
+func TestHeaderShowsTheKindOfUser(t *testing.T) {
+	h, admin, _ := ownerUsersHarness(t, false)
+	h.user("alice", store.RoleOwner, 3)
+	h.user("bob", store.RoleOwner, 3)
+	for name, want := range map[string]string{
+		"alice": `<a class="whoami" href="/security" aria-current="page">alice <span class="badge" title="The owner's primary user">owner</span></a>`,
+		"bob":   `<a class="whoami" href="/security" aria-current="page">bob <span class="badge" title="A user of the owner">user</span></a>`,
+	} {
+		b := h.browser()
+		wantRedirect(t, b.login(name, ownerPassword), "/")
+		wantBody(t, b.do("GET", "/security", nil).Body.String(), want)
+	}
+	wantBody(t, admin.do("GET", "/admin/owners", nil).Body.String(), `<span class="badge">admin</span></a>`)
+}
