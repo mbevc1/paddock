@@ -144,6 +144,7 @@ func startAgent() (*agentHarness, error) {
 	ops.RegisterOwners(srv.Registry, store, host)
 	ops.RegisterCollaborators(srv.Registry, store, host)
 	ops.RegisterPHP(srv.Registry, store, host)
+	ops.RegisterSQLSrv(srv.Registry, store, host)
 	ops.RegisterVhosts(srv.Registry, store, host)
 
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)

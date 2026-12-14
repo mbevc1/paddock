@@ -129,6 +129,15 @@ func installPHP(ctx context.Context, store *state.Store, h *Host, p render.PHP) 
 		undo.run(ctx)
 		return err
 	}
+	// The version works without SQL Server support, so a failure to add it does not undo the
+	// install; the PHP page shows the version without it.
+	if s, err := store.GetSQLSrv(ctx); err != nil {
+		return err
+	} else if s.Enabled {
+		if err := addSQLSrv(ctx, store, h, p.Version()); err != nil {
+			h.logger().Error("adding SQL Server support to PHP "+p.Version()+" failed", "err", err)
+		}
+	}
 	if added && recorded {
 		return reloadPHPMasters(ctx, store, h, p)
 	}
@@ -189,6 +198,11 @@ func removePHP(ctx context.Context, store *state.Store, h *Host, p render.PHP) e
 	}
 	if err := h.run(ctx, systemctl, "daemon-reload"); err != nil {
 		return h.applyFailed("reloading systemd", err)
+	}
+	if sqlsrv, err := h.Platform.SQLSrvPackage(p.Version()); err != nil {
+		return err
+	} else if h.run(ctx, h.Platform.InstalledArgv([]string{sqlsrv})...) == nil {
+		pkgs = append(pkgs, sqlsrv)
 	}
 	if err := h.run(ctx, h.Platform.RemoveArgv(pkgs)...); err != nil {
 		return h.applyFailed("removing PHP "+p.Version(), err)

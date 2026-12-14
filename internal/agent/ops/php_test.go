@@ -201,10 +201,11 @@ func TestPHPRemove(t *testing.T) {
 	if err := e.store.DeleteVhost(ctx, vh.N); err != nil {
 		t.Fatal(err)
 	}
+	e.run.On("/usr/bin/rpm", "-q", "--quiet", "php84-php-sqlsrv").Fail("package php84-php-sqlsrv is not installed")
 	if v := runJob(t, web, "php.version.remove", admin, PHPVersionArgs{Version: "8.4"}); v.Status != state.JobSucceeded {
 		t.Fatalf("remove: %+v", v)
 	}
-	if got, want := e.run.Commands()[before:], []string{daemonReload, dnfRemove84}; !slices.Equal(got, want) {
+	if got, want := e.run.Commands()[before:], []string{daemonReload, "/usr/bin/rpm -q --quiet php84-php-sqlsrv", dnfRemove84}; !slices.Equal(got, want) {
 		t.Errorf("commands = %q, want %q", got, want)
 	}
 	if unitExists(e) || len(installed(t, e)) != 0 {

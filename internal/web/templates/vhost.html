@@ -44,6 +44,7 @@
 {{if not $v.Redirect}}
 <section>
   <h2>PHP</h2>
+  {{if $v.SQLSrv}}<p>SQL Server: PHP {{$v.PHPVersion}} here has <code>sqlsrv</code> and <code>pdo_sqlsrv</code>, for example <code>new PDO('sqlsrv:Server=db.example.com;Database=app', $user, $password)</code>.</p>{{end}}
   {{if retired $v.PHPVersion}}<p class="banner">PHP {{$v.PHPVersion}} got its last security fixes on {{phpEnd $v.PHPVersion}} and is retired. Switch this vhost to a newer version.</p>{{end}}
   {{if .Can "vhost.manage"}}
   <form method="post" action="/vhosts/{{$v.ID}}/php" class="inline">

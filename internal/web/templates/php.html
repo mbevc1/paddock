@@ -17,4 +17,36 @@
   <button type="submit">Apply</button>
 </form>
 {{end}}
+{{with .Data.SQLSrv}}
+<section>
+  <h2>SQL Server support{{if .Enabled}} <span class="badge active">on</span>{{else}} <span class="badge">off</span>{{end}}</h2>
+  <p>Lets sites connect to Microsoft SQL Server from PHP with <code>sqlsrv</code> and <code>pdo_sqlsrv</code>. It needs Microsoft's ODBC Driver 18, which comes from Microsoft's own repository and installs only once its <a href="{{.EULA}}" rel="noopener noreferrer" target="_blank">license</a> is accepted.</p>
+  {{if .Enabled}}
+  <ul class="items">{{range $v, $on := .Versions}}<li>PHP {{$v}} {{if $on}}<span class="badge active">sqlsrv</span>{{else}}<span class="badge warn" title="Remi has no sqlsrv package for this version">not available</span>{{end}}</li>{{end}}</ul>
+  {{if not .AcceptedAt.IsZero}}<p class="muted">License accepted {{time .AcceptedAt}}.</p>{{end}}
+  {{end}}
+  {{if $.Can "php.manage"}}
+  {{if .Enabled}}
+  <form method="post" action="/admin/php/sqlsrv" class="inline">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="enabled" value="on"><input type="hidden" name="accept_eula" value="on">
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    <button type="submit" class="secondary">Install what is missing</button>
+  </form>
+  <form method="post" action="/admin/php/sqlsrv" class="inline" data-confirm="Turn SQL Server support off? It removes sqlsrv from every PHP version and Microsoft's driver; sites that connect to SQL Server stop working, and requests in flight while PHP restarts may fail.">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="enabled" value="off">
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    <button type="submit" class="danger">Turn off</button>
+  </form>
+  {{else}}
+  <form method="post" action="/admin/php/sqlsrv" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="enabled" value="on">
+    <label class="check"><input type="checkbox" name="accept_eula" required> I accept Microsoft's ODBC Driver 18 license for this server</label>
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    <button type="submit">Turn on</button>
+  </form>
+  <p class="muted">Turning it on adds Microsoft's repository, installs the driver and gives every installed PHP version, and any installed later, the sqlsrv package. Each version's sites reload PHP, so requests in flight may fail.</p>
+  {{end}}
+  {{end}}
+</section>
+{{end}}
 {{end}}
