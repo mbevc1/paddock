@@ -14,7 +14,7 @@
   {{else}}<tr><td colspan="3" class="muted">No owners yet.{{if $.Can "owner.manage"}} <a href="/admin/owners">Add one</a> first.{{end}}</td></tr>{{end}}</tbody>
 </table>
 </section>
-{{else if .Can "vhost.manage"}}
+{{else if .Can "owner.account"}}
 <form method="post" action="/vhosts" class="stack kind-form">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <fieldset>

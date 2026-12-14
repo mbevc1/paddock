@@ -76,18 +76,18 @@
   <h3>Library</h3>
   {{if .Enabled}}
   <p>This vhost's PHP reads your library, read-only, at <code>{{.Path}}/</code>: for example <code>require '{{.Path}}/vendor/autoload.php';</code></p>
-  {{if $p.Can "vhost.manage"}}<form method="post" action="/vhosts/{{$v.ID}}/library" class="inline" data-confirm="Stop reading the library? Code on this vhost that includes it fails until you turn it back on.">
+  {{if $p.Can "owner.account"}}<form method="post" action="/vhosts/{{$v.ID}}/library" class="inline" data-confirm="Stop reading the library? Code on this vhost that includes it fails until you turn it back on.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="enabled" value="off">
     <button type="submit" class="secondary">Turn off</button>
   </form>{{end}}
   {{else if .Available}}
   <p>Let this vhost's PHP read your library at <code>{{.Path}}/</code>. It reads it only: no vhost can change the library's code.</p>
-  {{if $p.Can "vhost.manage"}}<form method="post" action="/vhosts/{{$v.ID}}/library" class="inline">
+  {{if $p.Can "owner.account"}}<form method="post" action="/vhosts/{{$v.ID}}/library" class="inline">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="enabled" value="on">
     <button type="submit" class="secondary">Turn on</button>
   </form>{{end}}
   {{else}}
-  <p class="muted">Share PHP code between your vhosts by creating the library on the {{if $p.ActsAsOwner}}<a href="/sftp">SFTP page</a>{{else}}owner's SFTP page{{end}}.</p>
+  {{if $p.Can "owner.account"}}<p class="muted">Share PHP code between your vhosts by creating the library on the {{if $p.ActsAsOwner}}<a href="/sftp">SFTP page</a>{{else}}owner's SFTP page{{end}}.</p>{{else}}<p class="muted">This vhost does not read the owner's library.</p>{{end}}
   {{end}}
   {{if .Available}}<p class="muted">Turning it on or off restarts the vhost's PHP, so requests in flight may fail.</p>{{end}}
   {{end}}
@@ -239,7 +239,7 @@
 
 <section>
   <h2>SFTP access</h2>
-  <p>Upload files over SFTP; SCP clients work too, since they speak SFTP. There is no shell access.{{if .ActsAsOwner}} One <a href="/sftp">owner SFTP account</a> can also reach all your vhosts at once.{{end}}</p>
+  <p>Upload files over SFTP; SCP clients work too, since they speak SFTP. There is no shell access.{{if and .ActsAsOwner (.Can "owner.account")}} One <a href="/sftp">owner SFTP account</a> can also reach all your vhosts at once.{{end}}</p>
   {{with $v.Access}}{{$host := $p.Data.SSHHost}}
   <div class="connect">
     <p>Account <code>{{.Account}}</code>, server <code>{{$host}}</code>, port 22. The site is the <code>{{$v.Primary}}/</code> folder; files go into <code>{{$v.Primary}}/public/</code>, the web root.</p>
@@ -250,7 +250,7 @@
     <ul class="items">{{range .}}<li><span class="badge">{{.Type}}</span> <code>{{.Fingerprint}}</code></li>{{end}}</ul>
     {{end}}
   </div>
-  {{if $p.Can "access.manage"}}
+  {{if $p.Can "owner.account"}}
   <h3>Password</h3>
   <form method="post" action="/vhosts/{{$v.ID}}/access/password" class="inline">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
@@ -262,7 +262,7 @@
   {{end}}
   <h3>SSH keys</h3>
   <ul class="items">{{range .Keys}}<li><code>{{.Fingerprint}}</code>
-    {{if $p.Can "access.manage"}}<span class="actions"><form method="post" action="/vhosts/{{$v.ID}}/keys/remove" class="inline" data-confirm="Remove key {{.Fingerprint}}?">
+    {{if or ($p.Can "owner.account") (and ($p.Can "access.manage") (eq .AddedBy $p.Identity.User.ID))}}<span class="actions"><form method="post" action="/vhosts/{{$v.ID}}/keys/remove" class="inline" data-confirm="Remove key {{.Fingerprint}}?">
       <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="key" value="{{.PublicKey}}">
       {{template "confirm-field" $p}}<button type="submit" class="danger small">Remove</button></form></span>{{end}}
   </li>{{else}}<li class="muted">No keys.</li>{{end}}</ul>
@@ -273,6 +273,9 @@
     {{template "confirm-field" $p}}
     <button type="submit">Add key</button>
   </form>
+  {{if not ($p.Can "owner.account")}}<p class="muted">You can remove only the keys you added. They stop working while your user is disabled and go when you no longer have this site.</p>{{end}}
+  {{end}}
+  {{if $p.Can "owner.account"}}
   <h3>Account</h3>
   <p class="muted">Removing the account ends SFTP logins and drops its keys; the site's files stay.</p>
   <form method="post" action="/vhosts/{{$v.ID}}/access/delete" class="inline" data-confirm="Remove SFTP account {{.Account}} and its keys?">
@@ -280,7 +283,7 @@
   </form>
   {{end}}
   {{else}}
-  {{if .Can "access.manage"}}
+  {{if .Can "owner.account"}}
   <form method="post" action="/vhosts/{{$v.ID}}/access" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label>Password (optional; generated if empty and no key is given) <input name="password" type="password" autocomplete="new-password" minlength="12"></label>
@@ -324,7 +327,7 @@
   {{end}}
 </section>
 
-{{if .Can "vhost.manage"}}
+{{if .Can "owner.account"}}
 <section class="danger">
   <h2>Delete vhost</h2>
   <form method="post" action="/vhosts/{{$v.ID}}/delete" class="stack">

@@ -72,8 +72,15 @@ func (i *Identity) Can(p Permission) bool {
 	if i == nil || i.Pending {
 		return p == PermPublic
 	}
+	if p == PermAccount && i.Collaborator() {
+		return false
+	}
 	return grants[api.Role(i.User.Role)][p]
 }
+
+// Collaborator reports whether the user is one of an owner's users other than the primary one,
+// who reaches only the vhosts granted to them.
+func (i *Identity) Collaborator() bool { return !i.Admin() && !i.User.Primary }
 
 // Actor is how the agent sees this user: an admin, an owner, or an admin acting as an owner.
 func (i *Identity) Actor() *api.Actor {

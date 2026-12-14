@@ -29,8 +29,8 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/jobs/{id}", Perm: PermSelf, Handler: s.jobPage})
 
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts", Perm: PermVhosts, Handler: s.vhostsPage})
-	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/new", Perm: PermVhosts, Handler: s.newVhostPage})
-	rt.Handle(Route{Method: "POST", Pattern: "/vhosts", Perm: PermVhosts, Handler: s.createVhost})
+	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/new", Perm: PermAccount, Handler: s.newVhostPage})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts", Perm: PermAccount, Handler: s.createVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/phpmyadmin", Perm: PermDatabases, Handler: s.openPMA})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}", Perm: PermVhosts, Handler: s.vhostPage})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/logs", Perm: PermVhosts, Handler: s.vhostLogsPage})
@@ -51,10 +51,10 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/aliases", Perm: PermVhosts, Handler: s.updateAliases})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php", Perm: PermVhosts, Handler: s.switchPHP})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php/settings", Perm: PermVhosts, Handler: s.setPHPSettings})
-	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/library", Perm: PermVhosts, Handler: s.setVhostLibrary})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/library", Perm: PermAccount, Handler: s.setVhostLibrary})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/redirect", Perm: PermVhosts, Handler: s.setRedirect})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/https-redirect", Perm: PermVhosts, Handler: s.setHTTPSRedirect})
-	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/delete", Perm: PermVhosts, StepUp: true, Handler: s.deleteVhost})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/delete", Perm: PermAccount, StepUp: true, Handler: s.deleteVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/disable", Perm: PermVhosts, Handler: s.disableVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/enable", Perm: PermVhosts, Handler: s.enableVhost})
 
@@ -69,9 +69,9 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/password", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbpassword", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
 
-	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access", Perm: PermAccess, StepUp: true, Secret: true, Handler: s.createAccess})
-	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access/delete", Perm: PermAccess, StepUp: true, Handler: s.deleteAccess})
-	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access/password", Perm: PermAccess, StepUp: true, Secret: true, Handler: s.setAccessPassword})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access", Perm: PermAccount, StepUp: true, Secret: true, Handler: s.createAccess})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access/delete", Perm: PermAccount, StepUp: true, Handler: s.deleteAccess})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access/password", Perm: PermAccount, StepUp: true, Secret: true, Handler: s.setAccessPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/keys", Perm: PermAccess, StepUp: true, Handler: s.addKey})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/keys/remove", Perm: PermAccess, StepUp: true, Handler: s.removeKey})
 
@@ -299,17 +299,25 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, "/security", err)
 		return
 	}
-	var owner ops.OwnerView
-	if err := s.agentCall(r, "owner.get", ops.OwnerIDArgs{OwnerID: id.OwnerID()}, &owner); err == nil {
-		d.Owner = &owner
-	}
-	var usage ops.OwnerUsage
-	if err := s.agentCall(r, "usage.get", ops.UsageArgs{OwnerID: id.OwnerID()}, &usage); err == nil {
-		d.Usage = &usage
-	}
-	d.CanAdd = d.Owner == nil || len(d.Vhosts) < d.Owner.Limits.MaxVhosts
-	if d.Owner != nil && d.Owner.Limits.MaxVhosts == 1 && len(d.Vhosts) == 1 {
-		d.Site = &d.Vhosts[0]
+	// A collaborator sees only their granted vhosts, so the owner's limits and totals are not
+	// theirs to see.
+	if id.Collaborator() {
+		if len(d.Vhosts) == 1 {
+			d.Site = &d.Vhosts[0]
+		}
+	} else {
+		var owner ops.OwnerView
+		if err := s.agentCall(r, "owner.get", ops.OwnerIDArgs{OwnerID: id.OwnerID()}, &owner); err == nil {
+			d.Owner = &owner
+		}
+		var usage ops.OwnerUsage
+		if err := s.agentCall(r, "usage.get", ops.UsageArgs{OwnerID: id.OwnerID()}, &usage); err == nil {
+			d.Usage = &usage
+		}
+		d.CanAdd = d.Owner == nil || len(d.Vhosts) < d.Owner.Limits.MaxVhosts
+		if d.Owner != nil && d.Owner.Limits.MaxVhosts == 1 && len(d.Vhosts) == 1 {
+			d.Site = &d.Vhosts[0]
+		}
 	}
 	for _, v := range d.Vhosts {
 		switch v.Status {
