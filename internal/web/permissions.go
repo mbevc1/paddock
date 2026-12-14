@@ -26,9 +26,13 @@ const (
 	PermServer      Permission = "server.view"
 	PermAudit       Permission = "audit.view"
 	PermImpersonate Permission = "impersonate"
+	// PermAccount covers what is the whole owner's rather than one vhost's: creating and
+	// deleting vhosts, a vhost's SFTP account, the library, and the owner's SFTP account.
+	// Collaborators lack it.
+	PermAccount Permission = "owner.account"
 )
 
-var ownerPermissions = []Permission{PermSelf, PermVhosts, PermDatabases, PermAccess, PermCerts}
+var ownerPermissions = []Permission{PermSelf, PermVhosts, PermDatabases, PermAccess, PermCerts, PermAccount}
 
 var grants = map[api.Role]map[Permission]bool{
 	api.RoleOwner: set(ownerPermissions...),

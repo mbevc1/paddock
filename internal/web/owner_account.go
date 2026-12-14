@@ -13,12 +13,12 @@ import (
 const sftpPath = "/sftp"
 
 func (s *Server) ownerAccountRoutes(rt *Router) {
-	rt.Handle(Route{Method: "GET", Pattern: sftpPath, Perm: PermAccess, Handler: s.ownerAccountPage})
+	rt.Handle(Route{Method: "GET", Pattern: sftpPath, Perm: PermAccount, Handler: s.ownerAccountPage})
 	// Admins manage the same account and library from the owner's page.
 	for _, r := range []struct {
 		base string
 		perm Permission
-	}{{sftpPath, PermAccess}, {"/admin/owners/{id}/sftp", PermOwners}} {
+	}{{sftpPath, PermAccount}, {"/admin/owners/{id}/sftp", PermOwners}} {
 		rt.Handle(Route{Method: "POST", Pattern: r.base, Perm: r.perm, StepUp: true, Secret: true, Handler: s.createOwnerAccount})
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/delete", Perm: r.perm, StepUp: true, Handler: s.deleteOwnerAccount})
 		rt.Handle(Route{Method: "POST", Pattern: r.base + "/password", Perm: r.perm, StepUp: true, Secret: true, Handler: s.setOwnerAccountPassword})

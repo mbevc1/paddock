@@ -65,6 +65,8 @@ type AccessView struct {
 type KeyView struct {
 	Fingerprint string `json:"fingerprint"`
 	PublicKey   string `json:"public_key"`
+	// AddedBy is the collaborator who added the key, or 0.
+	AddedBy int64 `json:"added_by,omitempty"`
 }
 
 // DBUserView is one extra DB user.
@@ -264,7 +266,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 			}
 			av := &AccessView{Account: acct.Name, Keys: []KeyView{}}
 			for _, k := range keys {
-				av.Keys = append(av.Keys, KeyView{Fingerprint: k.Fingerprint, PublicKey: k.PublicKey})
+				av.Keys = append(av.Keys, KeyView{Fingerprint: k.Fingerprint, PublicKey: k.PublicKey, AddedBy: k.AddedBy})
 			}
 			d.Access = av
 		case !errors.Is(err, state.ErrNotFound):

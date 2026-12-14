@@ -57,7 +57,7 @@
 {{end}}
 {{else}}{{$c := .Data.Counts}}
 <h1 class="visually-hidden">Dashboard</h1>
-{{if and (.Can "vhost.manage") .Data.CanAdd}}<div class="page-head"><div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div></div>{{end}}
+{{if and (.Can "owner.account") .Data.CanAdd}}<div class="page-head"><div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div></div>{{end}}
 <div class="tiles">
   {{with .Data.Usage}}
   <div class="tile wide"><span class="tile-label">Disk</span>

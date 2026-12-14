@@ -1,7 +1,7 @@
 {{define "content"}}{{$d := .Data}}
 <div class="page-head">
   <h1>Vhosts</h1>
-  {{if .Can "vhost.manage"}}<div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div>{{end}}
+  {{if .Can "owner.account"}}<div class="actions"><a class="button" href="/vhosts/new">New vhost</a></div>{{end}}
 </div>
 {{if and $d.AdminView $d.Locked}}<p class="muted">Unlock admin actions on the <a href="/dashboard">dashboard</a> to see owner names and to manage, suspend or resume vhosts.</p>{{end}}
 {{if $d.Any}}
