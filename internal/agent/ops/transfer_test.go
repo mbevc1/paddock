@@ -146,6 +146,16 @@ func TestFilesExtractShowsTheHelpersError(t *testing.T) {
 	}
 }
 
+// The helper words its file errors itself; the agent passes them on without its prefix.
+func TestFilesExtractShowsAFileErrorPlainly(t *testing.T) {
+	e, web, owner := transferVhost(t)
+	e.run.On(systemdRun).Fail("paddock transfer: could not create folder public/shop.paddock-new: the site's disk quota is used up\n")
+	v := runJob(t, web, "files.extract", owner, TransferExtractArgs{VhostID: "v00001", File: "site.zip", Target: "public/shop", Replace: true})
+	if want := "extracting site.zip failed: could not create folder public/shop.paddock-new: the site's disk quota is used up"; v.Error == nil || v.Error.Message != want {
+		t.Errorf("error = %+v, want %q", v.Error, want)
+	}
+}
+
 func TestFilesExport(t *testing.T) {
 	e, web, owner := transferVhost(t)
 	e.run.On(systemdRun).Return(system.Result{Stdout: []byte(`{"files":10,"dirs":2,"links":0,"bytes":4096}`)}, nil)
