@@ -18,7 +18,11 @@ import (
 
 // runTransfer extracts or creates a site archive. The agent runs it as a vhost's own user in
 // the vhost's sandbox; it refuses root, so it can only touch what that user can.
-func runTransfer(_ context.Context, args []string, stdout, stderr io.Writer) error {
+func runTransfer(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	return transfer.Describe(transferCommand(ctx, args, stdout, stderr))
+}
+
+func transferCommand(_ context.Context, args []string, stdout, stderr io.Writer) error {
 	usage := errors.New("usage: paddock transfer extract|export|tar|save [flags]")
 	about := "Extract, pack or stream a vhost's files. The agent runs it as the vhost's user in its sandbox."
 	if wantsHelp(args) {

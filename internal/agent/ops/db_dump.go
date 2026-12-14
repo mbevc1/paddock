@@ -267,6 +267,7 @@ func dumpFailed(h *Host, what string, err error) error {
 	}
 	h.logger().Warn(what+" failed", "program", exitErr.Program, "exit_code", exitErr.ExitCode)
 	line, _, _ := strings.Cut(strings.TrimSpace(exitErr.Stderr), "\n")
+	line = strings.TrimPrefix(line, "paddock transfer: ")
 	if len(line) > maxDumpError {
 		line = strings.ToValidUTF8(line[:maxDumpError], "") + "..."
 	}
