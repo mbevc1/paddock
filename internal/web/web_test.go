@@ -862,7 +862,7 @@ func TestHeaderShowsWhoIsSignedIn(t *testing.T) {
 	b := h.browser()
 	b.login("alice", ownerPassword)
 	body := b.do("GET", "/dashboard", nil).Body.String()
-	if !strings.Contains(body, `<a class="whoami" href="/security">alice <span class="badge">owner</span></a>`) {
+	if !strings.Contains(body, `<a class="whoami" href="/security">alice <span class="badge" title="The owner's primary user">owner</span></a>`) {
 		t.Error("header does not link the signed-in owner to their security page")
 	}
 	if strings.Contains(body, `>Security</a>`) {

@@ -56,6 +56,7 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/disable", Perm: PermOwners, StepUp: true, Handler: s.disableUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/enable", Perm: PermOwners, StepUp: true, Handler: s.enableUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/remove", Perm: PermOwners, StepUp: true, Handler: s.removeUser})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/primary", Perm: PermOwners, StepUp: true, Handler: s.makePrimary})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/username", Perm: PermOwners, StepUp: true, Handler: s.renameUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.resetUserPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/mfa/reset", Perm: PermOwners, StepUp: true, Handler: s.resetUserMFA})

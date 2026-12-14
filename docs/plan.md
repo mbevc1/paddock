@@ -74,7 +74,7 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `owner.user.rename`, `owner.user.password.reset`, `owner.user.mfa.reset` | admin | owner_id, user_id, username; plus new_username for a rename, and for a password reset whether the panel generated it and whether the user must change it (never the password). They change nothing in `state.db`: owner users live in `web.db`, so the panel calls one before it changes the user there, and the change needs the admin gate and is in the audit log |
 | `owner.mfa.require` | admin | owner_id, required; as above, before the panel sets whether the owner's users require MFA |
 | `owner.user.create` | admin | owner_id, username, whether the panel generated the password and whether the user must change it (never the password); as above, before the panel adds a user to the owner |
-| `owner.user.disable`, `owner.user.enable`, `owner.user.remove` | admin | owner_id, user_id, username; as above, before the panel disables, enables or removes one of the owner's users |
+| `owner.user.disable`, `owner.user.enable`, `owner.user.remove`, `owner.user.primary` | admin | owner_id, user_id, username; as above, before the panel disables, enables or removes one of the owner's users, or makes one the owner's primary user |
 | `owner.disable`, `owner.enable` | admin | owner_id; a disabled owner's users cannot sign in, the agent refuses calls made as the owner, and their SFTP accounts are locked (§7.5). Their vhosts keep serving |
 | `php.version.install`, `php.version.remove` | admin | version, one of `validate.PHPVersions` |
 | `vhost.create` | owner | owner_id, primary domain, aliases, php version |
@@ -496,7 +496,7 @@ Known limits: a kernel exploit crosses every boundary; SELinux confines Apache a
 | phpMyAdmin sign-on | yes | yes, own databases |
 | API tokens | yes | yes, scoped to own rights |
 
-An owner may have several users, each with the owner's full rights. Admins add them from the owner page (a generated password is shown once; Request reset makes the user choose their own at first sign-in), and can disable, enable or remove one without touching the others; the last user goes only with the owner. A user disabled by an admin stays disabled when the owner is enabled again, and a user added to a disabled owner starts disabled with it. Collaborators, restricted to selected vhosts, are phase 3.
+An owner may have several users, each with the owner's full rights. Admins add them from the owner page (a generated password is shown once; Request reset makes the user choose their own at first sign-in), and can disable, enable or remove one without touching the others. Each owner has one primary user, the first created, marked in `web.db` (`users.is_primary`, at most one per owner). Admins manage the primary user like any other, except that it is never removed on its own: an admin makes another user primary first, or deletes the owner, so an owner always has a primary user. The page header names the signed-in account as admin, owner (the primary user) or user (any other user of the owner). A user disabled by an admin stays disabled when the owner is enabled again, and a user added to a disabled owner starts disabled with it. Collaborators, restricted to selected vhosts, are phase 3.
 
 ### 11.2 Authentication
 
@@ -1122,6 +1122,9 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
 
 - [ ] **T3.1 Passkeys.** WebAuthn registration and login.
 - [ ] **T3.2 Collaborators.** Invited users restricted to selected vhosts.
+    - Decided: users an admin adds today keep the owner's full rights, and only admins can create such users. Collaborators are the restricted kind: each is granted chosen vhosts and sees no others; they cannot create or delete vhosts, manage the owner's SFTP account, library or owner-wide settings, or manage users. Only the owner's primary user (§11.1) manages collaborators once owners can invite (T2.6), with a fresh password and code for each change, a notice to the owner's other users, and an audit entry.
+    - Grants live in `state.db` and the agent checks them on every call, as it checks owner limits, so the web process cannot widen a collaborator's access.
+    - Open: a per-owner collaborator limit among the owner limits (§5), enforced by the agent once grants live in `state.db`; its default is undecided.
 - [ ] **T3.3 Egress rules.** Per-vhost nftables `meta skuid` allowlists and mail port blocks.
 - [ ] **T3.4 SELinux module for Paddock.** Confine agent and web instead of `unconfined_service_t`.
     - Starting point: `deploy/selinux/paddock.cil` already lets `httpd_t` connect to any `unconfined_service_t` Unix socket, for the ACME challenge socket. Narrow that rule to the web domain. It also lets `system_dbusd_t` write to any `unconfined_service_t` pipe, for the transfer helper's `systemd-run --pipe`. Narrow that one to the agent domain.

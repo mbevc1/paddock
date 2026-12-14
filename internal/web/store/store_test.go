@@ -289,3 +289,83 @@ func TestUserDisabledApartFromTheOwner(t *testing.T) {
 		t.Error("an admin was disabled as an owner user")
 	}
 }
+
+// Each owner has exactly one primary user: the first one created, until an admin hands the role
+// to another of the owner's users.
+func TestPrimaryUser(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	mk := func(name string, role Role, owner int64) User {
+		t.Helper()
+		u, err := s.CreateUser(ctx, name, role, owner, "hash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	alice, bob, carol := mk("alice", RoleOwner, 3), mk("bob", RoleOwner, 3), mk("carol", RoleOwner, 4)
+	admin := mk("root1", RoleAdmin, 0)
+	for _, c := range []struct {
+		u    User
+		want bool
+	}{{alice, true}, {bob, false}, {carol, true}, {admin, false}} {
+		if c.u.Primary != c.want {
+			t.Errorf("%s primary = %v, want %v", c.u.Username, c.u.Primary, c.want)
+		}
+	}
+
+	if err := s.SetPrimary(ctx, 3, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[int64]bool{alice.ID: false, bob.ID: true, carol.ID: true} {
+		if u, _ := s.GetUser(ctx, name); u.Primary != want {
+			t.Errorf("after the handover %s primary = %v, want %v", u.Username, u.Primary, want)
+		}
+	}
+	if err := s.SetPrimary(ctx, 3, carol.ID); err == nil {
+		t.Error("another owner's user was made primary")
+	}
+	if err := s.SetPrimary(ctx, 3, admin.ID); err == nil {
+		t.Error("an admin was made an owner's primary user")
+	}
+	if u, _ := s.GetUser(ctx, bob.ID); !u.Primary {
+		t.Error("a refused handover moved the primary user")
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET is_primary = 1 WHERE id = ?`, alice.ID); err == nil {
+		t.Error("an owner got two primary users")
+	}
+}
+
+// Migration 0005 makes each existing owner's oldest user primary.
+func TestPrimaryUserMigrationPicksTheOldestUser(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "web.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []struct {
+		name  string
+		owner int64
+	}{{"alice", 3}, {"bob", 3}, {"carol", 4}} {
+		if _, err := s.CreateUser(ctx, u.name, RoleOwner, u.owner, "hash"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{`DROP INDEX users_one_primary`, `ALTER TABLE users DROP COLUMN is_primary`, `DELETE FROM schema_migrations WHERE version = 5`} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = s.Close()
+	s, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for name, want := range map[string]bool{"alice": true, "bob": false, "carol": true} {
+		if u, err := s.GetUserByName(ctx, name); err != nil || u.Primary != want {
+			t.Errorf("%s primary = %v (%v), want %v", name, u.Primary, err, want)
+		}
+	}
+}

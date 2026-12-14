@@ -276,7 +276,7 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return nil, checkOwnerUser(ctx, store, args.OwnerUserArgs)
 	}})
-	for _, name := range []string{"owner.user.remove", "owner.user.disable", "owner.user.enable"} {
+	for _, name := range []string{"owner.user.remove", "owner.user.disable", "owner.user.enable", "owner.user.primary"} {
 		r.Register(agent.Op{Name: name, Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[OwnerUserArgs](c)
 			if err != nil {
