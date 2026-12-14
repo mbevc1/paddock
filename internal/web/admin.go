@@ -70,6 +70,7 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/vhosts/{id}/resume", Perm: PermOwners, Handler: s.resumeVhost})
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/php", Perm: PermPHP, Handler: s.phpPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/php", Perm: PermPHP, Handler: s.changePHP})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/php/sqlsrv", Perm: PermPHP, Handler: s.setSQLSrv})
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/status", Perm: PermServer, Handler: s.statusPage})
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/admins", Perm: PermServer, Handler: s.adminsPage})
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/audit", Perm: PermAudit, Handler: s.auditPage})
@@ -872,6 +873,8 @@ func (s *Server) rotateSession(w http.ResponseWriter, r *http.Request, impersona
 type PHPPageData struct {
 	Installed []string
 	Vhosts    map[string]int
+	// SQLSrv is PHP's SQL Server support; nil when it could not be read.
+	SQLSrv *ops.SQLSrvView
 }
 
 func (s *Server) phpPage(w http.ResponseWriter, r *http.Request) {
@@ -885,6 +888,12 @@ func (s *Server) phpPage(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, v := range vhosts {
 		d.Vhosts[v.PHPVersion]++
+	}
+	var sqlsrv ops.SQLSrvView
+	if err := s.adminCall(r, "php.sqlsrv.get", struct{}{}, &sqlsrv); err != nil {
+		s.log.Error("reading SQL Server support failed", "err", err)
+	} else {
+		d.SQLSrv = &sqlsrv
 	}
 	s.render(w, r, http.StatusOK, "php.html", Page{Title: "PHP versions", Data: d})
 }
@@ -935,6 +944,16 @@ func (s *Server) adminJob(w http.ResponseWriter, r *http.Request, op string, arg
 		return
 	}
 	http.Redirect(w, r, "/jobs/"+job.JobID+"?next="+url.QueryEscape(back), http.StatusSeeOther)
+}
+
+// setSQLSrv turns PHP's SQL Server support on, with Microsoft's driver license accepted, or off.
+func (s *Server) setSQLSrv(w http.ResponseWriter, r *http.Request) {
+	on := r.PostFormValue("enabled") == "on"
+	if on && r.PostFormValue("accept_eula") == "" {
+		redirectError(w, r, "/admin/php", "Accept Microsoft's ODBC driver license to turn SQL Server support on.")
+		return
+	}
+	s.adminJob(w, r, "php.sqlsrv.set", ops.SQLSrvArgs{Enabled: on, AcceptEULA: on}, "/admin/php")
 }
 
 func (s *Server) changePHP(w http.ResponseWriter, r *http.Request) {

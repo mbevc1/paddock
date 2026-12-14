@@ -53,6 +53,8 @@ type VhostDetail struct {
 	HTTPSRedirect bool         `json:"https_redirect"`
 	Databases     []string     `json:"databases"`
 	DBUsers       []DBUserView `json:"db_users"`
+	// SQLSrv says the vhost's PHP version has the SQL Server extensions.
+	SQLSrv bool `json:"sqlsrv,omitempty"`
 }
 
 // AccessView is a vhost's SFTP account.
@@ -234,6 +236,11 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		d := VhostDetail{VhostView: view, PHP: phpSettingsView(sv, limits), HTTPSRedirect: !sv.AllowHTTP,
 			Databases: []string{}, DBUsers: []DBUserView{}}
+		sqlsrv, err := store.PHPSQLSrv(ctx)
+		if err != nil {
+			return nil, err
+		}
+		d.SQLSrv = sqlsrv[sv.PHPVersion]
 		cert, err := store.GetCert(ctx, sv.N)
 		if err != nil {
 			return nil, err

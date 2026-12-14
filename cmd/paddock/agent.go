@@ -70,6 +70,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	ops.RegisterOwners(srv.Registry, store, host)
 	ops.RegisterCollaborators(srv.Registry, store, host)
 	ops.RegisterPHP(srv.Registry, store, host)
+	ops.RegisterSQLSrv(srv.Registry, store, host)
 	ops.RegisterVhosts(srv.Registry, store, host)
 	ops.RegisterPMA(srv.Registry, store, host)
 	go ops.UsageLoop(ctx, store, host, usageInterval, log)

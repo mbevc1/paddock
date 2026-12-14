@@ -68,6 +68,7 @@ func newEnv(t *testing.T) *env {
 	RegisterOwners(e.reg, store, e.host)
 	RegisterCollaborators(e.reg, store, e.host)
 	RegisterPHP(e.reg, store, e.host)
+	RegisterSQLSrv(e.reg, store, e.host)
 	RegisterVhosts(e.reg, store, e.host)
 	RegisterPMA(e.reg, store, e.host)
 	return e

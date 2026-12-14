@@ -122,6 +122,7 @@ func newRealHarness(t *testing.T) *realHarness {
 	ops.RegisterOwners(reg, st, host)
 	ops.RegisterCollaborators(reg, st, host)
 	ops.RegisterPHP(reg, st, host)
+	ops.RegisterSQLSrv(reg, st, host)
 	ops.RegisterVhosts(reg, st, host)
 	ag := &inProcessAgent{t: t, store: st, srv: func() *agent.Server {
 		return &agent.Server{WebUID: testWebUID, Registry: reg, Store: st, Gate: gate,
