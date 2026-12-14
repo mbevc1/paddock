@@ -30,6 +30,16 @@ type SQLSrvView struct {
 	Versions map[string]bool `json:"versions"`
 }
 
+// Missing reports whether an installed PHP version lacks sqlsrv.
+func (v SQLSrvView) Missing() bool {
+	for _, on := range v.Versions {
+		if !on {
+			return true
+		}
+	}
+	return false
+}
+
 // RegisterSQLSrv adds php.sqlsrv.get and php.sqlsrv.set, which turn PHP's SQL Server support
 // on or off for every installed PHP version at once.
 func RegisterSQLSrv(r *agent.Registry, store *state.Store, h *Host) {

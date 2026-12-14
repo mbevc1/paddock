@@ -126,6 +126,7 @@ form { margin: 0; }
 .grid > button { justify-self: start; }
 .buttons { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .grid > .buttons { grid-column: 1 / -1; }
+.buttons .inline { margin: 0; }
 .owner-wide { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; border-top: 1px solid var(--line); margin-top: .5rem; padding-top: .5rem; }
 .owner-wide .inline { margin: 0; align-items: center; }
 .inline { display: inline-flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .25rem .5rem .25rem 0; vertical-align: bottom; }

@@ -37,9 +37,16 @@ func TestPHPPageTurnsSQLSrvOn(t *testing.T) {
 	view = ops.SQLSrvView{Enabled: true, EULA: "https://aka.ms/odbc18eula", Versions: map[string]bool{"8.3": true, "8.4": false}}
 	page = admin.do("GET", "/admin/php", nil).Body.String()
 	wantBody(t, page, `PHP 8.3 <span class="badge active">sqlsrv</span>`, `PHP 8.4 <span class="badge warn" title="Remi has no sqlsrv package for this version">not available</span>`,
-		`<button type="submit" class="danger">Turn off</button>`, `<button type="submit" class="secondary">Install what is missing</button>`)
+		`<div class="buttons">`, `<button type="submit" class="danger">Turn off</button>`, `<button type="submit" class="secondary">Retry missing versions</button>`)
 	if strings.Contains(page, `name="accept_eula" required`) {
 		t.Error("the license checkbox shows while support is on")
+	}
+
+	view.Versions["8.4"] = true
+	page = admin.do("GET", "/admin/php", nil).Body.String()
+	wantBody(t, page, `<button type="submit" class="danger">Turn off</button>`)
+	if strings.Contains(page, "Retry missing versions") {
+		t.Error("Retry shows while every version has sqlsrv")
 	}
 }
 
