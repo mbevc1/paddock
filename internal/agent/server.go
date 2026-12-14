@@ -281,7 +281,10 @@ func (s *Server) authorize(ctx context.Context, op Op, c *Call, code string) err
 			return s.gate().Authorize(ctx, c.Actor, code)
 		}
 		if c.Actor.Role == api.RoleOwner {
-			return s.ownerEnabled(ctx, c.Actor.OwnerID)
+			if err := s.ownerEnabled(ctx, c.Actor.OwnerID); err != nil {
+				return err
+			}
+			return s.collaboratorAllowed(ctx, op, c)
 		}
 		// An admin reaches every owner's resources, so changes pass the admin gate like admin
 		// operations do; reads need only an enabled admin.
@@ -451,7 +454,7 @@ type JobView struct {
 
 // RegisterJobGet adds job.get, which shows a job to its owner, to admins and to root.
 func (s *Server) RegisterJobGet() {
-	s.Registry.Register(Op{Name: "job.get", Class: ClassOwner, Root: true, Handler: func(ctx context.Context, c *Call) (any, error) {
+	s.Registry.Register(Op{Name: "job.get", Class: ClassOwner, Root: true, Collab: CollabAny, Handler: func(ctx context.Context, c *Call) (any, error) {
 		args, err := DecodeArgs[struct {
 			JobID string `json:"job_id"`
 		}](c)
@@ -460,6 +463,9 @@ func (s *Server) RegisterJobGet() {
 		}
 		j, err := s.Store.GetJob(ctx, args.JobID)
 		if errors.Is(err, state.ErrNotFound) || err == nil && c.Actor != nil && c.Actor.Role != api.RoleAdmin && j.OwnerID != c.Actor.OwnerID {
+			return nil, api.Errorf(api.CodeNotFound, "job not found")
+		}
+		if err == nil && s.Collaborator(ctx, c.Actor) && j.ActorUserID != c.Actor.UserID {
 			return nil, api.Errorf(api.CodeNotFound, "job not found")
 		}
 		if err != nil {

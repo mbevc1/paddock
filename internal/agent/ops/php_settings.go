@@ -39,7 +39,7 @@ func phpSettingsView(sv state.Vhost, l state.Limits) PHPSettingsView {
 }
 
 func registerPHPSettings(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "vhost.php.settings", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "vhost.php.settings", Class: agent.ClassOwner, Collab: agent.CollabSite, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostPHPSettingsArgs](c)
 		if err != nil {
 			return nil, err

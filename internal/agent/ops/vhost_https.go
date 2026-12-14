@@ -15,7 +15,7 @@ type VhostHTTPSRedirectArgs struct {
 }
 
 func registerVhostHTTPSRedirect(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "vhost.https_redirect.set", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "vhost.https_redirect.set", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostHTTPSRedirectArgs](c)
 		if err != nil {
 			return nil, err

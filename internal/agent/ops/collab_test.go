@@ -1,0 +1,169 @@
+package ops
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
+)
+
+// A collaborator, an owner's user other than the primary user, reaches only the vhosts
+// granted to them, whatever the panel sends.
+func TestCollaboratorReachesOnlyGrantedVhosts(t *testing.T) {
+	ctx := context.Background()
+	e, web, primary, _ := activeVhost(t)
+	o, err := e.store.GetVhost(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := VhostCreateArgs{OwnerID: o.OwnerID, PrimaryDomain: "blog.example.com", PHPVersion: "8.3"}
+	if v := runJob(t, web, "vhost.create", primary, second); v.Status != state.JobSucceeded {
+		t.Fatalf("create the second vhost: %+v", v)
+	}
+	primaryKey := newSSHKey(t, "primary")
+	if v := runJob(t, web, "access.create", primary, AccessCreateArgs{VhostID: "v00001", Keys: []string{primaryKey}}); v.Status != state.JobSucceeded {
+		t.Fatalf("access.create: %+v", v)
+	}
+	admin := adminSession(t, e, web)
+	sync := func(users ...OwnerUserState) {
+		t.Helper()
+		args := OwnerUsersSyncArgs{Owners: []OwnerUsersSync{{OwnerID: o.OwnerID, Primary: 7, Users: append([]OwnerUserState{{ID: 7}}, users...)}}}
+		if err := web.Call(ctx, "owner.users.sync", nil, "", args, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant := func(ids ...string) {
+		t.Helper()
+		args := OwnerUserGrantsArgs{OwnerUserArgs: OwnerUserArgs{OwnerID: o.OwnerID, UserID: 8, Username: "bob"}, VhostIDs: ids}
+		if err := web.Call(ctx, "owner.user.grants.set", admin, "", args, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bob := &api.Actor{UserID: 8, Role: api.RoleOwner, OwnerID: o.OwnerID}
+	listed := func(a *api.Actor) []string {
+		t.Helper()
+		var vs []VhostView
+		if err := web.Call(ctx, "vhost.list", a, "", VhostListArgs{}, &vs); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, v := range vs {
+			ids = append(ids, v.ID)
+		}
+		return ids
+	}
+
+	sync(OwnerUserState{ID: 8})
+	if got := listed(bob); len(got) != 0 {
+		t.Errorf("a collaborator without grants lists %v", got)
+	}
+	if got := listed(primary); len(got) != 2 {
+		t.Errorf("the primary user lists %v", got)
+	}
+	wantCode(t, web.Call(ctx, "vhost.get", bob, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeNotFound)
+
+	grant("v00001")
+	var grants []UserGrants
+	if err := web.Call(ctx, "owner.grants", admin, "", OwnerIDArgs{OwnerID: o.OwnerID}, &grants); err != nil || len(grants) != 1 ||
+		grants[0].UserID != 8 || len(grants[0].VhostIDs) != 1 || grants[0].VhostIDs[0] != "v00001" {
+		t.Errorf("owner.grants = %+v, %v", grants, err)
+	}
+	wantCode(t, web.Call(ctx, "owner.grants", primary, "", OwnerIDArgs{OwnerID: o.OwnerID}, nil), api.CodeForbidden)
+	if got := listed(bob); len(got) != 1 || got[0] != "v00001" {
+		t.Errorf("with v00001 granted the collaborator lists %v", got)
+	}
+	if err := web.Call(ctx, "vhost.get", bob, "", VhostIDArgs{VhostID: "v00001"}, &VhostDetail{}); err != nil {
+		t.Errorf("vhost.get on a granted vhost: %v", err)
+	}
+	for op, args := range map[string]any{
+		"vhost.get": VhostIDArgs{VhostID: "v00002"},
+		"pma.login": VhostIDArgs{VhostID: "v00002"},
+		"db.info":   VhostIDArgs{VhostID: "v00002"},
+	} {
+		wantCode(t, web.Call(ctx, op, bob, "", args, nil), api.CodeNotFound)
+	}
+	for op, args := range map[string]any{
+		"vhost.create":    second,
+		"access.password": AccessPasswordArgs{VhostID: "v00001", Password: "a long enough password"},
+		"owner.get":       OwnerIDArgs{OwnerID: o.OwnerID},
+		"usage.get":       UsageArgs{OwnerID: o.OwnerID},
+	} {
+		wantCode(t, web.Call(ctx, op, bob, "", args, nil), api.CodeForbidden)
+	}
+	var certs []VhostCert
+	if err := web.Call(ctx, "cert.summary", bob, "", VhostListArgs{}, &certs); err != nil || len(certs) != 1 || certs[0].VhostID != "v00001" {
+		t.Errorf("cert.summary = %+v, %v", certs, err)
+	}
+	var items []BackupItemView
+	if err := web.Call(ctx, "backup.summary", bob, "", VhostListArgs{}, &items); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.VhostID != "v00001" {
+			t.Errorf("backup.summary shows %+v", it)
+		}
+	}
+
+	bobKey := newSSHKey(t, "bob")
+	if err := web.Call(ctx, "access.key.add", bob, "", AccessKeyArgs{Account: "v00001", PublicKey: bobKey}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := authorizedKeys(t, e); !strings.Contains(got, bobKey) || !strings.Contains(got, primaryKey) {
+		t.Errorf("authorized_keys = %q", got)
+	}
+	wantCode(t, web.Call(ctx, "access.key.remove", bob, "", AccessKeyArgs{Account: "v00001", PublicKey: primaryKey}, nil), api.CodeForbidden)
+
+	sync(OwnerUserState{ID: 8, Disabled: true})
+	if got := authorizedKeys(t, e); strings.Contains(got, bobKey) || !strings.Contains(got, primaryKey) {
+		t.Errorf("authorized_keys with the collaborator disabled = %q", got)
+	}
+	wantCode(t, web.Call(ctx, "vhost.get", bob, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeForbidden)
+	sync(OwnerUserState{ID: 8})
+	if got := authorizedKeys(t, e); !strings.Contains(got, bobKey) {
+		t.Errorf("authorized_keys with the collaborator enabled again = %q", got)
+	}
+
+	grant()
+	if got := authorizedKeys(t, e); strings.Contains(got, bobKey) {
+		t.Errorf("authorized_keys after taking the vhost back = %q", got)
+	}
+	grant("v00001")
+	if err := web.Call(ctx, "access.key.add", bob, "", AccessKeyArgs{Account: "v00001", PublicKey: bobKey}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sync()
+	if got := authorizedKeys(t, e); strings.Contains(got, bobKey) || !strings.Contains(got, primaryKey) {
+		t.Errorf("authorized_keys after removing the collaborator = %q", got)
+	}
+	wantCode(t, web.Call(ctx, "vhost.get", bob, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeForbidden)
+
+	acting := &api.Actor{UserID: 1, Role: api.RoleOwner, OwnerID: o.OwnerID, ImpersonatedBy: 1}
+	if err := web.Call(ctx, "owner.get", acting, "", OwnerIDArgs{OwnerID: o.OwnerID}, &OwnerView{}); err != nil {
+		t.Errorf("an admin acting as the owner: %v", err)
+	}
+}
+
+// A collaborator sees only the jobs they started.
+func TestCollaboratorSeesOnlyTheirJobs(t *testing.T) {
+	ctx := context.Background()
+	e, web, primary, _ := activeVhost(t)
+	o, err := e.store.GetVhost(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := OwnerUsersSyncArgs{Owners: []OwnerUsersSync{{OwnerID: o.OwnerID, Primary: 7, Users: []OwnerUserState{{ID: 7}, {ID: 8}}}}}
+	if err := web.Call(ctx, "owner.users.sync", nil, "", args, nil); err != nil {
+		t.Fatal(err)
+	}
+	var job api.JobResult
+	if err := web.Call(ctx, "access.create", primary, "", AccessCreateArgs{VhostID: "v00001", Password: "a long enough password"}, &job); err != nil {
+		t.Fatal(err)
+	}
+	bob := &api.Actor{UserID: 8, Role: api.RoleOwner, OwnerID: o.OwnerID}
+	wantCode(t, web.Call(ctx, "job.get", bob, "", map[string]string{"job_id": job.JobID}, nil), api.CodeNotFound)
+	if err := web.Call(ctx, "job.get", primary, "", map[string]string{"job_id": job.JobID}, nil); err != nil {
+		t.Errorf("the primary user cannot see their own job: %v", err)
+	}
+}

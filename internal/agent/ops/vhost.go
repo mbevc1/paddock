@@ -74,7 +74,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerTransfer(r, store, h)
 	registerBackups(r, store, h)
 	registerDBServer(r, store, h)
-	r.Register(agent.Op{Name: "vhost.create", Class: agent.ClassOwner, Long: true,
+	r.Register(agent.Op{Name: "vhost.create", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostCreateArgs](c)
 			if err != nil {
@@ -87,7 +87,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 			return VhostResult{VhostID: id}, nil
 		}})
 
-	r.Register(agent.Op{Name: "vhost.delete", Class: agent.ClassOwner, Long: true,
+	r.Register(agent.Op{Name: "vhost.delete", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostDeleteArgs](c)
 			if err != nil {

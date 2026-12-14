@@ -57,28 +57,28 @@ type OwnerAccountDetail struct {
 // registerOwnerAccounts adds the owner.account operations. Create and delete serve the root CLI
 // as well.
 func registerOwnerAccounts(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "owner.account.get", Class: agent.ClassOwner, Read: true, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.account.get", Class: agent.ClassOwner, Collab: agent.CollabNo, Read: true, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return getOwnerAccount(ctx, store, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "owner.account.create", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.account.create", Class: agent.ClassOwner, Collab: agent.CollabNo, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return createOwnerAccount(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "owner.account.delete", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.account.delete", Class: agent.ClassOwner, Collab: agent.CollabNo, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, deleteOwnerAccount(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "owner.account.password", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.account.password", Class: agent.ClassOwner, Collab: agent.CollabNo, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err
@@ -90,7 +90,7 @@ func registerOwnerAccounts(r *agent.Registry, store *state.Store, h *Host) {
 		if add {
 			name = "owner.account.key.add"
 		}
-		r.Register(agent.Op{Name: name, Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		r.Register(agent.Op{Name: name, Class: agent.ClassOwner, Collab: agent.CollabNo, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[OwnerAccountKeyArgs](c)
 			if err != nil {
 				return nil, err

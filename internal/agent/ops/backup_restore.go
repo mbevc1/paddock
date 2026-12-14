@@ -59,7 +59,7 @@ var backupFolderPattern = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
 func registerBackupRestore(r *agent.Registry, store *state.Store, h *Host) {
 	registerVhostBackups(r, store, h)
 	registerLibraryBackups(r, store, h)
-	r.Register(agent.Op{Name: "backup.restore", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.restore", Class: agent.ClassOwner, Collab: agent.CollabSite, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupRestoreArgs](c)
 		if err != nil {
 			return nil, err
@@ -72,7 +72,7 @@ func registerBackupRestore(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return restoreFiles(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "backup.download", Class: agent.ClassOwner, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.download", Class: agent.ClassOwner, Collab: agent.CollabSite, Root: true, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[BackupDownloadArgs](c)
 		if err != nil {
 			return nil, err
@@ -332,7 +332,7 @@ type VhostBackupsView struct {
 }
 
 func registerVhostBackups(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "backup.vhost", Class: agent.ClassOwner, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "backup.vhost", Class: agent.ClassOwner, Collab: agent.CollabSite, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err

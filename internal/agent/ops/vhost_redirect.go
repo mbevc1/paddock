@@ -31,7 +31,7 @@ type VhostRedirectArgs struct {
 }
 
 func registerVhostRedirect(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "vhost.redirect.set", Class: agent.ClassOwner,
+	r.Register(agent.Op{Name: "vhost.redirect.set", Class: agent.ClassOwner, Collab: agent.CollabSite,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostRedirectArgs](c)
 			if err != nil {

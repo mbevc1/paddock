@@ -120,6 +120,7 @@ func newRealHarness(t *testing.T) *realHarness {
 	(&agent.Server{Registry: reg, Store: st}).RegisterJobGet()
 	ops.RegisterAdmin(reg, st, gate)
 	ops.RegisterOwners(reg, st, host)
+	ops.RegisterCollaborators(reg, st, host)
 	ops.RegisterPHP(reg, st, host)
 	ops.RegisterVhosts(reg, st, host)
 	ag := &inProcessAgent{t: t, store: st, srv: func() *agent.Server {
@@ -591,7 +592,7 @@ func TestOwnerUsersThroughTheAgent(t *testing.T) {
 		t.Error("carol is not primary")
 	}
 
-	entries, err := rh.state.ListAudit(ctx, 0, 0, 20)
+	entries, err := rh.state.ListAudit(ctx, 0, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,5 +614,50 @@ func TestOwnerUsersThroughTheAgent(t *testing.T) {
 		if !seen[op] {
 			t.Errorf("no ok audit entry for %s about bob; entries %+v", op, entries)
 		}
+	}
+}
+
+// A collaborator an admin added and granted one site reaches only that site through the real
+// agent, which learns who the owner's users are from the panel.
+func TestCollaboratorThroughTheAgent(t *testing.T) {
+	ctx := context.Background()
+	rh := newRealHarness(t)
+	rh.now = time.Now()
+	o, a := rh.ownerWithVhost("Acme", "alice", "a.example.com")
+	b, err := rh.state.CreateVhost(ctx, o.ID, "8.3", "b.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rh.state.SetVhostStatus(ctx, b.N, state.VhostActive); err != nil {
+		t.Fatal(err)
+	}
+	admin := rh.adminBrowser()
+	page := "/admin/owners/" + itoa(o.ID)
+	wantRedirect(t, admin.do("POST", page+"/users", url.Values{"username": {"bob"}, "password": {"Correct-Horse-7Battery"}}), page+"?flash=")
+	bob := mustUser(t, rh.store, "bob")
+	wantRedirect(t, admin.do("POST", page+"/users/"+itoa(bob.ID)+"/sites", url.Values{"vhost": {a.ID}}), page+"?flash=")
+
+	alice := rh.browser()
+	wantRedirect(t, alice.login("alice", ownerPassword), "/")
+	if body := alice.do("GET", "/vhosts", nil).Body.String(); !strings.Contains(body, "a.example.com") || !strings.Contains(body, "b.example.com") {
+		t.Error("the primary user does not see both sites")
+	}
+
+	bobs := rh.browser()
+	wantRedirect(t, bobs.login("bob", "Correct-Horse-7Battery"), "/")
+	body := bobs.do("GET", "/vhosts", nil).Body.String()
+	if !strings.Contains(body, "a.example.com") || strings.Contains(body, "b.example.com") {
+		t.Errorf("the collaborator's vhosts list shows the wrong sites:\n%.2000s", body)
+	}
+	if rec := bobs.do("GET", "/vhosts/"+a.ID, nil); rec.Code != http.StatusOK {
+		t.Errorf("the granted site = %d", rec.Code)
+	}
+	if rec := bobs.do("GET", "/vhosts/"+b.ID, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("the site not granted = %d, want 404", rec.Code)
+	}
+
+	wantRedirect(t, admin.do("POST", page+"/users/"+itoa(bob.ID)+"/disable", url.Values{}), page+"?flash=")
+	if acc, err := rh.state.OwnerUserAccess(ctx, o.ID, bob.ID); err != nil || !acc.Disabled {
+		t.Errorf("the agent's copy of bob after disabling = %+v, %v", acc, err)
 	}
 }

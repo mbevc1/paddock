@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
@@ -268,11 +269,111 @@ func TestHeaderShowsTheKindOfUser(t *testing.T) {
 	h.user("bob", store.RoleOwner, 3)
 	for name, want := range map[string]string{
 		"alice": `<a class="whoami" href="/security" aria-current="page">alice <span class="badge" title="The owner's primary user">owner</span></a>`,
-		"bob":   `<a class="whoami" href="/security" aria-current="page">bob <span class="badge" title="A user of the owner">user</span></a>`,
+		"bob":   `<a class="whoami" href="/security" aria-current="page">bob <span class="badge" title="Reaches only the sites granted to them">collaborator</span></a>`,
 	} {
 		b := h.browser()
 		wantRedirect(t, b.login(name, ownerPassword), "/")
 		wantBody(t, b.do("GET", "/security", nil).Body.String(), want)
 	}
 	wantBody(t, admin.do("GET", "/admin/owners", nil).Body.String(), `<span class="badge">admin</span></a>`)
+}
+
+// Every change to an owner's users tells the agent who the owner's users are, which is how it
+// tells the primary user from collaborators.
+func TestOwnerUserChangesSyncTheAgent(t *testing.T) {
+	h, admin, _ := ownerUsersHarness(t, false)
+	alice := h.user("alice", store.RoleOwner, 3)
+	var last string
+	h.agent.on("owner.users.sync", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		last = string(raw)
+		return nil, nil
+	})
+	sync := func(users string) string {
+		return fmt.Sprintf(`{"owners":[{"owner_id":3,"primary_user_id":%d,"users":[%s]}]}`, alice.ID, users)
+	}
+
+	wantRedirect(t, admin.do("POST", "/admin/owners/3/users", url.Values{"username": {"bob"}, "password": {"Correct-Horse-7Battery"}}), "/admin/owners/3?flash=")
+	bob, err := h.store.GetUserByName(context.Background(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := sync(fmt.Sprintf(`{"id":%d},{"id":%d}`, alice.ID, bob.ID)); last != want {
+		t.Errorf("after adding bob the agent got %s, want %s", last, want)
+	}
+	wantRedirect(t, admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/disable", bob.ID), url.Values{}), "/admin/owners/3?flash=")
+	if want := sync(fmt.Sprintf(`{"id":%d},{"id":%d,"disabled":true}`, alice.ID, bob.ID)); last != want {
+		t.Errorf("after disabling bob the agent got %s, want %s", last, want)
+	}
+	wantRedirect(t, admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/remove", bob.ID), url.Values{}), "/admin/owners/3?flash=")
+	if want := sync(fmt.Sprintf(`{"id":%d}`, alice.ID)); last != want {
+		t.Errorf("after removing bob the agent got %s, want %s", last, want)
+	}
+
+	h.agent.on("owner.users.sync", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeInternal, "agent restarting")
+	})
+	rec := admin.do("POST", "/admin/owners/3/users", url.Values{"username": {"carol"}, "password": {"Correct-Horse-8Battery"}})
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "error=Added+carol.") {
+		t.Errorf("a failed sync after adding carol: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if _, err := h.store.GetUserByName(context.Background(), "carol"); err != nil {
+		t.Error("carol was not added although only the sync failed")
+	}
+}
+
+func TestPanelStartSyncsEveryOwner(t *testing.T) {
+	h, _, _ := ownerUsersHarness(t, false)
+	alice := h.user("alice", store.RoleOwner, 3)
+	bob := h.user("bob", store.RoleOwner, 3)
+	carol := h.user("carol", store.RoleOwner, 5)
+	h.user("root2", store.RoleAdmin, 0)
+	var got string
+	h.agent.on("owner.users.sync", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		got = string(raw)
+		return nil, nil
+	})
+	h.srv.SyncAllOwnerUsers(context.Background(), time.Millisecond)
+	want := fmt.Sprintf(`{"owners":[{"owner_id":3,"primary_user_id":%d,"users":[{"id":%d},{"id":%d}]},{"owner_id":5,"primary_user_id":%d,"users":[{"id":%d}]}]}`,
+		alice.ID, alice.ID, bob.ID, carol.ID, carol.ID)
+	if got != want {
+		t.Errorf("startup sync = %s, want %s", got, want)
+	}
+}
+
+func TestAdminGrantsSitesToACollaborator(t *testing.T) {
+	h, admin, _ := ownerUsersHarness(t, false)
+	alice := h.user("alice", store.RoleOwner, 3)
+	bob := h.user("bob", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{{ID: "v00001", OwnerID: 3, Primary: "a.example.com"}, {ID: "v00002", OwnerID: 3, Primary: "b.example.com"}}, nil
+	})
+	h.agent.on("owner.grants", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.UserGrants{{UserID: bob.ID, VhostIDs: []string{"v00002"}}}, nil
+	})
+	var set string
+	h.agent.on("owner.user.grants.set", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		set = string(raw)
+		return nil, nil
+	})
+
+	page := admin.do("GET", "/admin/owners/3", nil).Body.String()
+	wantBody(t, page, fmt.Sprintf(`action="/admin/owners/3/users/%d/sites"`, bob.ID),
+		`<input type="checkbox" name="vhost" value="v00001"> a.example.com</label>`,
+		`<input type="checkbox" name="vhost" value="v00002" checked> b.example.com</label>`,
+		`bob <span class="badge" title="Reaches only the sites granted below">collaborator</span>`)
+	if strings.Contains(page, fmt.Sprintf(`/users/%d/sites`, alice.ID)) {
+		t.Error("the primary user is offered a sites form")
+	}
+
+	wantRedirect(t, admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/sites", bob.ID), url.Values{"vhost": {"v00001", "v00002"}}), "/admin/owners/3?flash=")
+	if want := fmt.Sprintf(`{"owner_id":3,"user_id":%d,"username":"bob","vhost_ids":["v00001","v00002"]}`, bob.ID); set != want {
+		t.Errorf("grants sent = %s, want %s", set, want)
+	}
+	wantRedirect(t, admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/sites", bob.ID), url.Values{}), "/admin/owners/3?flash=")
+	if want := fmt.Sprintf(`{"owner_id":3,"user_id":%d,"username":"bob","vhost_ids":[]}`, bob.ID); set != want {
+		t.Errorf("grants sent with nothing ticked = %s, want %s", set, want)
+	}
+	if rec := admin.do("POST", fmt.Sprintf("/admin/owners/3/users/%d/sites", alice.ID), url.Values{"vhost": {"v00001"}}); rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "error=") {
+		t.Errorf("sites for the primary user: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
 }

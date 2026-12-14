@@ -96,9 +96,9 @@ func (h *Host) sshHostKeys() ([]HostKeyView, error) {
 }
 
 func registerAccess(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "host.ssh.keys", Class: agent.ClassOwner, Read: true,
+	r.Register(agent.Op{Name: "host.ssh.keys", Class: agent.ClassOwner, Collab: agent.CollabAny, Read: true,
 		Handler: func(context.Context, *agent.Call) (any, error) { return h.sshHostKeys() }})
-	r.Register(agent.Op{Name: "access.create", Class: agent.ClassOwner, Long: true,
+	r.Register(agent.Op{Name: "access.create", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[AccessCreateArgs](c)
 			if err != nil {
@@ -106,7 +106,7 @@ func registerAccess(r *agent.Registry, store *state.Store, h *Host) {
 			}
 			return nil, createAccess(ctx, store, h, c.Actor, args)
 		}})
-	r.Register(agent.Op{Name: "access.delete", Class: agent.ClassOwner, Long: true,
+	r.Register(agent.Op{Name: "access.delete", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostIDArgs](c)
 			if err != nil {
@@ -114,7 +114,7 @@ func registerAccess(r *agent.Registry, store *state.Store, h *Host) {
 			}
 			return nil, deleteAccess(ctx, store, h, c.Actor, args.VhostID)
 		}})
-	r.Register(agent.Op{Name: "access.password", Class: agent.ClassOwner,
+	r.Register(agent.Op{Name: "access.password", Class: agent.ClassOwner, Collab: agent.CollabNo,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[AccessPasswordArgs](c)
 			if err != nil {
@@ -122,7 +122,7 @@ func registerAccess(r *agent.Registry, store *state.Store, h *Host) {
 			}
 			return nil, setAccessPassword(ctx, store, h, c.Actor, args)
 		}})
-	r.Register(agent.Op{Name: "access.key.add", Class: agent.ClassOwner,
+	r.Register(agent.Op{Name: "access.key.add", Class: agent.ClassOwner, Collab: agent.CollabSite,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[AccessKeyArgs](c)
 			if err != nil {
@@ -130,7 +130,7 @@ func registerAccess(r *agent.Registry, store *state.Store, h *Host) {
 			}
 			return changeKeys(ctx, store, h, c.Actor, args, true)
 		}})
-	r.Register(agent.Op{Name: "access.key.remove", Class: agent.ClassOwner,
+	r.Register(agent.Op{Name: "access.key.remove", Class: agent.ClassOwner, Collab: agent.CollabSite,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[AccessKeyArgs](c)
 			if err != nil {
@@ -159,10 +159,7 @@ func writeAuthorizedKeys(ctx context.Context, store *state.Store, h *Host, v ren
 	if err != nil {
 		return nil, err
 	}
-	lines := make([]string, len(keys))
-	for i, k := range keys {
-		lines[i] = k.PublicKey
-	}
+	lines := activeKeys(keys)
 	f, err := render.AuthorizedKeys(v, lines)
 	if err != nil {
 		return nil, err
@@ -216,7 +213,7 @@ func createAccess(ctx context.Context, store *state.Store, h *Host, actor *api.A
 	}
 
 	for _, k := range keys {
-		if err := store.AddSSHKey(ctx, sv.ID, k.line, k.fp); err != nil && !errors.Is(err, state.ErrConflict) {
+		if err := store.AddSSHKey(ctx, sv.ID, k.line, k.fp, 0); err != nil && !errors.Is(err, state.ErrConflict) {
 			return fail(err)
 		}
 	}
@@ -314,8 +311,23 @@ func changeKeys(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 	if _, err := store.AccessAccountOf(ctx, sv.N); err != nil {
 		return nil, api.Errorf(api.CodeNotFound, "account %s not found", args.Account)
 	}
+	collab, err := collaborator(ctx, store, actor)
+	if err != nil {
+		return nil, err
+	}
+	// A collaborator's keys are theirs alone, so they go when the collaborator does.
+	var addedBy int64
 	if add {
-		err = store.AddSSHKey(ctx, sv.ID, line, fp)
+		addedBy = collab
+	} else if addedBy, err = store.SSHKeyAddedBy(ctx, sv.ID, fp); errors.Is(err, state.ErrNotFound) {
+		return nil, api.Errorf(api.CodeNotFound, "key %s is not authorized", fp)
+	} else if err != nil {
+		return nil, err
+	} else if collab != 0 && addedBy != collab {
+		return nil, api.Errorf(api.CodeForbidden, "collaborators remove only keys they added")
+	}
+	if add {
+		err = store.AddSSHKey(ctx, sv.ID, line, fp, addedBy)
 		if errors.Is(err, state.ErrConflict) {
 			return nil, api.Errorf(api.CodeConflict, "key %s is already authorized", fp)
 		}
@@ -337,7 +349,7 @@ func changeKeys(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 		if add {
 			undoErr = store.RemoveSSHKey(ctx, sv.ID, fp)
 		} else {
-			undoErr = store.AddSSHKey(ctx, sv.ID, line, fp)
+			undoErr = store.AddSSHKey(ctx, sv.ID, line, fp, addedBy)
 		}
 		if undoErr != nil {
 			h.logger().Error("restoring the key list failed", "err", undoErr)
@@ -373,4 +385,16 @@ func endSessionsOf(ctx context.Context, h *Host, uid int, account string) error 
 		return h.applyFailed("ending SSH sessions of "+account, err)
 	}
 	return nil
+}
+
+// activeKeys returns the authorized_keys lines of the keys that work: a disabled
+// collaborator's keys are left out until they are enabled again.
+func activeKeys(keys []state.SSHKey) []string {
+	lines := []string{}
+	for _, k := range keys {
+		if k.Active {
+			lines = append(lines, k.PublicKey)
+		}
+	}
+	return lines
 }

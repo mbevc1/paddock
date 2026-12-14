@@ -152,10 +152,10 @@ func TestAccessAccessors(t *testing.T) {
 	if a, err := s.AccessAccountOf(ctx, v.N); err != nil || a.Name != "v00001" {
 		t.Errorf("AccessAccountOf = %+v, %v", a, err)
 	}
-	if err := s.AddSSHKey(ctx, "v00001", "ssh-ed25519 AAAA", "SHA256:x"); err != nil {
+	if err := s.AddSSHKey(ctx, "v00001", "ssh-ed25519 AAAA", "SHA256:x", 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddSSHKey(ctx, "v00001", "ssh-ed25519 AAAA", "SHA256:x"); !errors.Is(err, ErrConflict) {
+	if err := s.AddSSHKey(ctx, "v00001", "ssh-ed25519 AAAA", "SHA256:x", 0); !errors.Is(err, ErrConflict) {
 		t.Errorf("duplicate key: %v", err)
 	}
 	if keys, err := s.ListSSHKeys(ctx, "v00001"); err != nil || len(keys) != 1 {

@@ -139,3 +139,21 @@ func TestRedirectMigrationKeepsVhosts(t *testing.T) {
 		t.Errorf("domains still cascade on delete: %v, %v", d, err)
 	}
 }
+
+// Keys from before collaborators belong to no collaborator and keep working, and no owner
+// counts as synced until the panel reports its users.
+func TestCollaboratorMigrationKeepsKeysWorking(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, stateAt(t, 2, seedBeforeSFTPOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	keys, err := s.ListSSHKeys(ctx, "v00001")
+	if err != nil || len(keys) != 1 || !keys[0].Active || keys[0].AddedBy != 0 {
+		t.Errorf("keys after the migration = %+v, %v", keys, err)
+	}
+	if acc, err := s.OwnerUserAccess(ctx, 1, 7); err != nil || acc.Synced {
+		t.Errorf("owner 1 after the migration = %+v, %v", acc, err)
+	}
+}

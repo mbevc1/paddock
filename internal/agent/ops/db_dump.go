@@ -58,7 +58,7 @@ type DumpResult struct {
 // as the vhost's own Linux user, which MariaDB's unix_socket login maps to the vhost's DB user,
 // so they reach only the databases granted to it.
 func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "db.dumps.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.dumps.list", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -74,7 +74,7 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return dumps, nil
 	}})
-	r.Register(agent.Op{Name: "db.info", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.info", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostIDArgs](c)
 		if err != nil {
 			return nil, err
@@ -85,28 +85,28 @@ func registerDumps(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return databaseInfo(ctx, store, h, sv)
 	}})
-	r.Register(agent.Op{Name: "db.import", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.import", Class: agent.ClassOwner, Collab: agent.CollabSite, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBImportArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return importDatabase(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "db.export", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.export", Class: agent.ClassOwner, Collab: agent.CollabSite, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DBArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return exportDatabase(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "db.dumps.open", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.dumps.open", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DumpArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return openDump(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "db.dumps.delete", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "db.dumps.delete", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[DumpArgs](c)
 		if err != nil {
 			return nil, err

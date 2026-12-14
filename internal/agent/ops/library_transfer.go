@@ -38,7 +38,7 @@ type LibraryExtractArgs struct {
 // exporting run the paddock transfer helper as the owner account in a sandbox that sees the
 // library and its transfer folder alone, in the owner's slice.
 func registerLibraryTransfer(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "owner.library.archives.list", Class: agent.ClassOwner, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.archives.list", Class: agent.ClassOwner, Collab: agent.CollabNo, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err
@@ -49,28 +49,28 @@ func registerLibraryTransfer(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return h.FS.listFolder(lib.transfer, validate.TransferFile, BaseWWW, libraryBase, lib.uid)
 	}})
-	r.Register(agent.Op{Name: "owner.library.archives.open", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.archives.open", Class: agent.ClassOwner, Collab: agent.CollabNo, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[LibraryFileArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return openLibraryArchive(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "owner.library.archives.delete", Class: agent.ClassOwner, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.archives.delete", Class: agent.ClassOwner, Collab: agent.CollabNo, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[LibraryFileArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, deleteLibraryArchive(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "owner.library.extract", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.extract", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[LibraryExtractArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return extractIntoLibrary(ctx, store, h, c.Actor, args)
 	}})
-	r.Register(agent.Op{Name: "owner.library.export", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.export", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err

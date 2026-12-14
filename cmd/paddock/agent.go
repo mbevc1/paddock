@@ -68,6 +68,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 		log.Error("a vhost uses the panel's hostname and is sent its session cookies; remove that domain", "vhost", v.ID, "domain", host.PanelHost)
 	}
 	ops.RegisterOwners(srv.Registry, store, host)
+	ops.RegisterCollaborators(srv.Registry, store, host)
 	ops.RegisterPHP(srv.Registry, store, host)
 	ops.RegisterVhosts(srv.Registry, store, host)
 	ops.RegisterPMA(srv.Registry, store, host)

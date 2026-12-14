@@ -12,6 +12,26 @@ import (
 	"github.com/mbevc1/paddock/internal/api"
 )
 
+// Collab says what a collaborator, an owner's user other than the primary user, may do with an
+// owner operation. Every owner operation states one, so a new operation is refused to
+// collaborators only by choice.
+type Collab int
+
+// Collaborator rules.
+const (
+	collabUnset Collab = iota
+	// CollabNo refuses collaborators.
+	CollabNo
+	// CollabSite allows collaborators on a vhost granted to them, named by the arguments'
+	// vhost_id, or account for an access account's keys.
+	CollabSite
+	// CollabAny allows collaborators: the operation names no vhost and shows nothing of the
+	// owner's other vhosts.
+	CollabAny
+	// CollabFiltered allows collaborators: the handler leaves out vhosts not granted to them.
+	CollabFiltered
+)
+
 // Class says who may call an operation (§4).
 type Class int
 
@@ -84,6 +104,8 @@ type Op struct {
 	// Read owner operations change nothing and hand out no file, so an admin who is not
 	// acting as an owner may run them without the admin gate.
 	Read bool
+	// Collab is what collaborators may do with an owner operation.
+	Collab Collab
 }
 
 // Registry maps operation names to their descriptions.
@@ -105,6 +127,9 @@ func (r *Registry) Register(op Op) {
 	}
 	if op.Read && op.Class != ClassOwner {
 		panic(fmt.Sprintf("agent: operation %q of class %s cannot be marked read", op.Name, op.Class))
+	}
+	if (op.Class == ClassOwner) != (op.Collab != collabUnset) {
+		panic(fmt.Sprintf("agent: operation %q of class %s needs a collaborator rule exactly when it is an owner operation", op.Name, op.Class))
 	}
 	if op.Quiet && op.Long {
 		panic(fmt.Sprintf("agent: operation %q cannot be both quiet and long", op.Name))

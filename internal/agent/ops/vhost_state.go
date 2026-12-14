@@ -25,7 +25,7 @@ type VhostIDArgs struct {
 
 // registerVhostState adds vhost.php.switch (owner), vhost.suspend, and vhost.resume (admin).
 func registerVhostState(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "vhost.php.switch", Class: agent.ClassOwner, Long: true,
+	r.Register(agent.Op{Name: "vhost.php.switch", Class: agent.ClassOwner, Collab: agent.CollabSite, Long: true,
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostPHPSwitchArgs](c)
 			if err != nil {
@@ -40,16 +40,17 @@ func registerVhostState(r *agent.Registry, store *state.Store, h *Host) {
 	// Admins suspend and resume any vhost; owners disable and enable their own, and cannot
 	// lift a suspension an admin made.
 	for name, op := range map[string]struct {
-		class agent.Class
-		fn    func(context.Context, *state.Store, *Host, state.Vhost) error
+		class  agent.Class
+		collab agent.Collab
+		fn     func(context.Context, *state.Store, *Host, state.Vhost) error
 	}{
-		"vhost.suspend": {agent.ClassAdmin, suspendAs(state.SuspendedByAdmin)},
-		"vhost.resume":  {agent.ClassAdmin, resumeAs(state.SuspendedByAdmin)},
-		"vhost.disable": {agent.ClassOwner, suspendAs(state.SuspendedByOwner)},
-		"vhost.enable":  {agent.ClassOwner, resumeAs(state.SuspendedByOwner)},
+		"vhost.suspend": {agent.ClassAdmin, 0, suspendAs(state.SuspendedByAdmin)},
+		"vhost.resume":  {agent.ClassAdmin, 0, resumeAs(state.SuspendedByAdmin)},
+		"vhost.disable": {agent.ClassOwner, agent.CollabSite, suspendAs(state.SuspendedByOwner)},
+		"vhost.enable":  {agent.ClassOwner, agent.CollabSite, resumeAs(state.SuspendedByOwner)},
 	} {
 		fn := op.fn
-		r.Register(agent.Op{Name: name, Class: op.class, Long: true,
+		r.Register(agent.Op{Name: name, Class: op.class, Collab: op.collab, Long: true,
 			Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 				args, err := agent.DecodeArgs[VhostIDArgs](c)
 				if err != nil {

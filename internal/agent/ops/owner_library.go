@@ -19,14 +19,14 @@ const libraryBase = "lib"
 
 // registerOwnerLibraries adds owner.library.create and owner.library.remove (§19.3).
 func registerOwnerLibraries(r *agent.Registry, store *state.Store, h *Host) {
-	r.Register(agent.Op{Name: "owner.library.create", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.create", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err
 		}
 		return nil, createOwnerLibrary(ctx, store, h, c.Actor, args.OwnerID)
 	}})
-	r.Register(agent.Op{Name: "owner.library.remove", Class: agent.ClassOwner, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+	r.Register(agent.Op{Name: "owner.library.remove", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerAccountArgs](c)
 		if err != nil {
 			return nil, err

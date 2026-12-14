@@ -57,6 +57,7 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/enable", Perm: PermOwners, StepUp: true, Handler: s.enableUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/remove", Perm: PermOwners, StepUp: true, Handler: s.removeUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/primary", Perm: PermOwners, StepUp: true, Handler: s.makePrimary})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/sites", Perm: PermOwners, StepUp: true, Handler: s.setUserSites})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/username", Perm: PermOwners, StepUp: true, Handler: s.renameUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/password", Perm: PermOwners, StepUp: true, Secret: true, Handler: s.resetUserPassword})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/owners/{id}/users/{uid}/mfa/reset", Perm: PermOwners, StepUp: true, Handler: s.resetUserMFA})
@@ -315,6 +316,9 @@ func (s *Server) createOwner(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.syncOwnerUsers(ctx, created.OwnerID); err != nil {
+		s.log.Error("syncing owner users to the agent failed", "owner", created.OwnerID, "err", err)
+	}
 	var owners []ops.OwnerView
 	if err := s.adminCall(r, "owner.list", struct{}{}, &owners); err != nil {
 		s.agentFailed(w, r, "/admin/owners", err)
@@ -355,7 +359,13 @@ type OwnerData struct {
 	LastLogins map[int64]store.LoginRecord
 	// MFARequired is whether the owner's Require MFA switch is on: every user requires it.
 	MFARequired bool
+	// Grants holds the vhost IDs granted to each collaborator, by user ID; nil when they could
+	// not be read.
+	Grants map[int64]map[string]bool
 }
+
+// Granted reports whether a collaborator has a vhost.
+func (d OwnerData) Granted(userID int64, vhostID string) bool { return d.Grants[userID][vhostID] }
 
 // OneTimePassword is what the one-time-password partial shows: a user's password, alone in its
 // cell so that copying it picks up nothing else.
@@ -397,6 +407,18 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 		return d, false
 	}
 	d.Users = users
+	var grants []ops.UserGrants
+	if err := s.adminCall(r, "owner.grants", ops.OwnerIDArgs{OwnerID: oid}, &grants); err != nil {
+		s.log.Error("reading collaborator grants failed", "owner", oid, "err", err)
+	} else {
+		d.Grants = map[int64]map[string]bool{}
+		for _, g := range grants {
+			d.Grants[g.UserID] = map[string]bool{}
+			for _, id := range g.VhostIDs {
+				d.Grants[g.UserID][id] = true
+			}
+		}
+	}
 	d.MFARequired = len(users) > 0
 	for _, u := range users {
 		d.MFARequired = d.MFARequired && u.TOTPRequired
