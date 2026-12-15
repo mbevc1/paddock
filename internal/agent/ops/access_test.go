@@ -212,3 +212,35 @@ func TestAccessPassword(t *testing.T) {
 		}
 	}
 }
+
+func TestReconcileEndsSessionsOfAKeyAddedByHand(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	key := newSSHKey(t, "laptop")
+	if v := runJob(t, web, "access.create", owner, AccessCreateArgs{VhostID: "v00001", Keys: []string{key}}); v.Status != state.JobSucceeded {
+		t.Fatalf("access.create: %+v", v)
+	}
+	file := filepath.Join(e.root, "etc/ssh/authorized_keys/v00001")
+	if err := os.WriteFile(file, []byte(key+"\n"+newSSHKey(t, "by hand")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const endSessions = "/usr/bin/pkill --uid 1000000001 --exact sshd|sshd-session"
+	mark := len(e.run.Calls())
+	var res ReconcileResult
+	if err := e.client(0).Call(ctx, "reconcile.run", nil, "", struct{}{}, &res); err != nil {
+		t.Fatal(err)
+	}
+	if got := authorizedKeys(t, e); got != key+"\n" {
+		t.Errorf("reconcile left authorized_keys = %q", got)
+	}
+	if !slices.Contains(e.run.Commands()[mark:], endSessions) {
+		t.Error("reconcile removed a key by hand but left the account's SSH sessions open")
+	}
+	mark = len(e.run.Calls())
+	if err := e.client(0).Call(ctx, "reconcile.run", nil, "", struct{}{}, &res); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(e.run.Commands()[mark:], endSessions) {
+		t.Error("a reconcile that removed nothing ended SSH sessions")
+	}
+}

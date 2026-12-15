@@ -360,7 +360,11 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 	if err != nil {
 		return v, ref, err
 	}
-	if _, err := rc.write(ak); err != nil {
+	change, err := rc.write(ak)
+	if err != nil {
+		return v, ref, err
+	}
+	if err := endSessionsIfDropped(ctx, rc.h, change, ak.Data, v.UID(), v.ID()); err != nil {
 		return v, ref, err
 	}
 	// Enabling an owner unlocks before it clears the flag, so only a lock can be missing.
@@ -519,7 +523,7 @@ func ReconcileOnVersionChange(ctx context.Context, store *state.Store, h *Host, 
 // and its lock while the owner is disabled. Like vhosts, it does not recreate the Linux user.
 func reconcileOwnerAccount(ctx context.Context, store *state.Store, rc *reconciler, ownerID int64) error {
 	h := rc.h
-	name, _, err := validate.OwnerAccount(ownerID)
+	name, uid, err := validate.OwnerAccount(ownerID)
 	if err != nil {
 		return err
 	}
@@ -538,7 +542,11 @@ func reconcileOwnerAccount(ctx context.Context, store *state.Store, rc *reconcil
 	if err != nil {
 		return err
 	}
-	if _, err := rc.write(ak); err != nil {
+	change, err := rc.write(ak)
+	if err != nil {
+		return err
+	}
+	if err := endSessionsIfDropped(ctx, h, change, ak.Data, uid, name); err != nil {
 		return err
 	}
 	limits, err := store.GetLimits(ctx, ownerID)

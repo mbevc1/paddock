@@ -224,11 +224,44 @@ func TestOwnerAccountFromThePanel(t *testing.T) {
 	if err := web.Call(ctx, "owner.account.get", owner, "", self, &d); err != nil || !d.Exists || len(d.Keys) != 1 || d.Keys[0].Fingerprint != added.Fingerprint {
 		t.Errorf("after key add: %+v, %v", d, err)
 	}
+	const endSessions = "/usr/bin/pkill --uid 1000100001 --exact sshd|sshd-session"
+	mark = len(e.run.Calls())
 	if err := web.Call(ctx, "owner.account.key.remove", owner, "", OwnerAccountKeyArgs{OwnerID: o.ID, PublicKey: key}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(keysFile); err != nil || len(b) != 0 {
 		t.Errorf("authorized_keys after remove = %q, %v", b, err)
+	}
+	if !slices.Contains(e.run.Commands()[mark:], endSessions) {
+		t.Errorf("removing a key left the account's SSH sessions open: %q", e.run.Commands()[mark:])
+	}
+
+	if err := web.Call(ctx, "owner.account.key.add", owner, "", OwnerAccountKeyArgs{OwnerID: o.ID, PublicKey: key}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keysFile, []byte(key+"\n"+newSSHKey(t, "by hand")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mark = len(e.run.Calls())
+	var res ReconcileResult
+	if err := e.client(0).Call(ctx, "reconcile.run", nil, "", struct{}{}, &res); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(keysFile); string(b) != key+"\n" {
+		t.Errorf("reconcile left authorized_keys = %q", b)
+	}
+	if !slices.Contains(e.run.Commands()[mark:], endSessions) {
+		t.Error("reconcile removed a key by hand but left the account's SSH sessions open")
+	}
+	mark = len(e.run.Calls())
+	if err := e.client(0).Call(ctx, "reconcile.run", nil, "", struct{}{}, &res); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(e.run.Commands()[mark:], endSessions) {
+		t.Error("a reconcile that removed nothing ended SSH sessions")
+	}
+	if err := web.Call(ctx, "owner.account.key.remove", owner, "", OwnerAccountKeyArgs{OwnerID: o.ID, PublicKey: key}, nil); err != nil {
+		t.Fatal(err)
 	}
 	wantCode(t, web.Call(ctx, "owner.account.key.remove", owner, "", OwnerAccountKeyArgs{OwnerID: o.ID, PublicKey: key}, nil), api.CodeNotFound)
 
