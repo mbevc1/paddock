@@ -208,20 +208,20 @@ func TestAdminDashboardShowsDisks(t *testing.T) {
 	h, b := adminOverviewHarness(t)
 	h.agent.on("server.disks", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return []ops.DiskView{
-			{Holds: []string{ops.DiskVhosts, ops.DiskDatabases}, Avail: 30 << 30, Size: 200 << 30},
+			{Holds: []string{ops.DiskDatabases, ops.DiskVhosts}, Avail: 30 << 30, Size: 200 << 30},
 			{Holds: []string{ops.DiskBackups}, Avail: 5 << 30, Size: 100 << 30},
 		}, nil
 	})
 	body := b.do("GET", "/dashboard", nil).Body.String()
 	wantBody(t, body, `<div class="tile wide alert"><span class="tile-label">Disks</span>`,
-		`<span class="tile-text">Vhost files and databases: 30.0 GB free of 200.0 GB</span><progress class="meter warn" max="100" value="85" title="85% used">85%</progress>`,
+		`<span class="tile-text">Databases and vhost files: 30.0 GB free of 200.0 GB</span><progress class="meter warn" max="100" value="85" title="85% used">85%</progress>`,
 		`<span class="tile-text">Backups: 5.0 GB free of 100.0 GB</span><progress class="meter alert" max="100" value="95" title="95% used">95%</progress>`)
 
 	h.agent.on("server.disks", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return []ops.DiskView{{Holds: []string{ops.DiskVhosts, ops.DiskDatabases, ops.DiskBackups}, Avail: 150 << 30, Size: 200 << 30}}, nil
+		return []ops.DiskView{{Holds: []string{ops.DiskDatabases, ops.DiskVhosts, ops.DiskBackups}, Avail: 150 << 30, Size: 200 << 30}}, nil
 	})
 	wantBody(t, b.do("GET", "/dashboard", nil).Body.String(), `<div class="tile wide"><span class="tile-label">Disks</span>`,
-		`<span class="tile-text">Vhost files, databases and backups: 150.0 GB free of 200.0 GB</span><progress class="meter" max="100" value="25" title="25% used">`)
+		`<span class="tile-text">Databases, vhost files and backups: 150.0 GB free of 200.0 GB</span><progress class="meter" max="100" value="25" title="25% used">`)
 
 	h.agent.on("server.disks", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeInternal, "boom")

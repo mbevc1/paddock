@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -275,15 +276,19 @@ func checkDisks(ctx context.Context, store *state.Store, h *Host) error {
 	if err != nil {
 		return err
 	}
-	levels, err := store.DiskAlerts(ctx)
+	stored, err := store.DiskAlerts(ctx)
 	if err != nil {
 		return err
+	}
+	levels := map[string]int{}
+	for k, v := range stored {
+		levels[diskKey(strings.Split(k, ","))] = v
 	}
 	gb := func(b uint64) string { return fmt.Sprintf("%.1f GB", float64(b)/(1<<30)) }
 	next := map[string]int{}
 	var errs []error
 	for _, d := range disks {
-		key := strings.Join(d.Holds, ",")
+		key := diskKey(d.Holds)
 		pct, level := d.UsedPercent(), levels[key]
 		var kind state.EventKind
 		msg := fmt.Sprintf("disk with %s is %d%% full: %s free of %s", d.Contents(), pct, gb(d.Avail), gb(d.Size))
@@ -309,10 +314,18 @@ func checkDisks(ctx context.Context, store *state.Store, h *Host) error {
 			next[key] = level
 		}
 	}
-	if !maps.Equal(levels, next) {
+	if !maps.Equal(stored, next) {
 		errs = append(errs, store.SetDiskAlerts(ctx, next))
 	}
 	return errors.Join(errs...)
+}
+
+// diskKey names a disk's alert by what the disk holds, in any order, so the order the disks
+// list it in does not lose the alert.
+func diskKey(holds []string) string {
+	sorted := slices.Clone(holds)
+	slices.Sort(sorted)
+	return strings.Join(sorted, ",")
 }
 
 func enforceOwner(ctx context.Context, store *state.Store, h *Host, ownerID int64, m measurement) error {
