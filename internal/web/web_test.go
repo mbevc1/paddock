@@ -504,7 +504,7 @@ func TestStepUpOnSensitiveActions(t *testing.T) {
 		"/vhosts/v00001/dbusers/ro/password", "/vhosts/v00001/dbpassword", "/vhosts/v00001/databases/import",
 		"/vhosts/v00001/dumps/delete", "/vhosts/v00001/dumps/download",
 		"/vhosts/v00001/files/extract", "/vhosts/v00001/files/download", "/vhosts/v00001/files/delete",
-		"/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/access/password", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
+		"/vhosts/v00001/storage/off", "/vhosts/v00001/access", "/vhosts/v00001/access/delete", "/vhosts/v00001/access/password", "/vhosts/v00001/keys", "/vhosts/v00001/keys/remove",
 		"/sftp", "/sftp/delete", "/sftp/password", "/sftp/keys", "/sftp/keys/remove", "/sftp/library/create", "/sftp/library/remove",
 	} {
 		rec := b.do("POST", path, url.Values{})

@@ -6,4 +6,4 @@
   <label class="check"><input type="checkbox" name="keep_path"{{if .KeepPath}} checked{{end}}> Keep the requested path: /blog/post goes to the target's /blog/post</label>
 {{end}}
 
-{{define "vhost-php"}}{{with .Redirect}}<span class="muted">redirect {{.Code}}</span>{{else}}{{.PHPVersion}}{{end}}{{end}}
+{{define "vhost-php"}}{{$files := .Storage}}{{with .Redirect}}<span class="muted">redirect {{.Code}}{{if $files}} + files{{end}}</span>{{else}}{{.PHPVersion}}{{end}}{{end}}

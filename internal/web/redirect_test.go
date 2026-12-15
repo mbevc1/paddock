@@ -137,3 +137,110 @@ func TestVhostListShowsRedirects(t *testing.T) {
 		}
 	}
 }
+
+func storageDetail(on bool) ops.VhostDetail {
+	d := redirectDetail()
+	d.Storage = on
+	if on {
+		d.Access = &ops.AccessView{Account: "v00001", Keys: []ops.KeyView{{Fingerprint: "SHA256:abc", PublicKey: "ssh-ed25519 AAAA laptop"}}}
+	}
+	return d
+}
+
+func TestRedirectPrivateSpaceOff(t *testing.T) {
+	h, b := redirectHarness(t)
+	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) { return storageDetail(false), nil })
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
+	body := b.do("GET", "/vhosts/v00001", nil).Body.String()
+	for _, want := range []string{`<h2>Private space</h2>`, `<p>Off. Turn it on`, `<form method="post" action="/vhosts/v00001/storage/on" class="inline">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("redirect page lacks %q", want)
+		}
+	}
+	for _, unwanted := range []string{`<h2>Files</h2>`, `<h2>Backups</h2>`, `<h2>SFTP access</h2>`, `/storage/off`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("redirect page shows %q", unwanted)
+		}
+	}
+}
+
+func TestRedirectPrivateSpaceOn(t *testing.T) {
+	h, b := redirectHarness(t)
+	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) { return storageDetail(true), nil })
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
+	h.agent.on("files.archives.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.DumpFile{{Name: "backup-20261117-120000.tar.gz", Size: 4}}, nil
+	})
+	h.agent.on("backup.vhost", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.VhostBackupsView{Plans: []ops.BackupCoverView{}, Backups: []ops.VhostBackupView{{Name: "20261117-120000", Files: true}}}, nil
+	})
+	body := b.do("GET", "/vhosts/v00001", nil).Body.String()
+	for _, want := range []string{
+		`<h2>Private space</h2>`, `<p>On: <code>old.example.com/private/</code> keeps files with this redirect`,
+		`<form method="post" action="/vhosts/v00001/storage/off" class="inline" data-confirm="Turn off the private space of old.example.com?`,
+		`<h2>Files</h2>`, `Backups copied for download land in <code>old.example.com/transfer/</code>`, `<code>backup-20261117-120000.tar.gz</code>`,
+		`<h2>Backups</h2>`, `href="/vhosts/v00001/backups/20261117-120000">Restore</a>`,
+		`<h2>SFTP access</h2>`, `The private space is the <code>old.example.com/</code> folder; keep files in <code>old.example.com/private/</code>.`,
+		`scp -r ./* v00001@`, `:old.example.com/private/</code>`, `<code>SHA256:abc</code>`, `the private space's files stay.`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("redirect page lacks %q", want)
+		}
+	}
+	for _, unwanted := range []string{`<h2>PHP</h2>`, `<h2>Cron jobs</h2>`, `Databases`, `/files/extract`, `/files/export`, `/logs"`, `:old.example.com/public/`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("redirect page shows %q", unwanted)
+		}
+	}
+	var asked []string
+	for _, c := range h.agent.calls {
+		asked = append(asked, c.Op)
+	}
+	for _, op := range []string{"files.archives.list", "backup.vhost", "host.ssh.keys"} {
+		if !slices.Contains(asked, op) {
+			t.Errorf("the page did not ask for %s: %v", op, asked)
+		}
+	}
+	for _, op := range []string{"cron.list", "db.server.version", "db.info"} {
+		if slices.Contains(asked, op) {
+			t.Errorf("the page asked for %s", op)
+		}
+	}
+}
+
+func TestSetRedirectStorage(t *testing.T) {
+	h, b := redirectHarness(t)
+	var got []string
+	h.agent.on("vhost.storage.set", func(_ *api.Actor, _ string, args json.RawMessage) (any, error) {
+		got = append(got, string(args))
+		return api.JobResult{JobID: "j9"}, nil
+	})
+	wantRedirect(t, b.do("POST", "/vhosts/v00001/storage/on", url.Values{}), "/jobs/j9?next=%2Fvhosts%2Fv00001")
+	wantRedirect(t, b.do("POST", "/vhosts/v00001/storage/off", url.Values{}), "/jobs/j9?next=%2Fvhosts%2Fv00001")
+	if want := []string{`{"vhost_id":"v00001","on":true}`, `{"vhost_id":"v00001","on":false}`}; !slices.Equal(got, want) {
+		t.Errorf("vhost.storage.set args = %q", got)
+	}
+}
+
+func TestVhostListShowsRedirectFiles(t *testing.T) {
+	h, b := redirectHarness(t)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{storageDetail(true).VhostView}, nil
+	})
+	if body := b.do("GET", "/vhosts", nil).Body.String(); !strings.Contains(body, `<td class="wide-only"><span class="muted">redirect 302 + files</span></td>`) {
+		t.Errorf("vhost list:\n%s", body)
+	}
+}
+
+func TestRedirectRestorePageOffersPrivateOnly(t *testing.T) {
+	h, b := redirectHarness(t)
+	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) { return storageDetail(true), nil })
+	h.agent.on("backup.vhost", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.VhostBackupsView{Backups: []ops.VhostBackupView{{Name: "20261117-120000", Files: true}}}, nil
+	})
+	body := b.do("GET", "/vhosts/v00001/backups/20261117-120000", nil).Body.String()
+	if !strings.Contains(body, `<select name="files"><option value="private">private/</option></select>`) ||
+		strings.Contains(body, `value="public"`) || strings.Contains(body, `<h2>Databases</h2>`) || strings.Contains(body, "database dumps") {
+		t.Errorf("restore page:\n%s", body)
+	}
+}

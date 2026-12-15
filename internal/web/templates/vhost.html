@@ -124,17 +124,41 @@
   <p class="muted">The script path is inside the vhost, such as <code>public/wp-cron.php</code> or <code>artisan</code>. Hourly runs use the minutes of At; weekly runs use At and On.</p>
   {{end}}
 </section>
+{{end}}
 
+{{if $v.Redirect}}
+<section>
+  <h2>Private space</h2>
+  {{if $v.Storage}}
+  <p>On: <code>{{$v.Primary}}/private/</code> keeps files with this redirect, reached over its own SFTP account below{{if and .ActsAsOwner (.Can "owner.account")}} and from the <a href="/sftp">owner SFTP account</a>{{end}}. Nothing in it is served. It counts against the disk limit, and backup plans that back up files cover it.</p>
+  {{if .Can "owner.account"}}
+  <form method="post" action="/vhosts/{{$v.ID}}/storage/off" class="inline" data-confirm="Turn off the private space of {{$v.Primary}}? Its SFTP account and keys go, open SFTP sessions end, and its files are archived for 7 days, then deleted. The redirect keeps working.">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">{{template "confirm-field" .}}<button type="submit" class="danger">Turn off</button>
+  </form>
+  {{end}}
+  {{else}}
+  <p>Off. Turn it on to keep files with this redirect in a private folder of its own, with its own SFTP account and backups. Nothing in it is served, and the redirect keeps working.</p>
+  {{if .Can "owner.account"}}
+  <form method="post" action="/vhosts/{{$v.ID}}/storage/on" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Turn on</button>
+  </form>
+  {{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{if or (not $v.Redirect) $v.Storage}}
 <section>
   <h2>Files</h2>
-  <p class="muted">Upload a <code>.zip</code>, <code>.tar.gz</code>, <code>.tgz</code>, <code>.tar.bz2</code> or <code>.tar</code> over SFTP into <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code> and extract it here: one archive uploads much faster than many small files. Exports are written there too. Both run as <code>{{$v.ID}}</code>, so they reach only this vhost's files. Unwrap extracts what is inside an archive's only folder, such as <code>wordpress/</code>, straight into the target.</p>
+  {{if $v.Redirect}}<p class="muted">Backups copied for download land in <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code>, which SFTP reaches too. Archives cannot be extracted into a private space.</p>
+  {{else}}<p class="muted">Upload a <code>.zip</code>, <code>.tar.gz</code>, <code>.tgz</code>, <code>.tar.bz2</code> or <code>.tar</code> over SFTP into <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code> and extract it here: one archive uploads much faster than many small files. Exports are written there too. Both run as <code>{{$v.ID}}</code>, so they reach only this vhost's files. Unwrap extracts what is inside an archive's only folder, such as <code>wordpress/</code>, straight into the target.</p>{{end}}
   <ul class="items">{{range .Data.Archives}}<li><code>{{.Name}}</code> <span class="muted">{{size .Size}} · {{time .ModTime}}</span>
     {{if $p.Can "vhost.manage"}}<span class="actions"><form method="post" action="/vhosts/{{$v.ID}}/files/download" class="inline">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}"><button type="submit" class="secondary small">Download</button></form>
     <form method="post" action="/vhosts/{{$v.ID}}/files/delete" class="inline" data-confirm="Delete {{.Name}}? It cannot be recovered.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}"><input type="hidden" name="file" value="{{.Name}}"><button type="submit" class="danger small">Delete</button></form></span>{{end}}</li>
   {{else}}<li class="muted">No archives in <code>{{$v.Primary}}/{{.Data.TransferDir}}/</code>.</li>{{end}}</ul>
-  {{if .Can "vhost.manage"}}
+  {{if and (.Can "vhost.manage") (not $v.Redirect)}}
   {{with .Data.Archives}}<form method="post" action="/vhosts/{{$v.ID}}/files/extract" class="inline" data-confirm="Extract this archive? Files with the same path are overwritten; with Replace ticked, everything in the folder is deleted first. With Unwrap ticked, an archive that holds only one folder, such as wordpress/, has that folder's contents extracted.">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     <label>Archive <select name="file">{{range .}}<option>{{.Name}}</option>{{end}}</select></label>
@@ -151,6 +175,7 @@
   {{end}}
 </section>
 
+{{if not $v.Redirect}}
 <section>
   <h2 class="with-badge">Databases{{with $p.Data.DBServer.Version}} <span class="badge server">{{$p.Data.DBServer.Product}} {{.}}</span>{{end}}</h2>
   {{if $v.Databases}}<p>PHP on this vhost connects over the socket as user <code>{{$v.ID}}</code>{{with index $p.Data.Connections $v.ID}} ({{template "db-connections" .}}){{end}}, with no password; <code>DB_SOCKET</code> and <code>DB_USER</code> are set in its environment. Extra DB users log in with their password.</p>{{end}}
@@ -229,6 +254,7 @@
   {{else}}<p class="muted">New DB users sign in from this server only; an admin can allow remote access.</p>{{end}}
   {{end}}
 </section>
+{{end}}
 
 <section>
   <h2>Backups</h2>
@@ -253,9 +279,10 @@
   <p>Upload files over SFTP; SCP clients work too, since they speak SFTP. There is no shell access.{{if and .ActsAsOwner (.Can "owner.account")}} One <a href="/sftp">owner SFTP account</a> can also reach all your vhosts at once.{{end}}</p>
   {{with $v.Access}}{{$host := $p.Data.SSHHost}}
   <div class="connect">
-    <p>Account <code>{{.Account}}</code>, server <code>{{$host}}</code>, port 22. The site is the <code>{{$v.Primary}}/</code> folder; files go into <code>{{$v.Primary}}/public/</code>, the web root.</p>
+    {{$dir := "public"}}{{if $v.Redirect}}{{$dir = "private"}}{{end}}
+    <p>Account <code>{{.Account}}</code>, server <code>{{$host}}</code>, port 22. {{if $v.Redirect}}The private space is the <code>{{$v.Primary}}/</code> folder; keep files in <code>{{$v.Primary}}/private/</code>. Nothing there is served.{{else}}The site is the <code>{{$v.Primary}}/</code> folder; files go into <code>{{$v.Primary}}/public/</code>, the web root.{{end}}</p>
     <pre class="wrap"><code>sftp {{.Account}}@{{$host}}</code></pre>
-    <pre class="wrap"><code>scp -r ./* {{.Account}}@{{$host}}:{{$v.Primary}}/public/</code></pre>
+    <pre class="wrap"><code>scp -r ./* {{.Account}}@{{$host}}:{{$v.Primary}}/{{$dir}}/</code></pre>
     {{with $p.Data.HostKeys}}
     <p class="muted">On the first connection, check that the client shows one of these server fingerprints:</p>
     <ul class="items">{{range .}}<li><span class="badge">{{.Type}}</span> <code>{{.Fingerprint}}</code></li>{{end}}</ul>
@@ -288,7 +315,7 @@
   {{end}}
   {{if $p.Can "owner.account"}}
   <h3>Account</h3>
-  <p class="muted">Removing the account ends SFTP logins and drops its keys; the site's files stay.</p>
+  <p class="muted">Removing the account ends SFTP logins and drops its keys; the {{if $v.Redirect}}private space's{{else}}site's{{end}} files stay.</p>
   <form method="post" action="/vhosts/{{$v.ID}}/access/delete" class="inline" data-confirm="Remove SFTP account {{.Account}} and its keys?">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="danger">Remove account</button>
   </form>
