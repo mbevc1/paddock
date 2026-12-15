@@ -132,7 +132,7 @@
   {{if $v.Storage}}
   <p>On: <code>{{$v.Primary}}/private/</code> keeps files with this redirect, reached over its own SFTP account below{{if and .ActsAsOwner (.Can "owner.account")}} and from the <a href="/sftp">owner SFTP account</a>{{end}}. Nothing in it is served. It counts against the disk limit, and backup plans that back up files cover it.</p>
   {{if .Can "owner.account"}}
-  <form method="post" action="/vhosts/{{$v.ID}}/storage/off" class="inline" data-confirm="Turn off the private space of {{$v.Primary}}? Its SFTP account and keys go, open SFTP sessions end, and its files are archived for 7 days, then deleted. The redirect keeps working.">
+  <form method="post" action="/vhosts/{{$v.ID}}/storage/off" class="inline" data-confirm="Turn off the private space of {{$v.Primary}}? Its files, SFTP account and keys are removed. Only its backups, if any, keep a copy.">
     <input type="hidden" name="csrf" value="{{.CSRF}}">{{template "confirm-field" .}}<button type="submit" class="danger">Turn off</button>
   </form>
   {{end}}
