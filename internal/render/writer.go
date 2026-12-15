@@ -33,6 +33,9 @@ type Change struct {
 // Changed reports whether the write altered the file.
 func (c *Change) Changed() bool { return c.changed }
 
+// Previous returns the file's content before the write; nil when it did not exist.
+func (c *Change) Previous() []byte { return c.prev }
+
 // Path returns the file's full path below the writer's root.
 func (c *Change) Path() string { return c.path }
 

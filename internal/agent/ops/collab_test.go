@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -115,27 +116,52 @@ func TestCollaboratorReachesOnlyGrantedVhosts(t *testing.T) {
 	}
 	wantCode(t, web.Call(ctx, "access.key.remove", bob, "", AccessKeyArgs{Account: "v00001", PublicKey: primaryKey}, nil), api.CodeForbidden)
 
+	// Every session on an account runs as its one UID, so dropping a key ends them all.
+	const endSessions = "/usr/bin/pkill --uid 1000000001 --exact sshd|sshd-session"
+	ended := func(mark int) bool { return slices.Contains(e.run.Commands()[mark:], endSessions) }
+
+	mark := len(e.run.Calls())
 	sync(OwnerUserState{ID: 8, Disabled: true})
 	if got := authorizedKeys(t, e); strings.Contains(got, bobKey) || !strings.Contains(got, primaryKey) {
 		t.Errorf("authorized_keys with the collaborator disabled = %q", got)
 	}
+	if !ended(mark) {
+		t.Error("disabling the collaborator left their SSH sessions open")
+	}
 	wantCode(t, web.Call(ctx, "vhost.get", bob, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeForbidden)
+	mark = len(e.run.Calls())
 	sync(OwnerUserState{ID: 8})
 	if got := authorizedKeys(t, e); !strings.Contains(got, bobKey) {
 		t.Errorf("authorized_keys with the collaborator enabled again = %q", got)
 	}
+	if ended(mark) {
+		t.Error("enabling the collaborator ended SSH sessions")
+	}
+	mark = len(e.run.Calls())
+	sync(OwnerUserState{ID: 8})
+	if ended(mark) {
+		t.Error("a sync that changed nothing ended SSH sessions")
+	}
 
+	mark = len(e.run.Calls())
 	grant()
 	if got := authorizedKeys(t, e); strings.Contains(got, bobKey) {
 		t.Errorf("authorized_keys after taking the vhost back = %q", got)
+	}
+	if !ended(mark) {
+		t.Error("taking the vhost back left the collaborator's SSH sessions open")
 	}
 	grant("v00001")
 	if err := web.Call(ctx, "access.key.add", bob, "", AccessKeyArgs{Account: "v00001", PublicKey: bobKey}, nil); err != nil {
 		t.Fatal(err)
 	}
+	mark = len(e.run.Calls())
 	sync()
 	if got := authorizedKeys(t, e); strings.Contains(got, bobKey) || !strings.Contains(got, primaryKey) {
 		t.Errorf("authorized_keys after removing the collaborator = %q", got)
+	}
+	if !ended(mark) {
+		t.Error("removing the collaborator left their SSH sessions open")
 	}
 	wantCode(t, web.Call(ctx, "vhost.get", bob, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeForbidden)
 
