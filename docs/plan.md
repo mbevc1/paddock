@@ -785,7 +785,7 @@ Admins manage MariaDB from the panel instead of a root shell: its health, its lo
 | Vhosts | each vhost's database size and open connections, by owner | `information_schema`, `information_schema.PROCESSLIST` grouped by user |
 | Log | the last 100 lines of MariaDB's error log (EL 9: `/var/log/mariadb/mariadb.log`, as the `mariadb-server` package's config sets `log-error`), read without following links, then the last 100 lines of `mariadb.service`'s journal when it holds any | the files themselves; `journalctl -u mariadb.service` |
 | Fixed settings | `bind-address` (127.0.0.1 plus the listen addresses, flagged when MariaDB runs with another value) and `event_scheduler=DISABLED`, shown read-only: they keep MariaDB on the addresses an admin chose and keep events from running outside every vhost's sandbox (§9) | `SHOW GLOBAL VARIABLES` |
-| Listen addresses | 127.0.0.1, always, and each extra address with its source networks; add an address, or edit one to change its networks, disable, enable or remove it, with step-up | `db.listen.get`, `db.listen.set` |
+| Listen addresses | 127.0.0.1, always, and each extra address with its source networks; add an address; disable, enable or remove one from its row, or open its Edit to change its networks; each with step-up | `db.listen.get`, `db.listen.set` |
 
 The vhost table shows counts and the longest running time only, never query text, which can hold a tenant's data.
 

@@ -271,6 +271,9 @@ func TestDatabaseListenAddresses(t *testing.T) {
 	if strings.Contains(body, "expected 127.0.0.1") {
 		t.Error("the page flags a bind-address that matches the saved, enabled listen addresses")
 	}
+	if edit := strings.Index(body, "<summary>Edit</summary>"); strings.Index(body, `value="listen_disable"`) > edit || strings.Index(body, `value="listen_remove"`) > edit {
+		t.Error("Disable and Remove are inside Edit rather than on the row")
+	}
 	st.BindAddress = "127.0.0.1"
 	h.agent.on("db.server.status", func(*api.Actor, string, json.RawMessage) (any, error) { return st, nil })
 	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), `<span class="badge failed">expected 127.0.0.1,10.8.0.5</span>`)

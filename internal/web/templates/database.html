@@ -51,16 +51,24 @@
   <ul class="items">
     <li><code>127.0.0.1</code> <span class="muted">this server only, always</span></li>
     {{range $d.Listen}}<li{{if .Disabled}} class="muted"{{end}}><code>{{.Address}}</code> <span>from {{range $i, $n := .Networks}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</span>{{if .Disabled}} <span class="badge">disabled</span>{{end}}{{if $.Can "dbserver.manage"}}
+      <span class="actions">
+        <form method="post" action="/admin/database" class="inline" data-confirm="{{if .Disabled}}Enable{{else}}Disable{{end}} listen address {{.Address}}? MariaDB restarts.">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
+          {{if not $.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+          {{if .Disabled}}<button type="submit" name="action" value="listen_enable" class="secondary">Enable</button>{{else}}<button type="submit" name="action" value="listen_disable" class="secondary">Disable</button>{{end}}
+        </form>
+        <form method="post" action="/admin/database" class="inline" data-confirm="Remove listen address {{.Address}}? MariaDB restarts and its firewall rules close.">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
+          {{if not $.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+          <button type="submit" name="action" value="listen_remove" class="danger">Remove</button>
+        </form>
+      </span>
       <details class="edit"><summary>Edit</summary>
-        <form method="post" action="/admin/database" class="stack" data-confirm="Change listen address {{.Address}}? Disabling, enabling or removing it restarts MariaDB; changing only its networks does not.">
+        <form method="post" action="/admin/database" class="stack" data-confirm="Save the networks of {{.Address}}?">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
           <label>Source networks <input name="networks" value="{{join .Networks ", "}}" required></label>
           {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-          <div class="buttons">
-            <button type="submit" name="action" value="listen_edit">Save networks</button>
-            {{if .Disabled}}<button type="submit" name="action" value="listen_enable" class="secondary" formnovalidate>Enable</button>{{else}}<button type="submit" name="action" value="listen_disable" class="secondary" formnovalidate>Disable</button>{{end}}
-            <button type="submit" name="action" value="listen_remove" class="danger" formnovalidate>Remove</button>
-          </div>
+          <button type="submit" name="action" value="listen_edit">Save networks</button>
         </form>
       </details>{{end}}</li>{{end}}
   </ul>
