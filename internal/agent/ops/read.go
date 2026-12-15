@@ -28,6 +28,8 @@ type VhostView struct {
 	CreatedAt   time.Time `json:"created_at"`
 	// Redirect is set on a redirect vhost.
 	Redirect *RedirectView `json:"redirect,omitempty"`
+	// Storage is set on a redirect vhost whose private space is on.
+	Storage bool `json:"storage,omitempty"`
 }
 
 // DBServerCheck is what an admin needs to do to the database server: UpgradeNeeded means its
@@ -176,6 +178,7 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 		Aliases: []string{}, CreatedAt: sv.CreatedAt}
 	if r := sv.Redirect; r != nil {
 		v.Redirect = &RedirectView{URL: r.URL, Code: r.Code, KeepPath: r.KeepPath}
+		v.Storage = sv.Storage
 	}
 	for _, d := range domains {
 		if d.Primary {

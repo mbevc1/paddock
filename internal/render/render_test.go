@@ -233,6 +233,39 @@ func TestRedirectVhost(t *testing.T) {
 			t.Errorf("%s(redirect) = %v; want ErrInvalid", name, err)
 		}
 	}
+
+	// With its private file space a redirect gets the jail, login slice and keys, and still
+	// nothing that serves or runs code.
+	stored, err := r.WithStorage(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits, err := NewLimits(3, 512, 100, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := JailMount(stored); err != nil || f.Path != "/etc/systemd/system/srv-jail-v00013-old.example.com.mount" {
+		t.Errorf("JailMount(redirect with storage) = %s, %v", f.Path, err)
+	}
+	if _, err := UserSliceDropIn(stored, limits); err != nil {
+		t.Errorf("UserSliceDropIn(redirect with storage) = %v", err)
+	}
+	if _, err := AuthorizedKeys(stored, nil); err != nil {
+		t.Errorf("AuthorizedKeys(redirect with storage) = %v", err)
+	}
+	for name, f := range map[string]func() error{
+		"BackendHTTPD":   func() error { _, err := BackendHTTPD(stored); return err },
+		"FPM":            func() error { _, err := FPM(stored); return err },
+		"SandboxDropIns": func() error { _, err := SandboxDropIns(stored); return err },
+		"Tmpfiles":       func() error { _, err := Tmpfiles(stored); return err },
+	} {
+		if err := f(); !errors.Is(err, validate.ErrInvalid) {
+			t.Errorf("%s(redirect with storage) = %v; want ErrInvalid", name, err)
+		}
+	}
+	if _, err := UserSliceDropIn(r, limits); !errors.Is(err, validate.ErrInvalid) {
+		t.Errorf("UserSliceDropIn(redirect) = %v; want ErrInvalid", err)
+	}
 	for _, tc := range []struct {
 		target   string
 		code     int

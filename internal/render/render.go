@@ -88,6 +88,9 @@ type Vhost struct {
 	redirect *redirect
 	// allowHTTP makes the front proxy port 80 to the site instead of redirecting to HTTPS.
 	allowHTTP bool
+	// storage gives a redirect vhost its private file space, which JailMount, UserSliceDropIn
+	// and AuthorizedKeys render.
+	storage bool
 }
 
 type redirect struct {
@@ -268,6 +271,30 @@ func (v Vhost) built() error {
 
 // IsRedirect reports a vhost built by NewRedirectVhost.
 func (v Vhost) IsRedirect() bool { return v.redirect != nil }
+
+// WithStorage gives a redirect vhost its private file space (§20), or takes it away.
+func (v Vhost) WithStorage(on bool) (Vhost, error) {
+	if err := v.built(); err != nil {
+		return Vhost{}, err
+	}
+	if on && v.redirect == nil {
+		return Vhost{}, fmt.Errorf("%w: %s is a site, which always has files", validate.ErrInvalid, v.id)
+	}
+	v.storage = on
+	return v, nil
+}
+
+// validFiles refuses a vhost without a Linux user and files: a redirect without its private
+// file space.
+func (v Vhost) validFiles() error {
+	if err := v.built(); err != nil {
+		return err
+	}
+	if v.redirect != nil && !v.storage {
+		return fmt.Errorf("%w: %s is a redirect vhost without files", validate.ErrInvalid, v.id)
+	}
+	return nil
+}
 
 // ID returns the vhost ID, for example "v00012".
 func (v Vhost) ID() string { return v.id }

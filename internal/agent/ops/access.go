@@ -215,7 +215,7 @@ func createAccess(ctx context.Context, store *state.Store, h *Host, actor *api.A
 		keys = append(keys, key{line, fp})
 	}
 
-	sv, err := usableVhost(ctx, store, h, actor, args.VhostID)
+	sv, err := usableFiles(ctx, store, h, actor, args.VhostID)
 	if err != nil {
 		return err
 	}
@@ -277,7 +277,7 @@ func setAccessPassword(ctx context.Context, store *state.Store, h *Host, actor *
 	if err := validate.AccessPassword(args.Password); err != nil {
 		return invalidArg(err)
 	}
-	sv, err := usableVhost(ctx, store, h, actor, args.VhostID)
+	sv, err := usableFiles(ctx, store, h, actor, args.VhostID)
 	if err != nil {
 		return err
 	}
@@ -293,7 +293,7 @@ func setAccessPassword(ctx context.Context, store *state.Store, h *Host, actor *
 }
 
 func deleteAccess(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, vhostID string) error {
-	sv, err := usableVhost(ctx, store, h, actor, vhostID)
+	sv, err := usableFiles(ctx, store, h, actor, vhostID)
 	if err != nil {
 		return err
 	}
@@ -328,7 +328,7 @@ func changeKeys(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 	if err != nil {
 		return nil, err
 	}
-	sv, err := usableVhost(ctx, store, h, actor, args.Account)
+	sv, err := usableFiles(ctx, store, h, actor, args.Account)
 	if err != nil {
 		return nil, err
 	}

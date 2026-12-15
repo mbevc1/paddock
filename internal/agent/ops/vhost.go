@@ -70,6 +70,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerVhostLibrary(r, store, h)
 	registerVhostHTTPSRedirect(r, store, h)
 	registerVhostRedirect(r, store, h)
+	registerVhostStorage(r, store, h)
 	registerCron(r, store, h)
 	registerTransfer(r, store, h)
 	registerBackups(r, store, h)
@@ -253,7 +254,11 @@ func renderedVhost(ctx context.Context, store *state.Store, sv state.Vhost) (ren
 		}
 	}
 	if r := sv.Redirect; r != nil {
-		return render.NewRedirectVhost(sv.N, sv.OwnerID, primary, aliases, r.URL, r.Code, r.KeepPath)
+		v, err := render.NewRedirectVhost(sv.N, sv.OwnerID, primary, aliases, r.URL, r.Code, r.KeepPath)
+		if err != nil {
+			return render.Vhost{}, err
+		}
+		return v.WithStorage(sv.Storage)
 	}
 	limits, err := store.GetLimits(ctx, sv.OwnerID)
 	if err != nil {
@@ -267,6 +272,12 @@ var vhostSubdirs = []struct {
 	name string
 	mode fs.FileMode
 }{{"public", 0o750}, {"private", 0o700}, {"logs", 0o700}, {"tmp", 0o700}, {"sessions", 0o700}, {DumpsDir, 0o700}, {TransferDir, 0o700}}
+
+// storageSubdirs are the folders of a redirect vhost's private space.
+var storageSubdirs = []struct {
+	name string
+	mode fs.FileMode
+}{{"private", 0o700}}
 
 // createVhost runs the §8 create sequence. Each completed step registers its undo, and a
 // failure runs them in reverse, so a failed create leaves nothing behind but a used number.
@@ -589,6 +600,11 @@ func (h *Host) stopUnit(ctx context.Context, unit string) error {
 
 func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, v render.Vhost) error {
 	if sv.IsRedirect() {
+		if sv.Storage {
+			if err := teardownStorage(ctx, store, h, sv, v); err != nil {
+				return err
+			}
+		}
 		return teardownRedirect(ctx, h, v)
 	}
 	id, uid := sv.ID, strconv.Itoa(sv.UID)

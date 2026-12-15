@@ -104,7 +104,7 @@ func OwnerSlice(l Limits) (File, error) {
 
 // UserSliceDropIn renders the limits drop-in for the vhost user's login slice.
 func UserSliceDropIn(v Vhost, l Limits) (File, error) {
-	if err := v.valid(); err != nil {
+	if err := v.validFiles(); err != nil {
 		return File{}, err
 	}
 	if err := l.valid(); err != nil {
@@ -214,7 +214,7 @@ func mountUnit(what, where, typ, options string) (File, error) {
 
 // JailMount renders the mount unit that binds the vhost's directory into its SFTP jail.
 func JailMount(v Vhost) (File, error) {
-	if err := v.valid(); err != nil {
+	if err := v.validFiles(); err != nil {
 		return File{}, err
 	}
 	return mountUnit("/srv/www/"+v.id, v.JailDir(), "none", "bind")
@@ -223,7 +223,7 @@ func JailMount(v Vhost) (File, error) {
 // AuthorizedKeys renders the vhost's authorized_keys file for sshd; each key is validated
 // again here.
 func AuthorizedKeys(v Vhost, keys []string) (File, error) {
-	if err := v.valid(); err != nil {
+	if err := v.validFiles(); err != nil {
 		return File{}, err
 	}
 	return authorizedKeys(v.id, keys)
