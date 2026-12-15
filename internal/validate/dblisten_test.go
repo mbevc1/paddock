@@ -20,12 +20,12 @@ func TestDBListenAddress(t *testing.T) {
 }
 
 func TestDBSourceNetwork(t *testing.T) {
-	for _, c := range []struct{ in, want string }{{"10.8.0.0/24", "10.8.0.0/24"}, {"10.8.0.7/32", "10.8.0.7/32"}, {" 172.16.0.0/12 ", "172.16.0.0/12"}, {"10.0.0.0/8", "10.0.0.0/8"}} {
+	for _, c := range []struct{ in, want string }{{"10.8.0.0/24", "10.8.0.0/24"}, {"10.8.0.7/32", "10.8.0.7/32"}, {" 172.16.0.0/12 ", "172.16.0.0/12"}, {"10.0.0.0/8", "10.0.0.0/8"}, {"192.168.100.100", "192.168.100.100/32"}, {" 10.8.0.7 ", "10.8.0.7/32"}} {
 		if got, err := DBSourceNetwork(c.in); err != nil || got != c.want {
 			t.Errorf("DBSourceNetwork(%q) = %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	for _, in := range []string{"", "0.0.0.0/0", "10.0.0.0/7", "10.8.0.5/24", "10.8.0.5", "fd00::/64", "10.8.0.0/33", "127.0.0.0/8", "224.0.0.0/8", "10.8.0.0/255.255.255.0"} {
+	for _, in := range []string{"", "0.0.0.0/0", "10.0.0.0/7", "10.8.0.5/24", "0.0.0.0", "127.0.0.1", "fd00::/64", "fd00::5", "010.8.0.5", "10.8.0.0/33", "127.0.0.0/8", "224.0.0.0/8", "10.8.0.0/255.255.255.0"} {
 		if _, err := DBSourceNetwork(in); !errors.Is(err, ErrInvalid) {
 			t.Errorf("DBSourceNetwork(%q) accepted", in)
 		}

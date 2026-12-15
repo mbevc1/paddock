@@ -19,11 +19,15 @@ func DBListenAddress(s string) (string, error) {
 }
 
 // DBSourceNetwork checks a network allowed to reach a listen address: IPv4 in CIDR form with no
-// host bits set, no wider than /8.
+// host bits set, no wider than /8. A bare address is taken as /32.
 func DBSourceNetwork(s string) (string, error) {
-	p, err := netip.ParsePrefix(strings.TrimSpace(s))
+	in := strings.TrimSpace(s)
+	if !strings.Contains(in, "/") {
+		in += "/32"
+	}
+	p, err := netip.ParsePrefix(in)
 	if err != nil || !p.Addr().Is4() || p != p.Masked() || p.Bits() < MinDBSourcePrefix || !usableIPv4(p.Addr()) {
-		return "", invalid("source network %q is not an IPv4 network such as 10.8.0.0/24, at most /%d wide", s, MinDBSourcePrefix)
+		return "", invalid("source network %q is not an IPv4 address or network such as 10.8.0.0/24, at most /%d wide", s, MinDBSourcePrefix)
 	}
 	return p.String(), nil
 }
