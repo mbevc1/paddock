@@ -110,6 +110,10 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 		h.logger().Error("reconcile: MariaDB settings", "err", err)
 		res.Errors = append(res.Errors, problem("MariaDB settings", err))
 	}
+	if err := reconcileDBListen(ctx, store, h, &res); err != nil {
+		h.logger().Error("reconcile: MariaDB listen addresses", "err", err)
+		res.Errors = append(res.Errors, problem("MariaDB listen addresses", err))
+	}
 	return res, nil
 }
 
