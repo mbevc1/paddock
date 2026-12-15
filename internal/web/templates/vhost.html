@@ -221,8 +221,12 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label>{{$v.ID}}_<input name="suffix" pattern="[a-z0-9]{1,8}" required size="8"></label>
     <select name="grants"><option value="read">read</option><option value="all">all</option></select>
+    {{if .Data.DBRemoteEditable}}<label class="check"><input type="checkbox" name="remote"> Allow remote access</label>
+    {{if not .Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}{{end}}
     <button type="submit">Create DB user</button>
   </form>
+  {{if .Data.DBRemoteEditable}}<p class="muted">New DB users sign in from this server only unless Allow remote access is ticked. Allow remote lets one also sign in from the database server's <a href="/admin/database">listen networks</a>.{{if .Data.NoListen}} No listen address is enabled yet, so remote access reaches nothing until one is.{{end}}</p>
+  {{else}}<p class="muted">New DB users sign in from this server only; an admin can allow remote access.</p>{{end}}
   {{end}}
 </section>
 
