@@ -277,7 +277,7 @@ var vhostSubdirs = []struct {
 var storageSubdirs = []struct {
 	name string
 	mode fs.FileMode
-}{{"private", 0o700}}
+}{{"private", 0o700}, {TransferDir, 0o700}}
 
 // createVhost runs the §8 create sequence. Each completed step registers its undo, and a
 // failure runs them in reverse, so a failed create leaves nothing behind but a used number.
