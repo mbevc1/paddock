@@ -47,8 +47,12 @@ type Vhost struct {
 	Library bool
 	// AllowHTTP says whether the site answers plain HTTP instead of redirecting to HTTPS.
 	AllowHTTP bool
-	// Redirect is set on a redirect vhost, which has no PHP, files or Linux user.
+	// Redirect is set on a redirect vhost, which has no PHP or databases, and no files or Linux
+	// user unless Storage is set.
 	Redirect *Redirect
+	// Storage gives a redirect vhost its private file space: a Linux user, a private/ folder
+	// and an SFTP jail, with nothing served.
+	Storage bool
 }
 
 // Redirect is where a redirect vhost sends its visitors.
@@ -61,6 +65,10 @@ type Redirect struct {
 
 // IsRedirect reports a redirect vhost.
 func (v Vhost) IsRedirect() bool { return v.Redirect != nil }
+
+// HasFiles reports a vhost with a Linux user and files: a site, or a redirect with its private
+// file space.
+func (v Vhost) HasFiles() bool { return v.Redirect == nil || v.Storage }
 
 // Who suspended a vhost.
 const (
@@ -225,7 +233,7 @@ func (s *Store) Domains(ctx context.Context, n int) ([]Domain, error) {
 }
 
 const vhostColumns = `n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s,
-	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http`
+	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http, storage`
 
 func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var v Vhost
@@ -235,7 +243,7 @@ func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var keepPath bool
 	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &php, &v.Status, &created,
 		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library,
-		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP); err != nil {
+		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP, &v.Storage); err != nil {
 		return Vhost{}, err
 	}
 	v.PHPVersion, v.SuspendedBy = php.String, suspendedBy.String
@@ -339,6 +347,12 @@ func (s *Store) SetVhostLibrary(ctx context.Context, n int, on bool) error {
 func (s *Store) SetVhostAllowHTTP(ctx context.Context, n int, on bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET allow_http = ? WHERE n = ? AND kind = 'site'`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("site %d", n))
+}
+
+// SetVhostStorage records whether a redirect vhost has its private file space.
+func (s *Store) SetVhostStorage(ctx context.Context, n int, on bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET storage = ? WHERE n = ? AND kind = 'redirect'`, on, n)
+	return affectedOne(res, err, fmt.Sprintf("redirect vhost %d", n))
 }
 
 // SetVhostRedirect changes where a redirect vhost sends its visitors.

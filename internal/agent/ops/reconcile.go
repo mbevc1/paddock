@@ -161,7 +161,7 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 		v       render.Vhost
 		refresh unitRefresh
 	}
-	var plans []plan
+	var plans, storage []plan
 	frontStart := 0
 	var frontChanges []*render.Change
 	for _, sv := range vhosts {
@@ -172,10 +172,10 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 		res.Vhosts++
 		var v render.Vhost
 		var refresh unitRefresh
-		if sv.IsRedirect() {
-			v, err = renderedVhost(ctx, store, sv)
-		} else {
+		if sv.HasFiles() {
 			v, refresh, err = reconcileVhostFiles(ctx, store, rc, sv)
+		} else {
+			v, err = renderedVhost(ctx, store, sv)
 		}
 		if err != nil {
 			fail("vhost "+sv.ID, err)
@@ -198,6 +198,9 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 		}
 		frontChanges = append(frontChanges, rc.changed[frontStart:]...)
 		if sv.IsRedirect() {
+			if sv.Storage {
+				storage = append(storage, plan{sv: sv, v: v})
+			}
 			continue
 		}
 		refresh.restartFPM = refresh.restartFPM || fpmUnitChanged[sv.PHPVersion]
@@ -241,6 +244,18 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 	for _, p := range plans {
 		if err := reconcileUnits(ctx, h, p.sv, p.v, p.refresh); err != nil {
 			fail("units of "+p.sv.ID, err)
+		}
+	}
+	for _, p := range storage {
+		if err := h.run(ctx, systemctl, "enable", "--now", p.v.JailMountUnit()); err != nil {
+			fail("jail mount of "+p.sv.ID, err)
+		}
+		limits, err := store.GetLimits(ctx, p.sv.OwnerID)
+		if err == nil {
+			err = alignDiskLimit(ctx, store, h, p.sv, limits.DiskMB)
+		}
+		if err != nil {
+			fail("disk limit of "+p.sv.ID, err)
 		}
 	}
 
@@ -309,7 +324,11 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 	if err := h.FS.Mkdir(BaseWWW, sv.ID, 0o700, sv.UID, sv.UID); err != nil {
 		return v, unitRefresh{}, err
 	}
-	for _, d := range vhostSubdirs {
+	dirs, files := vhostSubdirs, vhostFiles
+	if sv.IsRedirect() {
+		dirs, files = storageSubdirs, storageFiles
+	}
+	for _, d := range dirs {
 		if err := h.FS.Mkdir(BaseWWW, sv.ID+"/"+d.name, d.mode, sv.UID, sv.UID); err != nil {
 			return v, unitRefresh{}, err
 		}
@@ -320,12 +339,12 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 		}
 	}
 
-	files, err := vhostFiles(v, l)
+	rendered, err := files(v, l)
 	if err != nil {
 		return v, unitRefresh{}, err
 	}
 	var ref unitRefresh
-	for _, f := range files {
+	for _, f := range rendered {
 		c, err := rc.write(f)
 		if err != nil {
 			return v, unitRefresh{}, err

@@ -100,7 +100,30 @@ func usableVhost(ctx context.Context, store *state.Store, h *Host, actor *api.Ac
 	if err != nil {
 		return state.Vhost{}, err
 	}
-	sv, err = lockedVhost(ctx, store, h, sv.N)
+	return lockUsable(ctx, store, h, sv)
+}
+
+// usableFiles is usableVhost for operations on a vhost's files, which a redirect has while its
+// private space is on.
+func usableFiles(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, vhostID string) (state.Vhost, error) {
+	sv, err := loadVhost(ctx, store, actor, vhostID)
+	if err != nil {
+		return state.Vhost{}, err
+	}
+	sv, err = lockUsable(ctx, store, h, sv)
+	if err != nil {
+		return state.Vhost{}, err
+	}
+	if !sv.HasFiles() {
+		h.mu.Unlock()
+		return state.Vhost{}, api.Errorf(api.CodeConflict, "redirect %s has no private space", sv.ID)
+	}
+	return sv, nil
+}
+
+// lockUsable takes the host lock and rereads sv, refusing a vhost being created or deleted.
+func lockUsable(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) (state.Vhost, error) {
+	sv, err := lockedVhost(ctx, store, h, sv.N)
 	if err != nil {
 		return state.Vhost{}, err
 	}

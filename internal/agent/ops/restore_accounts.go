@@ -45,10 +45,9 @@ func restoreAccounts(ctx context.Context, store *state.Store, h *Host, a Account
 	primary := map[string]bool{}
 	extra := map[string]bool{}
 	for _, v := range vhosts {
-		if v.IsRedirect() {
+		if !v.HasFiles() {
 			continue
 		}
-		primary[v.ID] = true
 		acc, err := store.AccessAccountOf(ctx, v.N)
 		switch {
 		case errors.Is(err, state.ErrNotFound):
@@ -57,6 +56,10 @@ func restoreAccounts(ctx context.Context, store *state.Store, h *Host, a Account
 		default:
 			sftp[acc.Name] = true
 		}
+		if v.IsRedirect() {
+			continue
+		}
+		primary[v.ID] = true
 		users, err := store.ListDBUsers(ctx, v.N)
 		if err != nil {
 			return out, err

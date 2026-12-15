@@ -58,7 +58,7 @@ func syncOwnerJail(ctx context.Context, store *state.Store, h *Host, ownerID int
 	}
 	want := map[string]state.Vhost{}
 	for _, sv := range vhosts {
-		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended || sv.IsRedirect() {
+		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended || !sv.HasFiles() {
 			continue
 		}
 		v, err := renderedVhost(ctx, store, sv)

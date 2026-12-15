@@ -570,6 +570,22 @@ func TestRedirectVhosts(t *testing.T) {
 	if err := s.SetVhostPHP(ctx, v.N, "8.3"); err == nil {
 		t.Error("a redirect vhost was given PHP")
 	}
+
+	if got, _ := s.GetVhost(ctx, v.N); got.Storage || got.HasFiles() {
+		t.Errorf("a new redirect has files: %+v", got)
+	}
+	if err := s.SetVhostStorage(ctx, v.N, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetVhost(ctx, v.N); err != nil || !got.Storage || !got.HasFiles() || !got.IsRedirect() {
+		t.Errorf("after SetVhostStorage = %+v, %v", got, err)
+	}
+	if err := s.SetVhostStorage(ctx, site.N, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetVhostStorage on a site: %v", err)
+	}
+	if got, _ := s.GetVhost(ctx, site.N); got.Storage || !got.HasFiles() {
+		t.Errorf("a site = %+v", got)
+	}
 }
 
 func TestFindAudit(t *testing.T) {
