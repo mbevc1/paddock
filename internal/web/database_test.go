@@ -271,6 +271,9 @@ func TestDatabaseListenAddresses(t *testing.T) {
 	if strings.Contains(body, "expected 127.0.0.1") {
 		t.Error("the page flags a bind-address that matches the saved, enabled listen addresses")
 	}
+	if row := body[strings.Index(body, "<code>10.8.0.5</code>"):strings.Index(body, "<summary>Edit</summary>")]; strings.Count(row, "<form ") != 1 {
+		t.Errorf("the row's Disable and Remove are not one form with one code field:\n%s", row)
+	}
 	if edit := strings.Index(body, "<summary>Edit</summary>"); strings.Index(body, `value="listen_disable"`) > edit || strings.Index(body, `value="listen_remove"`) > edit {
 		t.Error("Disable and Remove are inside Edit rather than on the row")
 	}

@@ -1105,7 +1105,7 @@ func TestNewVhostDefaultsToNewestPHP(t *testing.T) {
 
 func TestScriptAsksBeforeConfirmedSubmits(t *testing.T) {
 	h := newHarness(t)
-	if body := h.browser().do("GET", "/static/app.js", nil).Body.String(); !strings.Contains(body, `"data-confirm"`) || !strings.Contains(body, "window.confirm") {
+	if body := h.browser().do("GET", "/static/app.js", nil).Body.String(); !strings.Contains(body, `"data-confirm"`) || !strings.Contains(body, "window.confirm") || !strings.Contains(body, "ev.submitter") {
 		t.Error("app.js does not ask before submitting a form with data-confirm")
 	}
 }

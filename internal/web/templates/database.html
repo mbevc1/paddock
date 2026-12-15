@@ -52,15 +52,11 @@
     <li><code>127.0.0.1</code> <span class="muted">this server only, always</span></li>
     {{range $d.Listen}}<li{{if .Disabled}} class="muted"{{end}}><code>{{.Address}}</code> <span>from {{range $i, $n := .Networks}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</span>{{if .Disabled}} <span class="badge">disabled</span>{{end}}{{if $.Can "dbserver.manage"}}
       <span class="actions">
-        <form method="post" action="/admin/database" class="inline" data-confirm="{{if .Disabled}}Enable{{else}}Disable{{end}} listen address {{.Address}}? MariaDB restarts.">
+        <form method="post" action="/admin/database" class="inline" data-confirm="Change listen address {{.Address}}? MariaDB restarts.">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
           {{if not $.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-          {{if .Disabled}}<button type="submit" name="action" value="listen_enable" class="secondary">Enable</button>{{else}}<button type="submit" name="action" value="listen_disable" class="secondary">Disable</button>{{end}}
-        </form>
-        <form method="post" action="/admin/database" class="inline" data-confirm="Remove listen address {{.Address}}? MariaDB restarts and its firewall rules close.">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
-          {{if not $.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-          <button type="submit" name="action" value="listen_remove" class="danger">Remove</button>
+          {{if .Disabled}}<button type="submit" name="action" value="listen_enable" class="secondary" data-confirm="Enable listen address {{.Address}}? MariaDB restarts and its firewall rules open.">Enable</button>{{else}}<button type="submit" name="action" value="listen_disable" class="secondary" data-confirm="Disable listen address {{.Address}}? MariaDB restarts and its firewall rules close.">Disable</button>{{end}}
+          <button type="submit" name="action" value="listen_remove" class="danger" data-confirm="Remove listen address {{.Address}}? MariaDB restarts and its firewall rules close.">Remove</button>
         </form>
       </span>
       <details class="edit"><summary>Edit</summary>
