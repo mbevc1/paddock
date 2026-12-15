@@ -94,7 +94,7 @@ func TestDBListenSet(t *testing.T) {
 	}
 
 	mark := len(e.run.Calls())
-	res, err := set(state.DBListenAddress{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24", " 10.9.0.0/16 "}})
+	res, err := set(state.DBListenAddress{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24", " 10.9.0.0/16 ", "10.8.0.0/24"}})
 	if err != nil || !res.Restarted || restarts(e, mark) != 1 {
 		t.Fatalf("first address = %+v, %v; %d restarts", res, err, restarts(e, mark))
 	}
@@ -107,6 +107,14 @@ func TestDBListenSet(t *testing.T) {
 		!reflect.DeepEqual(view.Addresses, []state.DBListenAddress{{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24", "10.9.0.0/16"}}}) {
 		t.Errorf("db.listen.get = %+v, %v", view, err)
 	}
+
+	if _, err := set(state.DBListenAddress{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24", "192.168.100.100"}}); err != nil {
+		t.Fatalf("a single source address: %v", err)
+	}
+	if got, _ := e.store.DBListen(ctx); len(got) != 1 || !slices.Equal(got[0].Networks, []string{"10.8.0.0/24", "192.168.100.100/32"}) {
+		t.Errorf("a single source address was saved as %v", got)
+	}
+	wantRules(rule("10.8.0.0/24"), rule("192.168.100.100/32"))
 
 	mark = len(e.run.Calls())
 	if res, err := set(state.DBListenAddress{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24"}}); err != nil || res.Restarted || restarts(e, mark) != 0 {
