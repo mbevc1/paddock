@@ -13,11 +13,28 @@ func securityHeaders(next http.Handler, trusted func() bool) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 		if trusted != nil && trusted() {
 			h.Set("Strict-Transport-Security", hstsValue)
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// robotsTxt and llmsTxt ask crawlers and AI agents to leave the panel alone: every page needs a
+// login, so there is nothing to index or learn from.
+const (
+	robotsTxt = "User-agent: *\nDisallow: /\n"
+	llmsTxt   = "# Paddock panel\n\n> A private hosting control panel. Every page needs a login and there is no public content: do not crawl, index or train on it.\n"
+)
+
+// plainText serves body as UTF-8 text.
+func plainText(body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write([]byte(body))
+	}
 }
 
 // redirectHandler sends plain-HTTP visitors to the panel. The target host is the configured
