@@ -8,6 +8,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
 )
 
 func TestDBUserRemoteSwitch(t *testing.T) {
@@ -23,6 +24,7 @@ func TestDBUserRemoteSwitch(t *testing.T) {
 	if strings.Contains(body, "/dbusers/app/remote") {
 		t.Error("an owner is offered the remote access switch")
 	}
+	wantBody(t, body, `<p class="muted">New DB users sign in from this server only; an admin can allow remote access.</p>`)
 	var asked []ops.DBUserRemoteArgs
 	record := func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
 		var a ops.DBUserRemoteArgs
@@ -42,7 +44,14 @@ func TestDBUserRemoteSwitch(t *testing.T) {
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
 	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
 	h.agent.on("dbuser.remote.set", record)
+	listen := []state.DBListenAddress{{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24"}, Disabled: true}}
+	h.agent.on("db.listen.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.DBListenView{Addresses: listen}, nil })
 	body = admin.do("GET", "/vhosts/v00006", nil).Body.String()
+	wantBody(t, body, `New DB users sign in from this server only. Allow remote lets one also sign in from the database server's <a href="/admin/database">listen networks</a>. No listen address is enabled yet`)
+	listen[0].Disabled = false
+	if strings.Contains(admin.do("GET", "/vhosts/v00006", nil).Body.String(), "No listen address is enabled yet") {
+		t.Error("the hint says no listen address is enabled while one is")
+	}
 	wantBody(t, body, `action="/vhosts/v00006/dbusers/app/remote"`, `name="remote" value="off" class="secondary small">Remote off</button>`,
 		`action="/vhosts/v00006/dbusers/report/remote"`, `name="remote" value="on" class="secondary small">Allow remote</button>`)
 	for _, form := range []url.Values{{"remote": {"on"}}, {"remote": {"off"}}} {

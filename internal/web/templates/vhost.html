@@ -223,6 +223,8 @@
     <select name="grants"><option value="read">read</option><option value="all">all</option></select>
     <button type="submit">Create DB user</button>
   </form>
+  {{if .Data.DBRemoteEditable}}<p class="muted">New DB users sign in from this server only. Allow remote lets one also sign in from the database server's <a href="/admin/database">listen networks</a>.{{if .Data.NoListen}} No listen address is enabled yet, so remote access reaches nothing until one is.{{end}}</p>
+  {{else}}<p class="muted">New DB users sign in from this server only; an admin can allow remote access.</p>{{end}}
   {{end}}
 </section>
 

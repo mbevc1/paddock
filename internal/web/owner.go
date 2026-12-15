@@ -649,6 +649,12 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 			s.log.Warn("reading SSH host keys failed", "err", err)
 		}
 	}
+	if data.DBRemoteEditable {
+		var listen ops.DBListenView
+		if err := s.adminCall(r, "db.listen.get", struct{}{}, &listen); err == nil {
+			data.NoListen = !slices.ContainsFunc(listen.Addresses, func(a state.DBListenAddress) bool { return !a.Disabled })
+		}
+	}
 	if err := s.agentCall(r, "db.server.version", struct{}{}, &data.DBServer); err != nil {
 		s.log.Warn("reading the MariaDB version failed", "err", err)
 	}
@@ -699,8 +705,10 @@ type VhostPageData struct {
 	// PHPLimitsEditable is set for an admin acting as no owner, the only one who changes them.
 	PHPLimitsEditable bool
 	// DBRemoteEditable is set for the same admin, the only one who turns a DB user's remote
-	// access on or off.
+	// access on or off. NoListen says, for that admin, that no listen address is enabled, so
+	// remote access would reach nothing yet.
 	DBRemoteEditable bool
+	NoListen         bool
 	// SSHHost is where SFTP clients connect: the panel's hostname, which names this server.
 	SSHHost  string
 	HostKeys []ops.HostKeyView
