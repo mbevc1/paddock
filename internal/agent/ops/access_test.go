@@ -57,19 +57,27 @@ func TestAccessSFTP(t *testing.T) {
 
 	second := newSSHKey(t, "desktop")
 	var res AccessKeyResult
+	mark = len(e.run.Calls())
 	if err := web.Call(ctx, "access.key.add", owner, "", AccessKeyArgs{Account: "v00001", PublicKey: second}, &res); err != nil || !strings.HasPrefix(res.Fingerprint, "SHA256:") {
 		t.Fatalf("key.add = %+v, %v", res, err)
+	}
+	if got := e.run.Commands()[mark:]; len(got) != 0 {
+		t.Errorf("adding a key ran %q", got)
 	}
 	if got := authorizedKeys(t, e); got != key+"\n"+second+"\n" {
 		t.Errorf("after add = %q", got)
 	}
 	wantCode(t, web.Call(ctx, "access.key.add", owner, "", AccessKeyArgs{Account: "v00001", PublicKey: second}, nil), api.CodeConflict)
 	wantCode(t, web.Call(ctx, "access.key.add", owner, "", AccessKeyArgs{Account: "v00001", PublicKey: "ssh-rsa AAAA"}, nil), api.CodeInvalidArgument)
+	mark = len(e.run.Calls())
 	if err := web.Call(ctx, "access.key.remove", owner, "", AccessKeyArgs{Account: "v00001", PublicKey: key}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := authorizedKeys(t, e); got != second+"\n" {
 		t.Errorf("after remove = %q", got)
+	}
+	if got, want := e.run.Commands()[mark:], []string{"/usr/bin/pkill --uid 1000000001 --exact sshd|sshd-session"}; !slices.Equal(got, want) {
+		t.Errorf("removing a key ran %q, want %q", got, want)
 	}
 	wantCode(t, web.Call(ctx, "access.key.remove", owner, "", AccessKeyArgs{Account: "v00001", PublicKey: key}, nil), api.CodeNotFound)
 	stranger := &api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: 999}

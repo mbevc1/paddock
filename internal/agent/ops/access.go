@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 
@@ -168,7 +169,27 @@ func writeAuthorizedKeys(ctx context.Context, store *state.Store, h *Host, v ren
 	if err != nil {
 		return nil, h.applyFailed("writing "+f.Path, err)
 	}
+	// sshd checks keys only at login, and every session runs as the account's one UID.
+	if change.Changed() && droppedLine(change.Previous(), f.Data) {
+		if err := endSessionsOf(ctx, h, v.UID(), v.ID()); err != nil {
+			return change, err
+		}
+	}
 	return change, nil
+}
+
+// droppedLine reports whether a non-empty line of before is missing from after.
+func droppedLine(before, after []byte) bool {
+	kept := map[string]bool{}
+	for line := range strings.Lines(string(after)) {
+		kept[strings.TrimSpace(line)] = true
+	}
+	for line := range strings.Lines(string(before)) {
+		if l := strings.TrimSpace(line); l != "" && !kept[l] {
+			return true
+		}
+	}
+	return false
 }
 
 func createAccess(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args AccessCreateArgs) error {
