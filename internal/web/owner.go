@@ -1022,7 +1022,16 @@ func (s *Server) createDBUser(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, vhostPath(r), err)
 		return
 	}
-	s.showSecret(w, r, dbSecret(creds), "DB user created. Copy the password now; it is shown only once.")
+	flash := "DB user created. Copy the password now; it is shown only once."
+	if r.PostFormValue("remote") == "on" && phpLimitsEditable(identityFrom(r)) {
+		remote := ops.DBUserRemoteArgs{VhostID: args.VhostID, Suffix: args.Suffix, Remote: true}
+		if err := s.adminCall(r, "dbuser.remote.set", remote, nil); err != nil {
+			flash = "DB user created, but remote access was not turned on: " + agentMessage(err) + " Copy the password now; it is shown only once."
+		} else {
+			flash = "DB user created with remote access. Copy the password now; it is shown only once."
+		}
+	}
+	s.showSecret(w, r, dbSecret(creds), flash)
 }
 
 // setDBUserRemote turns a DB user's remote access on or off; only an admin acting as no owner may.
