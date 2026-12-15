@@ -83,17 +83,20 @@ func canonicalListen(in []state.DBListenAddress) ([]state.DBListenAddress, error
 			}
 		}
 		slices.Sort(nets)
-		out = append(out, state.DBListenAddress{Address: addr, Networks: nets})
+		out = append(out, state.DBListenAddress{Address: addr, Networks: nets, Disabled: a.Disabled})
 	}
 	slices.SortFunc(out, func(a, b state.DBListenAddress) int { return strings.Compare(a.Address, b.Address) })
 	return out, nil
 }
 
-// listenRules returns the firewalld rich rules that open port 3306 on each address to its
-// networks. Inputs are canonical, so the rule text holds only digits, dots and slashes.
+// listenRules returns the firewalld rich rules that open port 3306 on each enabled address to
+// its networks. Inputs are canonical, so the rule text holds only digits, dots and slashes.
 func listenRules(addrs []state.DBListenAddress) []string {
 	var rules []string
 	for _, a := range addrs {
+		if a.Disabled {
+			continue
+		}
 		for _, n := range a.Networks {
 			rules = append(rules, fmt.Sprintf(`rule family="ipv4" source address="%s" destination address="%s" port port="3306" protocol="tcp" accept`, n, a.Address))
 		}
@@ -101,10 +104,13 @@ func listenRules(addrs []state.DBListenAddress) []string {
 	return rules
 }
 
+// listenAddrs returns the enabled addresses.
 func listenAddrs(addrs []state.DBListenAddress) []string {
-	out := make([]string, len(addrs))
-	for i, a := range addrs {
-		out[i] = a.Address
+	out := []string{}
+	for _, a := range addrs {
+		if !a.Disabled {
+			out = append(out, a.Address)
+		}
 	}
 	return out
 }
@@ -123,7 +129,7 @@ func setDBListen(ctx context.Context, store *state.Store, h *Host, args DBListen
 	if err != nil {
 		return DBListenResult{}, err
 	}
-	if len(want) > 0 {
+	if len(listenAddrs(want)) > 0 {
 		if err := checkLocalAccounts(ctx, h); err != nil {
 			return DBListenResult{}, err
 		}

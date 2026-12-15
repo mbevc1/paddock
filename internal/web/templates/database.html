@@ -47,25 +47,32 @@
 {{if $d.ListenOK}}
 <section>
   <h2>Listen addresses</h2>
-  <p class="muted">MariaDB always listens on 127.0.0.1. Each address added here also opens port 3306 in the firewall's default zone, to its source networks only, which must be IPv4 and no wider than /8. DB users still sign in from this server only. Adding or removing an address restarts MariaDB, so every vhost loses its database connections for a few seconds; changing only an address's networks does not.</p>
+  <p class="muted">MariaDB always listens on 127.0.0.1. Each address added here also opens port 3306 in the firewall's default zone, to its source networks only, which must be IPv4 and no wider than /8. DB users still sign in from this server only. Adding, disabling, enabling or removing an address restarts MariaDB, so every vhost loses its database connections for a few seconds; changing only an address's networks does not. A disabled address keeps its networks but is neither listened on nor open.</p>
   <ul class="items">
     <li><code>127.0.0.1</code> <span class="muted">this server only, always</span></li>
-    {{range $d.Listen}}<li><code>{{.Address}}</code> <span>from {{range $i, $n := .Networks}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</span>{{if $.Can "dbserver.manage"}}
-      <span class="actions"><form method="post" action="/admin/database" class="inline" data-confirm="Stop listening on {{.Address}}? MariaDB restarts and its firewall rules close.">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
-        {{if not $.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-        <button type="submit" name="action" value="listen_remove" class="danger">Remove</button>
-      </form></span>{{end}}</li>{{end}}
+    {{range $d.Listen}}<li{{if .Disabled}} class="muted"{{end}}><code>{{.Address}}</code> <span>from {{range $i, $n := .Networks}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</span>{{if .Disabled}} <span class="badge">disabled</span>{{end}}{{if $.Can "dbserver.manage"}}
+      <details class="edit"><summary>Edit</summary>
+        <form method="post" action="/admin/database" class="stack" data-confirm="Change listen address {{.Address}}? Disabling, enabling or removing it restarts MariaDB; changing only its networks does not.">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
+          <label>Source networks <input name="networks" value="{{join .Networks ", "}}" required></label>
+          {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+          <div class="buttons">
+            <button type="submit" name="action" value="listen_edit">Save networks</button>
+            {{if .Disabled}}<button type="submit" name="action" value="listen_enable" class="secondary" formnovalidate>Enable</button>{{else}}<button type="submit" name="action" value="listen_disable" class="secondary" formnovalidate>Disable</button>{{end}}
+            <button type="submit" name="action" value="listen_remove" class="danger" formnovalidate>Remove</button>
+          </div>
+        </form>
+      </details>{{end}}</li>{{end}}
   </ul>
   {{if $.Can "dbserver.manage"}}
-  <form method="post" action="/admin/database" class="stack" data-confirm="Save this listen address? A new address restarts MariaDB.">
+  <h3>Add an address</h3>
+  <form method="post" action="/admin/database" class="stack" data-confirm="Add this listen address? MariaDB restarts.">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <label>Address <input name="address" placeholder="10.8.0.5" required></label>
     <label>Source networks <input name="networks" placeholder="10.8.0.0/24, 10.9.0.0/16" required></label>
     {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-    <button type="submit" name="action" value="listen_add">Add or update</button>
+    <button type="submit" name="action" value="listen_add">Add</button>
   </form>
-  <p class="muted">Giving an address that is already listed replaces its networks.</p>
   {{end}}
 </section>
 {{end}}

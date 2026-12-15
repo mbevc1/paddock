@@ -14,7 +14,7 @@ func TestDBListen(t *testing.T) {
 	}
 	want := []DBListenAddress{
 		{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24", "10.9.0.0/16"}},
-		{Address: "192.168.1.20", Networks: []string{"192.168.1.0/24"}},
+		{Address: "192.168.1.20", Networks: []string{"192.168.1.0/24"}, Disabled: true},
 	}
 	if err := s.SetDBListen(ctx, want); err != nil {
 		t.Fatal(err)

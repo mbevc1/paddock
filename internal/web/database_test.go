@@ -249,7 +249,10 @@ func TestDatabasePageShowsTheErrorLog(t *testing.T) {
 func TestDatabaseListenAddresses(t *testing.T) {
 	st := ops.DBServerStatus{Service: ops.UnitActive, Reachable: true, BindAddress: "127.0.0.1,10.8.0.5", EventScheduler: "OFF"}
 	h, b := databaseHarness(t, st, []string{})
-	saved := []state.DBListenAddress{{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24", "10.9.0.0/16"}}}
+	saved := []state.DBListenAddress{
+		{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24", "10.9.0.0/16"}},
+		{Address: "10.8.0.6", Networks: []string{"10.6.0.0/16"}, Disabled: true},
+	}
 	h.agent.on("db.listen.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.DBListenView{Addresses: saved}, nil })
 	var sent []string
 	h.agent.on("db.listen.set", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
@@ -261,9 +264,12 @@ func TestDatabaseListenAddresses(t *testing.T) {
 	wantBody(t, body, `<code>bind-address = 127.0.0.1,10.8.0.5</code>`, "<h2>Listen addresses</h2>",
 		`<li><code>127.0.0.1</code> <span class="muted">this server only, always</span></li>`,
 		`<li><code>10.8.0.5</code> <span>from <code>10.8.0.0/24</code>, <code>10.9.0.0/16</code></span>`,
-		`name="action" value="listen_remove"`, `name="action" value="listen_add"`)
+		`<li class="muted"><code>10.8.0.6</code> <span>from <code>10.6.0.0/16</code></span> <span class="badge">disabled</span>`,
+		`<summary>Edit</summary>`, `name="networks" value="10.8.0.0/24, 10.9.0.0/16"`,
+		`name="action" value="listen_edit"`, `name="action" value="listen_disable"`, `name="action" value="listen_enable"`,
+		`name="action" value="listen_remove"`, `name="action" value="listen_add">Add</button>`)
 	if strings.Contains(body, "expected 127.0.0.1") {
-		t.Error("the page flags a bind-address that matches the saved listen addresses")
+		t.Error("the page flags a bind-address that matches the saved, enabled listen addresses")
 	}
 	st.BindAddress = "127.0.0.1"
 	h.agent.on("db.server.status", func(*api.Actor, string, json.RawMessage) (any, error) { return st, nil })
@@ -271,25 +277,38 @@ func TestDatabaseListenAddresses(t *testing.T) {
 
 	for _, form := range []url.Values{
 		{"action": {"listen_add"}, "address": {"192.168.1.20"}, "networks": {"192.168.1.0/24, 10.0.0.0/8"}},
-		{"action": {"listen_add"}, "address": {"10.8.0.5"}, "networks": {"10.8.0.0/24\n10.7.0.0/16"}},
+		{"action": {"listen_edit"}, "address": {"10.8.0.5"}, "networks": {"10.8.0.0/24\n10.7.0.0/16"}},
+		{"action": {"listen_disable"}, "address": {"10.8.0.5"}, "networks": {"10.8.0.0/24"}},
+		{"action": {"listen_enable"}, "address": {"10.8.0.6"}},
 		{"action": {"listen_remove"}, "address": {"10.8.0.5"}},
 	} {
 		if got := b.do("POST", "/admin/database", form).Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next=%2Fadmin%2Fdatabase" {
 			t.Errorf("%v went to %q", form, got)
 		}
 	}
+	const keep = `{"address":"10.8.0.6","networks":["10.6.0.0/16"],"disabled":true}`
 	want := []string{
-		`{"addresses":[{"address":"10.8.0.5","networks":["10.8.0.0/24","10.9.0.0/16"]},{"address":"192.168.1.20","networks":["192.168.1.0/24","10.0.0.0/8"]}]}`,
-		`{"addresses":[{"address":"10.8.0.5","networks":["10.8.0.0/24","10.7.0.0/16"]}]}`,
-		`{"addresses":[]}`,
+		`{"addresses":[{"address":"10.8.0.5","networks":["10.8.0.0/24","10.9.0.0/16"]},` + keep + `,{"address":"192.168.1.20","networks":["192.168.1.0/24","10.0.0.0/8"]}]}`,
+		`{"addresses":[{"address":"10.8.0.5","networks":["10.8.0.0/24","10.7.0.0/16"]},` + keep + `]}`,
+		`{"addresses":[{"address":"10.8.0.5","networks":["10.8.0.0/24","10.9.0.0/16"],"disabled":true},` + keep + `]}`,
+		`{"addresses":[{"address":"10.8.0.5","networks":["10.8.0.0/24","10.9.0.0/16"]},{"address":"10.8.0.6","networks":["10.6.0.0/16"]}]}`,
+		`{"addresses":[` + keep + `]}`,
 	}
 	if strings.Join(sent, "\n") != strings.Join(want, "\n") {
 		t.Errorf("db.listen.set got\n%s\nwant\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
 	}
-	if rec := b.do("POST", "/admin/database", url.Values{"action": {"listen_add"}, "address": {"192.168.1.20"}}); !strings.Contains(rec.Header().Get("Location"), "error=") {
-		t.Errorf("an address without networks = %q", rec.Header().Get("Location"))
+	for _, form := range []url.Values{
+		{"action": {"listen_add"}, "address": {"192.168.1.20"}},
+		{"action": {"listen_add"}, "address": {"10.8.0.5"}, "networks": {"10.8.0.0/24"}},
+		{"action": {"listen_edit"}, "address": {"10.8.0.9"}, "networks": {"10.8.0.0/24"}},
+		{"action": {"listen_edit"}, "address": {"10.8.0.5"}, "networks": {" "}},
+		{"action": {"listen_disable"}, "address": {"10.8.0.9"}},
+	} {
+		if rec := b.do("POST", "/admin/database", form); !strings.Contains(rec.Header().Get("Location"), "error=") {
+			t.Errorf("%v = %q", form, rec.Header().Get("Location"))
+		}
 	}
-	if len(sent) != 3 {
-		t.Errorf("a refused form reached the agent: %v", sent)
+	if len(sent) != len(want) {
+		t.Errorf("a refused form reached the agent: %v", sent[len(want):])
 	}
 }

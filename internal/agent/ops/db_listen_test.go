@@ -114,6 +114,25 @@ func TestDBListenSet(t *testing.T) {
 	}
 	wantRules(rule("10.8.0.0/24"))
 
+	disabled := state.DBListenAddress{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24"}, Disabled: true}
+	mark = len(e.run.Calls())
+	if res, err := set(disabled); err != nil || !res.Restarted || restarts(e, mark) != 1 {
+		t.Errorf("disabling the address = %+v, %v; %d restarts", res, err, restarts(e, mark))
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Error("a disabled address kept the option file")
+	}
+	wantRules()
+	if got, _ := e.store.DBListen(ctx); !reflect.DeepEqual(got, []state.DBListenAddress{disabled}) {
+		t.Errorf("state with the address disabled = %v", got)
+	}
+	disabled.Disabled = false
+	mark = len(e.run.Calls())
+	if res, err := set(disabled); err != nil || !res.Restarted || restarts(e, mark) != 1 {
+		t.Errorf("enabling the address again = %+v, %v", res, err)
+	}
+	wantRules(rule("10.8.0.0/24"))
+
 	mark = len(e.run.Calls())
 	if res, err := set(); err != nil || !res.Restarted || restarts(e, mark) != 1 {
 		t.Errorf("removing every address = %+v, %v", res, err)

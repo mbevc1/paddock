@@ -29,7 +29,7 @@ func (s *Server) changeDatabase(w http.ResponseWriter, r *http.Request) {
 		s.adminJob(w, r, "db.server.upgrade", struct{}{}, back)
 	case "settings":
 		s.saveSettings(w, r)
-	case "listen_add", "listen_remove":
+	case "listen_add", "listen_edit", "listen_disable", "listen_enable", "listen_remove":
 		s.changeListen(w, r)
 	default:
 		redirectError(w, r, back, "Unknown action.")
@@ -63,11 +63,14 @@ type DatabaseData struct {
 	ListenOK bool
 }
 
-// ExpectedBind is the bind-address MariaDB runs with once it has the saved listen addresses.
+// ExpectedBind is the bind-address MariaDB runs with once it has the saved, enabled listen
+// addresses.
 func (d DatabaseData) ExpectedBind() string {
 	all := []string{"127.0.0.1"}
 	for _, a := range d.Listen {
-		all = append(all, a.Address)
+		if !a.Disabled {
+			all = append(all, a.Address)
+		}
 	}
 	return strings.Join(all, ",")
 }
@@ -256,8 +259,8 @@ func duration(secs int64) string {
 	return fmt.Sprintf("%d s", secs)
 }
 
-// changeListen adds a listen address, or replaces the networks of one already there, or
-// removes one; the agent validates the result and applies it as a job.
+// changeListen adds a listen address, changes the networks of one, disables, enables or
+// removes it; the agent validates the result and applies it as a job.
 func (s *Server) changeListen(w http.ResponseWriter, r *http.Request) {
 	const back = "/admin/database"
 	var cur ops.DBListenView
@@ -265,21 +268,31 @@ func (s *Server) changeListen(w http.ResponseWriter, r *http.Request) {
 		s.agentFailed(w, r, back, err)
 		return
 	}
-	addr := strings.TrimSpace(r.PostFormValue("address"))
-	next := []state.DBListenAddress{}
-	for _, a := range cur.Addresses {
-		if a.Address != addr {
-			next = append(next, a)
-		}
+	action, addr := r.PostFormValue("action"), strings.TrimSpace(r.PostFormValue("address"))
+	next := append([]state.DBListenAddress{}, cur.Addresses...)
+	i := slices.IndexFunc(next, func(a state.DBListenAddress) bool { return a.Address == addr })
+	networks := strings.FieldsFunc(r.PostFormValue("networks"), func(c rune) bool { return c == ',' || unicode.IsSpace(c) })
+	switch {
+	case action == "listen_add" && i >= 0:
+		redirectError(w, r, back, addr+" is already listed; use its Edit to change the networks.")
+		return
+	case action != "listen_add" && i < 0:
+		redirectError(w, r, back, "That listen address is not listed.")
+		return
+	case (action == "listen_add" || action == "listen_edit") && (addr == "" || len(networks) == 0):
+		redirectError(w, r, back, "Give the address and at least one source network, such as 10.8.0.0/24.")
+		return
 	}
-	if r.PostFormValue("action") == "listen_add" {
-		networks := strings.FieldsFunc(r.PostFormValue("networks"), func(c rune) bool { return c == ',' || unicode.IsSpace(c) })
-		if addr == "" || len(networks) == 0 {
-			redirectError(w, r, back, "Give the address and at least one source network, such as 10.8.0.0/24.")
-			return
-		}
+	switch action {
+	case "listen_add":
 		next = append(next, state.DBListenAddress{Address: addr, Networks: networks})
 		slices.SortFunc(next, func(a, b state.DBListenAddress) int { return strings.Compare(a.Address, b.Address) })
+	case "listen_edit":
+		next[i].Networks = networks
+	case "listen_disable", "listen_enable":
+		next[i].Disabled = action == "listen_disable"
+	case "listen_remove":
+		next = slices.Delete(next, i, i+1)
 	}
 	s.adminJob(w, r, "db.listen.set", ops.DBListenArgs{Addresses: next}, back)
 }
