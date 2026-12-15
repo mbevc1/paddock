@@ -42,16 +42,20 @@ func collaboratorBrowsers(t *testing.T) (*harness, *browser, *browser, store.Use
 }
 
 func TestCollaboratorIsRefusedOwnerWidePages(t *testing.T) {
-	_, alice, bob, _ := collaboratorBrowsers(t)
+	h, alice, bob, _ := collaboratorBrowsers(t)
+	before := len(h.agent.calls)
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/vhosts/new"}, {"POST", "/vhosts"}, {"GET", "/sftp"}, {"POST", "/sftp/library/create"},
 		{"POST", "/vhosts/v00006/delete"}, {"POST", "/vhosts/v00006/access"},
 		{"POST", "/vhosts/v00006/access/delete"}, {"POST", "/vhosts/v00006/access/password"},
-		{"POST", "/vhosts/v00006/library"},
+		{"POST", "/vhosts/v00006/library"}, {"POST", "/vhosts/v00006/storage/on"}, {"POST", "/vhosts/v00006/storage/off"},
 	} {
 		if rec := bob.do(r.method, r.path, url.Values{}); rec.Code != http.StatusNotFound {
 			t.Errorf("collaborator %s %s = %d, want 404", r.method, r.path, rec.Code)
 		}
+	}
+	for _, c := range h.agent.calls[before:] {
+		t.Errorf("a refused page reached the agent: %s", c.Op)
 	}
 	if rec := alice.do("GET", "/vhosts/new", nil); rec.Code == http.StatusNotFound {
 		t.Error("the primary user is refused /vhosts/new")

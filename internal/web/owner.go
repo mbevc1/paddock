@@ -53,6 +53,8 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php/settings", Perm: PermVhosts, Handler: s.setPHPSettings})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/library", Perm: PermAccount, Handler: s.setVhostLibrary})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/redirect", Perm: PermVhosts, Handler: s.setRedirect})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/storage/on", Perm: PermAccount, Handler: s.setStorage(true)})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/storage/off", Perm: PermAccount, StepUp: true, Handler: s.setStorage(false)})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/https-redirect", Perm: PermVhosts, Handler: s.setHTTPSRedirect})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/delete", Perm: PermAccount, StepUp: true, Handler: s.deleteVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/disable", Perm: PermVhosts, Handler: s.disableVhost})
@@ -638,7 +640,7 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		s.log.Warn("reading the certificate status failed", "vhost", d.ID, "err", err)
 	}
 	data.CertLabel, data.CertClass, _ = certPill(data.Vhost.Cert, s.now())
-	if d.Redirect != nil {
+	if d.Redirect != nil && !d.Storage {
 		return data, true
 	}
 	if err := s.agentCall(r, "files.archives.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Archives); err != nil {
@@ -648,6 +650,15 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		if err := s.agentCall(r, "host.ssh.keys", struct{}{}, &data.HostKeys); err != nil {
 			s.log.Warn("reading SSH host keys failed", "err", err)
 		}
+	}
+	var backups ops.VhostBackupsView
+	if err := s.agentCall(r, "backup.vhost", ops.VhostIDArgs{VhostID: d.ID}, &backups); err != nil {
+		s.log.Warn("listing backups failed", "vhost", d.ID, "err", err)
+	} else {
+		data.Backups = &backups
+	}
+	if d.Redirect != nil {
+		return data, true
 	}
 	if data.DBRemoteEditable {
 		var listen ops.DBListenView
@@ -671,12 +682,6 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		if err := s.agentCall(r, "pma.available", struct{}{}, &data.PMA); err != nil {
 			s.log.Warn("reading phpMyAdmin availability failed", "err", err)
 		}
-	}
-	var backups ops.VhostBackupsView
-	if err := s.agentCall(r, "backup.vhost", ops.VhostIDArgs{VhostID: d.ID}, &backups); err != nil {
-		s.log.Warn("listing backups failed", "vhost", d.ID, "err", err)
-	} else {
-		data.Backups = &backups
 	}
 	if err := s.agentCall(r, "cron.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Cron); err != nil {
 		s.log.Warn("listing cron jobs failed", "vhost", d.ID, "err", err)
@@ -826,6 +831,14 @@ func (s *Server) setRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectFlash(w, r, vhostPath(r), "Redirect saved.")
+}
+
+// setStorage turns a redirect's private space on or off; off removes its SFTP account and files,
+// so it needs a fresh step-up.
+func (s *Server) setStorage(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.startJob(w, r, "vhost.storage.set", ops.VhostStorageArgs{VhostID: r.PathValue("id"), On: on}, vhostPath(r), vhostPath(r))
+	}
 }
 
 func (s *Server) setHTTPSRedirect(w http.ResponseWriter, r *http.Request) {
