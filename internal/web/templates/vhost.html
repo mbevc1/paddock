@@ -202,12 +202,18 @@
   </form>{{end}}
   {{end}}
   <h3>Extra DB users</h3>
-  <ul class="items">{{range $v.DBUsers}}<li><code>{{.Name}}</code> <span class="badge">{{.Grants}}</span> {{template "db-connections" (index $p.Data.Connections .Name)}}
-    {{if $p.Can "db.manage"}}<span class="actions">
+  <ul class="items">{{range $v.DBUsers}}<li><code>{{.Name}}</code> <span class="badge">{{.Grants}}</span>{{if .Remote}} <span class="badge active" title="Can also sign in from the database server's listen networks">remote</span>{{end}} {{template "db-connections" (index $p.Data.Connections .Name)}}
+    {{if or $p.Data.DBRemoteEditable ($p.Can "db.manage")}}<span class="actions">
+    {{if and $p.Data.DBRemoteEditable ($p.Can "dbserver.manage")}}<form method="post" action="/vhosts/{{$v.ID}}/dbusers/{{suffix .Name $v.ID}}/remote" class="inline" data-confirm="{{if .Remote}}Stop {{.Name}} signing in remotely?{{else}}Let {{.Name}} sign in from the database server's listen networks?{{end}}">
+      <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+      {{if not $p.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+      {{if .Remote}}<button type="submit" name="remote" value="off" class="secondary small">Remote off</button>{{else}}<button type="submit" name="remote" value="on" class="secondary small">Allow remote</button>{{end}}</form>
+    {{end}}
+    {{if $p.Can "db.manage"}}
     <form method="post" action="/vhosts/{{$v.ID}}/dbusers/{{suffix .Name $v.ID}}/password" class="inline">
       <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="secondary small">New password</button></form>
     <form method="post" action="/vhosts/{{$v.ID}}/dbusers/{{suffix .Name $v.ID}}/delete" class="inline" data-confirm="Delete DB user {{.Name}}?">
-      <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger small">Delete</button></form>
+      <input type="hidden" name="csrf" value="{{$p.CSRF}}"><button type="submit" class="danger small">Delete</button></form>{{end}}
     </span>{{end}}
   </li>{{else}}<li class="muted">None.</li>{{end}}</ul>
   {{if .Can "db.manage"}}

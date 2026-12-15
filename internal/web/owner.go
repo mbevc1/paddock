@@ -67,6 +67,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers", Perm: PermDatabases, Handler: s.createDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/delete", Perm: PermDatabases, StepUp: true, Handler: s.deleteDBUser})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/password", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbusers/{suffix}/remote", Perm: PermDatabase, Handler: s.setDBUserRemote})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/dbpassword", Perm: PermDatabases, StepUp: true, Handler: s.resetDBPassword})
 
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/access", Perm: PermAccount, StepUp: true, Secret: true, Handler: s.createAccess})
@@ -632,7 +633,7 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		return VhostPageData{}, false
 	}
 	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds,
-		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir, PHPLimitsEditable: phpLimitsEditable(identityFrom(r))}
+		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir, PHPLimitsEditable: phpLimitsEditable(identityFrom(r)), DBRemoteEditable: phpLimitsEditable(identityFrom(r))}
 	if err := s.agentCall(r, "cert.status", ops.VhostIDArgs{VhostID: d.ID}, &data.Vhost.Cert); err != nil {
 		s.log.Warn("reading the certificate status failed", "vhost", d.ID, "err", err)
 	}
@@ -697,6 +698,9 @@ type VhostPageData struct {
 	Secret      *OneTimePassword
 	// PHPLimitsEditable is set for an admin acting as no owner, the only one who changes them.
 	PHPLimitsEditable bool
+	// DBRemoteEditable is set for the same admin, the only one who turns a DB user's remote
+	// access on or off.
+	DBRemoteEditable bool
 	// SSHHost is where SFTP clients connect: the panel's hostname, which names this server.
 	SSHHost  string
 	HostKeys []ops.HostKeyView
@@ -1011,6 +1015,25 @@ func (s *Server) createDBUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.showSecret(w, r, dbSecret(creds), "DB user created. Copy the password now; it is shown only once.")
+}
+
+// setDBUserRemote turns a DB user's remote access on or off; only an admin acting as no owner may.
+func (s *Server) setDBUserRemote(w http.ResponseWriter, r *http.Request) {
+	if !phpLimitsEditable(identityFrom(r)) {
+		redirectError(w, r, vhostPath(r), "Only an admin changes remote access.")
+		return
+	}
+	on := r.PostFormValue("remote") == "on"
+	args := ops.DBUserRemoteArgs{VhostID: r.PathValue("id"), Suffix: r.PathValue("suffix"), Remote: on}
+	if err := s.adminCall(r, "dbuser.remote.set", args, nil); err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	msg := "Remote access is off for " + args.VhostID + "_" + args.Suffix + "."
+	if on {
+		msg = args.VhostID + "_" + args.Suffix + " can now sign in from the database server's listen networks."
+	}
+	http.Redirect(w, r, withMessage(vhostPath(r), "flash", msg), http.StatusSeeOther)
 }
 
 func (s *Server) resetDBPassword(w http.ResponseWriter, r *http.Request) {

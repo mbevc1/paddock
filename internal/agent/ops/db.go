@@ -238,13 +238,20 @@ func deleteDBUser(ctx context.Context, store *state.Store, h *Host, actor *api.A
 		return err
 	}
 	defer h.mu.Unlock()
-	if u, err := store.GetDBUser(ctx, name); err != nil || u.VhostN != sv.N {
+	u, err := store.GetDBUser(ctx, name)
+	if err != nil || u.VhostN != sv.N {
 		return api.Errorf(api.CodeNotFound, "DB user %s not found", name)
 	}
 	if _, err := h.db().Exec(ctx, drop); err != nil {
 		return h.applyFailed("dropping DB user "+name, err)
 	}
-	return store.DeleteDBUser(ctx, name)
+	if err := store.DeleteDBUser(ctx, name); err != nil {
+		return err
+	}
+	if u.Remote {
+		return syncRemoteAccounts(ctx, store, h)
+	}
+	return nil
 }
 
 // resetDBPassword sets a new password for an extra DB user, or for the vhost's primary user
@@ -277,13 +284,21 @@ func resetDBPassword(ctx context.Context, store *state.Store, h *Host, actor *ap
 		return nil, err
 	}
 	defer h.mu.Unlock()
+	remote := false
 	if args.Suffix != "" {
-		if u, err := store.GetDBUser(ctx, name); err != nil || u.VhostN != sv.N {
+		u, err := store.GetDBUser(ctx, name)
+		if err != nil || u.VhostN != sv.N {
 			return nil, api.Errorf(api.CodeNotFound, "DB user %s not found", name)
 		}
+		remote = u.Remote
 	}
 	if _, err := h.db().Exec(ctx, sql); err != nil {
 		return nil, h.applyFailed("setting the password of "+name, err)
+	}
+	if remote {
+		if err := syncRemoteAccounts(ctx, store, h); err != nil {
+			return nil, err
+		}
 	}
 	return DBCredentials{User: name, Password: password}, nil
 }
@@ -332,8 +347,15 @@ func dropVhostDatabases(ctx context.Context, store *state.Store, h *Host, sv sta
 		return err
 	}
 	names := []string{sv.ID}
+	remote := false
 	for _, u := range users {
 		names = append(names, u.Name)
+		remote = remote || u.Remote
+	}
+	if remote {
+		if err := dropRemoteAccountsOf(ctx, h, names); err != nil {
+			return err
+		}
 	}
 	sql, err := mariadb.DropUsers(names...)
 	if err != nil {

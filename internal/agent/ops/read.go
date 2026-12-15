@@ -75,6 +75,8 @@ type KeyView struct {
 type DBUserView struct {
 	Name   string `json:"name"`
 	Grants string `json:"grants"`
+	// Remote says the user can also sign in from the listen addresses' networks.
+	Remote bool `json:"remote,omitempty"`
 }
 
 // OwnerView is an owner with limits.
@@ -262,7 +264,7 @@ func registerReads(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, err
 		}
 		for _, u := range users {
-			d.DBUsers = append(d.DBUsers, DBUserView{Name: u.Name, Grants: u.Grants})
+			d.DBUsers = append(d.DBUsers, DBUserView{Name: u.Name, Grants: u.Grants, Remote: u.Remote})
 		}
 		acct, err := store.AccessAccountOf(ctx, sv.N)
 		switch {

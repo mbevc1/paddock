@@ -12,6 +12,8 @@ type DBUser struct {
 	Name   string
 	VhostN int
 	Grants string
+	// Remote lets the user sign in from the listen addresses' networks too.
+	Remote bool
 }
 
 // ListDatabases returns a vhost's databases by name.
@@ -37,7 +39,16 @@ func (s *Store) DeleteDatabase(ctx context.Context, name string) error {
 
 // ListDBUsers returns a vhost's extra DB users by name.
 func (s *Store) ListDBUsers(ctx context.Context, n int) ([]DBUser, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT name, vhost_n, grants FROM db_users WHERE vhost_n = ? ORDER BY name`, n)
+	return s.dbUsers(ctx, `SELECT name, vhost_n, grants, remote FROM db_users WHERE vhost_n = ? ORDER BY name`, n)
+}
+
+// ListRemoteDBUsers returns every extra DB user allowed to sign in remotely, by name.
+func (s *Store) ListRemoteDBUsers(ctx context.Context) ([]DBUser, error) {
+	return s.dbUsers(ctx, `SELECT name, vhost_n, grants, remote FROM db_users WHERE remote = 1 ORDER BY name`)
+}
+
+func (s *Store) dbUsers(ctx context.Context, query string, args ...any) ([]DBUser, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +56,7 @@ func (s *Store) ListDBUsers(ctx context.Context, n int) ([]DBUser, error) {
 	var out []DBUser
 	for rows.Next() {
 		var u DBUser
-		if err := rows.Scan(&u.Name, &u.VhostN, &u.Grants); err != nil {
+		if err := rows.Scan(&u.Name, &u.VhostN, &u.Grants, &u.Remote); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -53,11 +64,17 @@ func (s *Store) ListDBUsers(ctx context.Context, n int) ([]DBUser, error) {
 	return out, rows.Err()
 }
 
+// SetDBUserRemote records whether an extra DB user may sign in remotely.
+func (s *Store) SetDBUserRemote(ctx context.Context, name string, remote bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE db_users SET remote = ? WHERE name = ?`, remote, name)
+	return affectedOne(res, err, "DB user "+name)
+}
+
 // GetDBUser returns one extra DB user.
 func (s *Store) GetDBUser(ctx context.Context, name string) (DBUser, error) {
 	var u DBUser
-	err := s.db.QueryRowContext(ctx, `SELECT name, vhost_n, grants FROM db_users WHERE name = ?`, name).
-		Scan(&u.Name, &u.VhostN, &u.Grants)
+	err := s.db.QueryRowContext(ctx, `SELECT name, vhost_n, grants, remote FROM db_users WHERE name = ?`, name).
+		Scan(&u.Name, &u.VhostN, &u.Grants, &u.Remote)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DBUser{}, fmt.Errorf("%w: DB user %s", ErrNotFound, name)
 	}

@@ -103,6 +103,9 @@ func restoreAccounts(ctx context.Context, store *state.Store, h *Host, a Account
 		}
 		out.MariaDB++
 	}
+	if err := syncRemoteIfAny(ctx, store, h); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 

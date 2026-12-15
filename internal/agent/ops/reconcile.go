@@ -268,6 +268,11 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 			fail("cron jobs of "+p.sv.ID, err)
 		}
 	}
+	if ownerID != 0 && len(plans) > 0 {
+		if err := syncRemoteIfAny(ctx, store, h); err != nil {
+			fail("remote DB accounts", err)
+		}
+	}
 
 	if len(frontChanges) > 0 {
 		if err := h.run(ctx, apachectl, "configtest"); err != nil {
