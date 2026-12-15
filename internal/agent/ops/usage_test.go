@@ -454,15 +454,21 @@ func TestDiskAlerts(t *testing.T) {
 
 	want("half full", scan(50<<30, 50<<30), nil)
 	want("90 % full", scan(10<<30, 50<<30), []state.EventKind{state.EventDiskFull},
-		"disk with vhost files and databases is 90% full: 10.0 GB free of 100.0 GB")
+		"disk with databases and vhost files is 90% full: 10.0 GB free of 100.0 GB")
 	want("still 90 % full", scan(9<<30, 50<<30), nil)
 	want("95 % full", scan(5<<30, 3<<30), []state.EventKind{state.EventDiskFull, state.EventDiskFull},
-		"disk with vhost files and databases is 95% full: 5.0 GB free of 100.0 GB",
+		"disk with databases and vhost files is 95% full: 5.0 GB free of 100.0 GB",
 		"disk with backups is 97% full: 3.0 GB free of 100.0 GB")
 	want("down to 88 %", scan(12<<30, 3<<30), nil)
 	want("back over 95 %", scan(4<<30, 3<<30), nil)
 	want("under 85 %", scan(16<<30, 3<<30), []state.EventKind{state.EventDiskCleared},
-		"disk with vhost files and databases is down to 84% full: 16.0 GB free of 100.0 GB")
+		"disk with databases and vhost files is down to 84% full: 16.0 GB free of 100.0 GB")
 	want("full again", scan(10<<30, 3<<30), []state.EventKind{state.EventDiskFull},
-		"disk with vhost files and databases is 90% full: 10.0 GB free of 100.0 GB")
+		"disk with databases and vhost files is 90% full: 10.0 GB free of 100.0 GB")
+
+	// An alert stored before databases were listed first still counts for the same disk.
+	if err := e.store.SetDiskAlerts(ctx, map[string]int{"vhosts,databases": 1, "backups": 2}); err != nil {
+		t.Fatal(err)
+	}
+	want("alert saved in the old order", scan(10<<30, 3<<30), nil)
 }

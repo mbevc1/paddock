@@ -220,7 +220,7 @@ func serverDisks(ctx context.Context, store *state.Store, h *Host) ([]DiskView, 
 	out := []DiskView{}
 	seen := map[uint64]int{}
 	for _, d := range []struct{ holds, path string }{
-		{DiskVhosts, BaseWWW}, {DiskDatabases, defaultDataDir}, {DiskBackups, settings.Location},
+		{DiskDatabases, defaultDataDir}, {DiskVhosts, BaseWWW}, {DiskBackups, settings.Location},
 	} {
 		if d.path == "" {
 			continue

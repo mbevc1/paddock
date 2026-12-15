@@ -154,13 +154,20 @@ func TestServerDisks(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []DiskView{
-		{Holds: []string{DiskVhosts, DiskDatabases}, Avail: 60 << 30, Size: 200 << 30},
+		{Holds: []string{DiskDatabases, DiskVhosts}, Avail: 60 << 30, Size: 200 << 30},
 		{Holds: []string{DiskBackups}, Avail: 10 << 30, Size: 100 << 30},
 	}
 	if len(got) != len(want) || !slices.Equal(got[0].Holds, want[0].Holds) || got[0].Avail != want[0].Avail || got[0].Size != want[0].Size ||
 		!slices.Equal(got[1].Holds, want[1].Holds) || got[1].Avail != want[1].Avail || got[1].Size != want[1].Size {
 		t.Errorf("disks = %+v, want %+v", got, want)
 	}
+
+	dev["/var/lib/mysql"] = 3
+	if err := web.Call(ctx, "server.disks", admin, "", struct{}{}, &got); err != nil || len(got) != 3 ||
+		!slices.Equal(got[0].Holds, []string{DiskDatabases}) || !slices.Equal(got[1].Holds, []string{DiskVhosts}) || !slices.Equal(got[2].Holds, []string{DiskBackups}) {
+		t.Errorf("with three disks, disks = %+v, %v; want databases, vhost files, backups", got, err)
+	}
+	dev["/var/lib/mysql"] = 1
 
 	delete(space, "/var/backups/paddock")
 	delete(dev, "/var/backups/paddock")
