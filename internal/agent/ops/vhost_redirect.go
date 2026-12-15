@@ -61,6 +61,23 @@ func loadSite(ctx context.Context, store *state.Store, actor *api.Actor, vhostID
 	return sv, requireSite(sv)
 }
 
+// requireFiles refuses a redirect vhost whose private space is off, which has no files.
+func requireFiles(sv state.Vhost) error {
+	if !sv.HasFiles() {
+		return api.Errorf(api.CodeConflict, "redirect %s has no private space", sv.ID)
+	}
+	return nil
+}
+
+// loadFiles is loadVhost for operations on a vhost's files alone.
+func loadFiles(ctx context.Context, store *state.Store, actor *api.Actor, vhostID string) (state.Vhost, error) {
+	sv, err := loadVhost(ctx, store, actor, vhostID)
+	if err != nil {
+		return state.Vhost{}, err
+	}
+	return sv, requireFiles(sv)
+}
+
 // checkRedirect validates a redirect and refuses one that points back at its own domains,
 // which would loop.
 func checkRedirect(args RedirectArgs, domains []string) (state.Redirect, error) {

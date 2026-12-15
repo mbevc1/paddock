@@ -114,9 +114,9 @@ func usableFiles(ctx context.Context, store *state.Store, h *Host, actor *api.Ac
 	if err != nil {
 		return state.Vhost{}, err
 	}
-	if !sv.HasFiles() {
+	if err := requireFiles(sv); err != nil {
 		h.mu.Unlock()
-		return state.Vhost{}, api.Errorf(api.CodeConflict, "redirect %s has no private space", sv.ID)
+		return state.Vhost{}, err
 	}
 	return sv, nil
 }

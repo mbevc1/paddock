@@ -157,11 +157,14 @@ func restoreFiles(ctx context.Context, store *state.Store, h *Host, actor *api.A
 	if folders == nil {
 		return nil, api.Errorf(api.CodeInvalidArgument, "files must be %s, %s or %s", RestorePublic, RestorePrivate, RestoreAll)
 	}
-	sv, release, err := beginTransfer(ctx, store, h, actor, args.VhostID)
+	sv, release, err := beginFileTransfer(ctx, store, h, actor, args.VhostID)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	if sv.IsRedirect() && args.Files != RestorePrivate {
+		return nil, api.Errorf(api.CodeInvalidArgument, "redirect %s has only a private folder to restore", sv.ID)
+	}
 	root, _, err := openBackup(ctx, store, h, sv, args.Backup)
 	if err != nil {
 		return nil, err
@@ -275,7 +278,7 @@ func loadDumpFrom(ctx context.Context, h *Host, sv state.Vhost, root *os.Root, m
 }
 
 func downloadBackup(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args BackupDownloadArgs) (any, error) {
-	sv, release, err := beginTransfer(ctx, store, h, actor, args.VhostID)
+	sv, release, err := beginFileTransfer(ctx, store, h, actor, args.VhostID)
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +341,7 @@ func registerVhostBackups(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		sv, err := loadSite(ctx, store, c.Actor, args.VhostID)
+		sv, err := loadFiles(ctx, store, c.Actor, args.VhostID)
 		if err != nil {
 			return nil, err
 		}

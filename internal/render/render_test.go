@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -221,12 +222,13 @@ func TestRedirectVhost(t *testing.T) {
 		t.Errorf("WithAllowHTTP(true) on a redirect vhost = %v; want ErrInvalid", err)
 	}
 	site := map[string]func() error{
-		"BackendHTTPD":   func() error { _, err := BackendHTTPD(r); return err },
-		"FPM":            func() error { _, err := FPM(r); return err },
-		"SandboxDropIns": func() error { _, err := SandboxDropIns(r); return err },
-		"Tmpfiles":       func() error { _, err := Tmpfiles(r); return err },
-		"JailMount":      func() error { _, err := JailMount(r); return err },
-		"AuthorizedKeys": func() error { _, err := AuthorizedKeys(r, nil); return err },
+		"BackendHTTPD":      func() error { _, err := BackendHTTPD(r); return err },
+		"FPM":               func() error { _, err := FPM(r); return err },
+		"SandboxDropIns":    func() error { _, err := SandboxDropIns(r); return err },
+		"Tmpfiles":          func() error { _, err := Tmpfiles(r); return err },
+		"JailMount":         func() error { _, err := JailMount(r); return err },
+		"AuthorizedKeys":    func() error { _, err := AuthorizedKeys(r, nil); return err },
+		"SandboxProperties": func() error { _, err := SandboxProperties(r); return err },
 	}
 	for name, f := range site {
 		if err := f(); !errors.Is(err, validate.ErrInvalid) {
@@ -252,6 +254,10 @@ func TestRedirectVhost(t *testing.T) {
 	}
 	if _, err := AuthorizedKeys(stored, nil); err != nil {
 		t.Errorf("AuthorizedKeys(redirect with storage) = %v", err)
+	}
+	if props, err := SandboxProperties(stored); err != nil || !slices.Contains(props, "BindPaths=/srv/www/v00013") ||
+		!slices.Contains(props, "ReadWritePaths=/srv/www/v00013") {
+		t.Errorf("SandboxProperties(redirect with storage) = %q, %v", props, err)
 	}
 	for name, f := range map[string]func() error{
 		"BackendHTTPD":   func() error { _, err := BackendHTTPD(stored); return err },

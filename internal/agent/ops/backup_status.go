@@ -220,7 +220,7 @@ func backupItems(ctx context.Context, store *state.Store, owner int64, server bo
 	}
 	items := []BackupItemView{}
 	for _, sv := range vhosts {
-		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended || sv.IsRedirect() {
+		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended || !sv.HasFiles() {
 			continue
 		}
 		vv, err := vhostView(ctx, store, sv)
