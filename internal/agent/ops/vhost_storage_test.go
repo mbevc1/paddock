@@ -58,7 +58,7 @@ func TestRedirectStorageOnAndOff(t *testing.T) {
 		t.Errorf("files:\n got %q\nwant %q", got, wantStorageFiles)
 	}
 	for dir, mode := range map[string]fs.FileMode{
-		"srv/www/v00001": 0o700, "srv/www/v00001/private": 0o700,
+		"srv/www/v00001": 0o700, "srv/www/v00001/private": 0o700, "srv/www/v00001/transfer": 0o700,
 		"srv/jail/v00001": 0o755, "srv/jail/v00001/old.example.com": 0o755,
 	} {
 		fi, err := os.Stat(filepath.Join(e.root, dir))
@@ -69,7 +69,8 @@ func TestRedirectStorageOnAndOff(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.root, "srv/www/v00001/public")); !os.IsNotExist(err) {
 		t.Errorf("the private space got a public folder: %v", err)
 	}
-	if !slices.Contains(*e.chowns, chownCall{"v00001/private", 1000000001, 1000000001}) {
+	if !slices.Contains(*e.chowns, chownCall{"v00001/private", 1000000001, 1000000001}) ||
+		!slices.Contains(*e.chowns, chownCall{"v00001/transfer", 1000000001, 1000000001}) {
 		t.Errorf("chowns = %v", *e.chowns)
 	}
 	if sv := vhostState(t, e); !sv.Storage || sv.Status != state.VhostActive {
@@ -296,7 +297,7 @@ func TestRedirectStorageReconcile(t *testing.T) {
 	if v := runJob(t, web, "vhost.storage.set", owner, storageArgs(true)); v.Status != state.JobSucceeded {
 		t.Fatalf("on: %+v", v)
 	}
-	for _, p := range []string{"srv/www/v00001/private", "etc/systemd/system/srv-jail-v00001-old.example.com.mount"} {
+	for _, p := range []string{"srv/www/v00001/private", "srv/www/v00001/transfer", "etc/systemd/system/srv-jail-v00001-old.example.com.mount"} {
 		if err := os.RemoveAll(filepath.Join(e.root, p)); err != nil {
 			t.Fatal(err)
 		}
@@ -311,8 +312,10 @@ func TestRedirectStorageReconcile(t *testing.T) {
 	if got := regularFiles(t, e.root); !slices.Equal(got, want) {
 		t.Errorf("files:\n got %q\nwant %q", got, want)
 	}
-	if fi, err := os.Stat(filepath.Join(e.root, "srv/www/v00001/private")); err != nil || fi.Mode().Perm() != 0o700 {
-		t.Errorf("private: %v, %v", fi, err)
+	for _, d := range []string{"private", "transfer"} {
+		if fi, err := os.Stat(filepath.Join(e.root, "srv/www/v00001", d)); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Errorf("%s: %v, %v", d, fi, err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(e.root, "srv/www/v00001/public")); !os.IsNotExist(err) {
 		t.Errorf("reconcile gave the private space a public folder: %v", err)
