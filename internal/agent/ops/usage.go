@@ -357,8 +357,14 @@ func enforceOwner(ctx context.Context, store *state.Store, h *Host, ownerID int6
 			return err
 		}
 	}
-	if next != q {
-		return store.SetQuotaState(ctx, ownerID, next)
+	if next == q {
+		return nil
+	}
+	if err := store.SetQuotaState(ctx, ownerID, next); err != nil {
+		return err
+	}
+	if next.Enforced != q.Enforced {
+		return syncRemoteIfAny(ctx, store, h)
 	}
 	return nil
 }

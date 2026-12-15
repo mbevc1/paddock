@@ -8,6 +8,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/mariadb"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
@@ -182,11 +183,21 @@ func setDBListen(ctx context.Context, store *state.Store, h *Host, args DBListen
 	if err := store.SetDBListen(ctx, want); err != nil {
 		return fail(err)
 	}
+	undo.add(func(ctx context.Context) error {
+		if err := store.SetDBListen(ctx, old); err != nil {
+			return err
+		}
+		return syncRemoteAccounts(ctx, store, h)
+	})
+	if err := syncRemoteAccounts(ctx, store, h); err != nil {
+		return fail(err)
+	}
 	return DBListenResult{Restarted: restarted}, nil
 }
 
 // checkLocalAccounts refuses to open MariaDB to the network while an account could log in from
-// it: any account for a host other than this machine, or one with an empty user name.
+// it: any account for a host other than this machine, or one with an empty user name, except
+// remote access accounts, which syncRemoteAccounts keeps to state.
 func checkLocalAccounts(ctx context.Context, h *Host) error {
 	rows, err := h.db().Query(ctx, "SELECT User, Host FROM mysql.global_priv WHERE Host NOT IN ('localhost', '127.0.0.1', '::1') OR User = '';\n")
 	if err != nil {
@@ -194,7 +205,7 @@ func checkLocalAccounts(ctx context.Context, h *Host) error {
 	}
 	var found []string
 	for _, r := range rows {
-		if len(r) == 2 {
+		if len(r) == 2 && !mariadb.IsRemoteAccount(r[0], r[1]) {
 			found = append(found, fmt.Sprintf("'%s'@'%s'", r[0], r[1]))
 		}
 	}
@@ -271,5 +282,5 @@ func reconcileDBListen(ctx context.Context, store *state.Store, h *Host, res *Re
 			return err
 		}
 	}
-	return nil
+	return syncRemoteAccounts(ctx, store, h)
 }
