@@ -177,7 +177,7 @@ func TestRedirectPrivateSpaceOn(t *testing.T) {
 	body := b.do("GET", "/vhosts/v00001", nil).Body.String()
 	for _, want := range []string{
 		`<h2>Private space</h2>`, `<p>On: <code>old.example.com/private/</code> keeps files with this redirect`,
-		`<form method="post" action="/vhosts/v00001/storage/off" class="inline" data-confirm="Turn off the private space of old.example.com?`,
+		`<form method="post" action="/vhosts/v00001/storage/off" class="inline" data-confirm="Turn off the private space of old.example.com? Its files, SFTP account and keys are removed. Only its backups, if any, keep a copy.">`,
 		`<h2>Files</h2>`, `Backups copied for download land in <code>old.example.com/transfer/</code>`, `<code>backup-20261117-120000.tar.gz</code>`,
 		`<h2>Backups</h2>`, `href="/vhosts/v00001/backups/20261117-120000">Restore</a>`,
 		`<h2>SFTP access</h2>`, `The private space is the <code>old.example.com/</code> folder; keep files in <code>old.example.com/private/</code>.`,
