@@ -38,10 +38,35 @@
   <h2>Fixed settings</h2>
   <table>
     <tbody>
-      <tr><th>Listen address</th><td><code>bind-address = {{$st.BindAddress}}</code>{{if ne $st.BindAddress "127.0.0.1"}} <span class="badge failed">expected 127.0.0.1</span>{{end}}<br><span class="muted">MariaDB listens on this server only; remote clients use SSH port forwarding.</span></td></tr>
+      <tr><th>Listen address</th><td><code>bind-address = {{$st.BindAddress}}</code>{{if ne $st.BindAddress $d.ExpectedBind}} <span class="badge failed">expected {{$d.ExpectedBind}}</span>{{end}}<br><span class="muted">{{if $d.Listen}}MariaDB listens on this server and the listen addresses below.{{else}}MariaDB listens on this server only; remote clients use SSH port forwarding.{{end}}</span></td></tr>
       <tr><th>Events</th><td><code>event_scheduler = {{$st.EventScheduler}}</code>{{if ne $st.EventScheduler "OFF"}} <span class="badge failed">expected OFF</span>{{end}}<br><span class="muted">Events would run inside the server, outside every vhost's sandbox and limits.</span></td></tr>
     </tbody>
   </table>
+</section>
+{{end}}
+{{if $d.ListenOK}}
+<section>
+  <h2>Listen addresses</h2>
+  <p class="muted">MariaDB always listens on 127.0.0.1. Each address added here also opens port 3306 in the firewall's default zone, to its source networks only, which must be IPv4 and no wider than /8. DB users still sign in from this server only. Adding or removing an address restarts MariaDB, so every vhost loses its database connections for a few seconds; changing only an address's networks does not.</p>
+  <ul class="items">
+    <li><code>127.0.0.1</code> <span class="muted">this server only, always</span></li>
+    {{range $d.Listen}}<li><code>{{.Address}}</code> <span>from {{range $i, $n := .Networks}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</span>{{if $.Can "dbserver.manage"}}
+      <span class="actions"><form method="post" action="/admin/database" class="inline" data-confirm="Stop listening on {{.Address}}? MariaDB restarts and its firewall rules close.">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
+        {{if not $.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+        <button type="submit" name="action" value="listen_remove" class="danger">Remove</button>
+      </form></span>{{end}}</li>{{end}}
+  </ul>
+  {{if $.Can "dbserver.manage"}}
+  <form method="post" action="/admin/database" class="stack" data-confirm="Save this listen address? A new address restarts MariaDB.">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Address <input name="address" placeholder="10.8.0.5" required></label>
+    <label>Source networks <input name="networks" placeholder="10.8.0.0/24, 10.9.0.0/16" required></label>
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    <button type="submit" name="action" value="listen_add">Add or update</button>
+  </form>
+  <p class="muted">Giving an address that is already listed replaces its networks.</p>
+  {{end}}
 </section>
 {{end}}
 {{if .Can "dbserver.manage"}}

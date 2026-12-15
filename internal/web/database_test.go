@@ -9,6 +9,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
 )
 
 func databaseHarness(t *testing.T, st ops.DBServerStatus, log []string) (*harness, *browser) {
@@ -243,4 +244,52 @@ func TestDatabasePageShowsTheErrorLog(t *testing.T) {
 		return ops.DBServerLog{Lines: []string{}, ErrorLogFile: "/var/log/mariadb/mariadb.log", ErrorLogRead: true}, nil
 	})
 	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), "<code>/var/log/mariadb/mariadb.log</code> is empty or missing.")
+}
+
+func TestDatabaseListenAddresses(t *testing.T) {
+	st := ops.DBServerStatus{Service: ops.UnitActive, Reachable: true, BindAddress: "127.0.0.1,10.8.0.5", EventScheduler: "OFF"}
+	h, b := databaseHarness(t, st, []string{})
+	saved := []state.DBListenAddress{{Address: "10.8.0.5", Networks: []string{"10.8.0.0/24", "10.9.0.0/16"}}}
+	h.agent.on("db.listen.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.DBListenView{Addresses: saved}, nil })
+	var sent []string
+	h.agent.on("db.listen.set", func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		sent = append(sent, string(raw))
+		return api.JobResult{JobID: "0123456789abcdef0123456789abcdef"}, nil
+	})
+
+	body := b.do("GET", "/admin/database", nil).Body.String()
+	wantBody(t, body, `<code>bind-address = 127.0.0.1,10.8.0.5</code>`, "<h2>Listen addresses</h2>",
+		`<li><code>127.0.0.1</code> <span class="muted">this server only, always</span></li>`,
+		`<li><code>10.8.0.5</code> <span>from <code>10.8.0.0/24</code>, <code>10.9.0.0/16</code></span>`,
+		`name="action" value="listen_remove"`, `name="action" value="listen_add"`)
+	if strings.Contains(body, "expected 127.0.0.1") {
+		t.Error("the page flags a bind-address that matches the saved listen addresses")
+	}
+	st.BindAddress = "127.0.0.1"
+	h.agent.on("db.server.status", func(*api.Actor, string, json.RawMessage) (any, error) { return st, nil })
+	wantBody(t, b.do("GET", "/admin/database", nil).Body.String(), `<span class="badge failed">expected 127.0.0.1,10.8.0.5</span>`)
+
+	for _, form := range []url.Values{
+		{"action": {"listen_add"}, "address": {"192.168.1.20"}, "networks": {"192.168.1.0/24, 10.0.0.0/8"}},
+		{"action": {"listen_add"}, "address": {"10.8.0.5"}, "networks": {"10.8.0.0/24\n10.7.0.0/16"}},
+		{"action": {"listen_remove"}, "address": {"10.8.0.5"}},
+	} {
+		if got := b.do("POST", "/admin/database", form).Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next=%2Fadmin%2Fdatabase" {
+			t.Errorf("%v went to %q", form, got)
+		}
+	}
+	want := []string{
+		`{"addresses":[{"address":"10.8.0.5","networks":["10.8.0.0/24","10.9.0.0/16"]},{"address":"192.168.1.20","networks":["192.168.1.0/24","10.0.0.0/8"]}]}`,
+		`{"addresses":[{"address":"10.8.0.5","networks":["10.8.0.0/24","10.7.0.0/16"]}]}`,
+		`{"addresses":[]}`,
+	}
+	if strings.Join(sent, "\n") != strings.Join(want, "\n") {
+		t.Errorf("db.listen.set got\n%s\nwant\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
+	}
+	if rec := b.do("POST", "/admin/database", url.Values{"action": {"listen_add"}, "address": {"192.168.1.20"}}); !strings.Contains(rec.Header().Get("Location"), "error=") {
+		t.Errorf("an address without networks = %q", rec.Header().Get("Location"))
+	}
+	if len(sent) != 3 {
+		t.Errorf("a refused form reached the agent: %v", sent)
+	}
 }

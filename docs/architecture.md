@@ -19,7 +19,7 @@ This page is an overview. [`plan.md`](plan.md) is the specification and has the 
 | `paddock agent` | root | `/run/paddock/agent.sock`, `root:paddock`, `0660` | Accepts only root and the `paddock` user (`SO_PEERCRED`), and runs a fixed set of typed operations. |
 | sshd | root, then the access account | `:22` | `internal-sftp` chrooted in `/srv/jail/vNNNNN` for a vhost's account or `/srv/jail/oNNNNN` for an owner's; port forwarding only to MariaDB. A disabled owner's accounts are refused (`DenyGroups paddock-locked`). |
 | phpMyAdmin | `paddock-pma` | `127.64.0.0:81` | The same sandboxed units as a vhost, read-only apart from its temp, session and log directories. |
-| MariaDB | `mysql` | `/var/lib/mysql/mysql.sock`, `127.0.0.1:3306` | Grants per vhost user; `unix_socket` checks the caller's UID. |
+| MariaDB | `mysql` | `/var/lib/mysql/mysql.sock`, `127.0.0.1:3306`, and any IPv4 listen addresses an admin adds, each open in the firewall to its own source networks | Grants per vhost user; `unix_socket` checks the caller's UID. |
 
 ## A request to a site
 

@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/mariadb"
+	"github.com/mbevc1/paddock/internal/state"
 )
 
 func (s *Server) databaseRoutes(rt *Router) {
@@ -26,6 +29,8 @@ func (s *Server) changeDatabase(w http.ResponseWriter, r *http.Request) {
 		s.adminJob(w, r, "db.server.upgrade", struct{}{}, back)
 	case "settings":
 		s.saveSettings(w, r)
+	case "listen_add", "listen_remove":
+		s.changeListen(w, r)
 	default:
 		redirectError(w, r, back, "Unknown action.")
 	}
@@ -52,6 +57,19 @@ type DatabaseData struct {
 	Owner  string
 	Owners []VhostOwner
 	Pager  Pager
+	// Listen are the extra addresses MariaDB listens on; ListenOK is false when the agent could
+	// not read them.
+	Listen   []state.DBListenAddress
+	ListenOK bool
+}
+
+// ExpectedBind is the bind-address MariaDB runs with once it has the saved listen addresses.
+func (d DatabaseData) ExpectedBind() string {
+	all := []string{"127.0.0.1"}
+	for _, a := range d.Listen {
+		all = append(all, a.Address)
+	}
+	return strings.Join(all, ",")
 }
 
 // SettingRow is one setting on the page, its values in the units the form takes: MB for
@@ -195,6 +213,10 @@ func (s *Server) databasePage(w http.ResponseWriter, r *http.Request) {
 	if d.Status.Reachable {
 		d.SlowLogOK = s.adminCall(r, "db.server.slowlog", struct{}{}, &d.SlowLog) == nil
 	}
+	var listen ops.DBListenView
+	if err := s.adminCall(r, "db.listen.get", struct{}{}, &listen); err == nil {
+		d.Listen, d.ListenOK = listen.Addresses, true
+	}
 	if err := s.adminCall(r, "db.server.settings", struct{}{}, &d.View); err == nil {
 		d.Settings, d.SettingsOK = settingRows(d.View), true
 		d.Crowded = d.Status.MaxConnections > 0 && d.View.OwnerConnections >= d.Status.MaxConnections
@@ -232,4 +254,32 @@ func duration(secs int64) string {
 		return fmt.Sprintf("%d min", m)
 	}
 	return fmt.Sprintf("%d s", secs)
+}
+
+// changeListen adds a listen address, or replaces the networks of one already there, or
+// removes one; the agent validates the result and applies it as a job.
+func (s *Server) changeListen(w http.ResponseWriter, r *http.Request) {
+	const back = "/admin/database"
+	var cur ops.DBListenView
+	if err := s.adminCall(r, "db.listen.get", struct{}{}, &cur); err != nil {
+		s.agentFailed(w, r, back, err)
+		return
+	}
+	addr := strings.TrimSpace(r.PostFormValue("address"))
+	next := []state.DBListenAddress{}
+	for _, a := range cur.Addresses {
+		if a.Address != addr {
+			next = append(next, a)
+		}
+	}
+	if r.PostFormValue("action") == "listen_add" {
+		networks := strings.FieldsFunc(r.PostFormValue("networks"), func(c rune) bool { return c == ',' || unicode.IsSpace(c) })
+		if addr == "" || len(networks) == 0 {
+			redirectError(w, r, back, "Give the address and at least one source network, such as 10.8.0.0/24.")
+			return
+		}
+		next = append(next, state.DBListenAddress{Address: addr, Networks: networks})
+		slices.SortFunc(next, func(a, b state.DBListenAddress) int { return strings.Compare(a.Address, b.Address) })
+	}
+	s.adminJob(w, r, "db.listen.set", ops.DBListenArgs{Addresses: next}, back)
 }
