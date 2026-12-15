@@ -46,6 +46,7 @@ func TestSecurityHeaders(t *testing.T) {
 		"X-Frame-Options":         "DENY",
 		"Referrer-Policy":         "same-origin",
 		"X-Content-Type-Options":  "nosniff",
+		"X-Robots-Tag":            "noindex, nofollow, noarchive",
 	}
 	for k, v := range want {
 		if got := rec.Header().Get(k); got != v {

@@ -526,7 +526,8 @@ An owner may have several users: the primary user, with the owner's full rights,
 - A message the panel shows from a link (`?flash=`, `?error=`) carries an HMAC of its kind and text under a per-process key; a page shows only messages whose signature checks, so a crafted link cannot put its own words on the panel.
 - A notification stream does not count as activity, since the browser reconnects it by itself. It checks every 25 s that its session would still pass, as the same user acting as the same owner, ends after 30 minutes so the reconnect passes the router's checks again, and one user may hold at most 8 at once.
 - Step-up (re-enter password or TOTP if the last check is older than 5 min): password, email, MFA changes, SSH keys, access accounts, deletions, API tokens. A TOTP code serves for users with an authenticator, admins included; the confirm page then repeats the interrupted request, with every field but passwords and the CSRF token carried through it. A form that holds a password or code (password changes and resets, TOTP confirmation, an SFTP account with a password) is not repeated: the page returns to it, to be submitted again.
-- Headers: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `X-Content-Type-Options: nosniff`.
+- Headers: `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex, nofollow, noarchive`.
+- Crawlers: `/robots.txt` (`Disallow: /` for every agent) and `/llms.txt` (says the panel is private, with nothing to crawl, index or train on) answer without a session. Both only ask; they stop no one who ignores them.
 
 ### 11.4 UI
 

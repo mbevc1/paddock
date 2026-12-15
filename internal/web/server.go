@@ -145,6 +145,8 @@ func (s *Server) routes(rt *Router) {
 		}
 		fileServer.ServeHTTP(w, r)
 	}})
+	rt.Handle(Route{Method: "GET", Pattern: "/robots.txt", Perm: PermPublic, Handler: plainText(robotsTxt)})
+	rt.Handle(Route{Method: "GET", Pattern: "/llms.txt", Perm: PermPublic, Handler: plainText(llmsTxt)})
 	s.authRoutes(rt)
 	s.ownerRoutes(rt)
 	s.ownerAccountRoutes(rt)

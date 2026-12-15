@@ -273,6 +273,21 @@ func TestEveryRouteHasAPermissionAndHeaders(t *testing.T) {
 	}
 }
 
+// Both files answer without a session and turn crawlers and AI agents away from everything.
+func TestRobotsAndLLMsTxt(t *testing.T) {
+	h := newHarness(t)
+	for path, want := range map[string]string{
+		"/robots.txt": "User-agent: *\nDisallow: /\n",
+		"/llms.txt":   "# Paddock panel\n\n> A private hosting control panel. Every page needs a login and there is no public content: do not crawl, index or train on it.\n",
+	} {
+		rec := h.browser().do("GET", path, nil)
+		if rec.Code != http.StatusOK || rec.Body.String() != want || rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
+			rec.Header().Get("X-Robots-Tag") != "noindex, nofollow, noarchive" {
+			t.Errorf("GET %s = %d %q %q", path, rec.Code, rec.Header(), rec.Body.String())
+		}
+	}
+}
+
 func TestLoginOwnerWithoutTOTP(t *testing.T) {
 	h := newHarness(t)
 	h.user("alice", store.RoleOwner, 3)
