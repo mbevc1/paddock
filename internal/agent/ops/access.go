@@ -169,13 +169,17 @@ func writeAuthorizedKeys(ctx context.Context, store *state.Store, h *Host, v ren
 	if err != nil {
 		return nil, h.applyFailed("writing "+f.Path, err)
 	}
-	// sshd checks keys only at login, and every session runs as the account's one UID.
-	if change.Changed() && droppedLine(change.Previous(), f.Data) {
-		if err := endSessionsOf(ctx, h, v.UID(), v.ID()); err != nil {
-			return change, err
-		}
+	return change, endSessionsIfDropped(ctx, h, change, f.Data, v.UID(), v.ID())
+}
+
+// endSessionsIfDropped ends an account's SSH sessions when a write took a key out of its
+// authorized_keys: sshd checks keys only at login, and every session runs as the account's one
+// UID, so all of them end.
+func endSessionsIfDropped(ctx context.Context, h *Host, change *render.Change, data []byte, uid int, account string) error {
+	if change == nil || !change.Changed() || !droppedLine(change.Previous(), data) {
+		return nil
 	}
-	return change, nil
+	return endSessionsOf(ctx, h, uid, account)
 }
 
 // droppedLine reports whether a non-empty line of before is missing from after.

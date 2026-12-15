@@ -461,10 +461,15 @@ func writeOwnerAuthorizedKeys(ctx context.Context, store *state.Store, h *Host, 
 	if err != nil {
 		return err
 	}
-	if _, err := h.Files.Write(f); err != nil {
+	change, err := h.Files.Write(f)
+	if err != nil {
 		return h.applyFailed("writing "+f.Path, err)
 	}
-	return nil
+	name, uid, err := validate.OwnerAccount(ownerID)
+	if err != nil {
+		return err
+	}
+	return endSessionsIfDropped(ctx, h, change, f.Data, uid, name)
 }
 
 // ownerKeyAddedEvent tells the owner a key can now log in to its account (§11.5).
