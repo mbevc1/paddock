@@ -158,7 +158,7 @@ func TestSFTPPageNeedsAnOwner(t *testing.T) {
 func TestSFTPPageShowsTheLibrary(t *testing.T) {
 	_, b := sftpBrowser(t, ops.OwnerAccountDetail{Account: "o00003", Exists: true, Keys: []ops.KeyView{}, Folders: []string{}, Library: true})
 	body := b.do("GET", "/sftp", nil).Body.String()
-	for _, want := range []string{"<code>lib/</code> on this account", `action="/sftp/library/remove"`, "archived on the server for 7 days", "No vhost reads it yet"} {
+	for _, want := range []string{"<code>lib/</code> on this account", `action="/sftp/library/remove"`, "Its files are removed. Only its backups, if any, keep a copy.", "No vhost reads it yet"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SFTP page lacks %q", want)
 		}

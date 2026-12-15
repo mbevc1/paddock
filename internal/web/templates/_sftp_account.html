@@ -65,7 +65,7 @@
 {{end}}</ul>
 <p class="muted">Download copies a backup into <code>lib-transfer/</code> as one <code>.tar.gz</code>.</p>
 {{else}}{{if eq $d.LibraryBackups nil}}<p class="muted">The library's backups could not be listed.</p>{{else}}<p class="muted">No backups yet. Backup plans of all vhosts, or of this owner, include the library.</p>{{end}}{{end}}
-<form method="post" action="{{$b}}/library/remove" class="inline" data-confirm="Remove the library?{{with $d.LibraryReaders}} {{join . ", "}} stop reading it, and their code that includes it fails.{{end}} Its files are archived on the server for 7 days, then deleted; creating it again starts empty.">
+<form method="post" action="{{$b}}/library/remove" class="inline" data-confirm="Remove the library?{{with $d.LibraryReaders}} {{join . ", "}} stop reading it, and their code that includes it fails.{{end}} Its files are removed. Only its backups, if any, keep a copy.">
   <input type="hidden" name="csrf" value="{{$p.CSRF}}">{{template "confirm-field" $p}}<button type="submit" class="danger">Remove library</button>
 </form>
 {{else}}
