@@ -1,10 +1,10 @@
 [Service]
 Slice=paddock-owner-{{.OwnerID}}.slice
 TemporaryFileSystem=/srv/www /srv/jail /run/paddock{{if .Library}} /srv/lib{{end}}
-BindPaths=/srv/www/{{.ID}} /run/paddock/fpm/{{.ID}}
+BindPaths=/srv/www/{{.ID}}{{if .FPM}} /run/paddock/fpm/{{.ID}}{{end}}
 {{with .Library}}BindReadOnlyPaths={{.Source}}:{{.Path}}
 {{end -}}
-ReadWritePaths=/srv/www/{{.ID}} /run/paddock/fpm/{{.ID}}
+ReadWritePaths=/srv/www/{{.ID}}{{if .FPM}} /run/paddock/fpm/{{.ID}}{{end}}
 ProtectProc=invisible
 ProcSubset=pid
 PrivateTmp=yes

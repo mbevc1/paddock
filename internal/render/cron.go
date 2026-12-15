@@ -79,7 +79,7 @@ func CronUnits(v Vhost, j CronJob) ([]File, error) {
 		dir = ""
 	}
 	data := map[string]any{
-		"ID": v.id, "OwnerID": v.ownerID, "JobID": j.id, "Unit": unit, "Tag": v.php.Tag(),
+		"ID": v.id, "OwnerID": v.ownerID, "FPM": true, "JobID": j.id, "Unit": unit, "Tag": v.php.Tag(),
 		"Dir": dir, "Script": j.script, "Args": j.args, "DBSocket": mariadb.Socket,
 		"MemoryLimitMB": v.phpSettings.MemoryLimitMB, "RuntimeMax": CronRuntimeMax,
 		"Schedule": j.schedule.String(), "OnCalendar": j.onCalendar(),

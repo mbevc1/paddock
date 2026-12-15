@@ -36,7 +36,7 @@ func SandboxDropIns(v Vhost) ([]File, error) {
 	}
 	var out []File
 	for _, unit := range []string{v.HTTPDUnit(), v.FPMUnit()} {
-		data := map[string]any{"OwnerID": v.ownerID, "ID": v.id, "Library": map[string]string(nil)}
+		data := map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": true, "Library": map[string]string(nil)}
 		// Apache only serves files and proxies PHP, so it never needs the library.
 		if unit == v.FPMUnit() {
 			data["Library"] = v.libraryData()
@@ -53,11 +53,12 @@ func SandboxDropIns(v Vhost) ([]File, error) {
 // SandboxProperties returns the vhost's sandbox as systemd-run --property values, so a
 // one-off command runs confined like the vhost's own units.
 func SandboxProperties(v Vhost) ([]string, error) {
-	if err := v.valid(); err != nil {
+	if err := v.validFiles(); err != nil {
 		return nil, err
 	}
-	// One-off commands such as archive extracts work on the vhost's own files only.
-	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id, "Library": map[string]string(nil)})
+	// One-off commands such as archive extracts work on the vhost's own files only. A redirect's
+	// private space has no FPM socket directory to bind.
+	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": !v.IsRedirect(), "Library": map[string]string(nil)})
 	if err != nil {
 		return nil, err
 	}

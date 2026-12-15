@@ -64,7 +64,7 @@ func registerTransfer(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		sv, err := loadSite(ctx, store, c.Actor, args.VhostID)
+		sv, err := loadFiles(ctx, store, c.Actor, args.VhostID)
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +120,7 @@ func openArchive(ctx context.Context, store *state.Store, h *Host, actor *api.Ac
 	if err := validate.TransferFile(args.File); err != nil {
 		return nil, invalidArg(err)
 	}
-	sv, err := loadSite(ctx, store, actor, args.VhostID)
+	sv, err := loadFiles(ctx, store, actor, args.VhostID)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func deleteArchive(ctx context.Context, store *state.Store, h *Host, actor *api.
 	if err := validate.TransferFile(args.File); err != nil {
 		return invalidArg(err)
 	}
-	sv, err := usableVhost(ctx, store, h, actor, args.VhostID)
+	sv, err := usableFiles(ctx, store, h, actor, args.VhostID)
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,18 @@ func deleteArchive(ctx context.Context, store *state.Store, h *Host, actor *api.
 // beginTransfer marks the vhost busy, as beginDump does, and refuses while the owner is over
 // their disk limit, since the work writes files.
 func beginTransfer(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, vhostID string) (state.Vhost, func(), error) {
-	sv, err := usableVhost(ctx, store, h, actor, vhostID)
+	return beginTransferWith(ctx, store, h, actor, vhostID, usableVhost)
+}
+
+// beginFileTransfer is beginTransfer for work on a vhost's files alone, which a redirect with its
+// private space on also has.
+func beginFileTransfer(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, vhostID string) (state.Vhost, func(), error) {
+	return beginTransferWith(ctx, store, h, actor, vhostID, usableFiles)
+}
+
+func beginTransferWith(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, vhostID string,
+	usable func(context.Context, *state.Store, *Host, *api.Actor, string) (state.Vhost, error)) (state.Vhost, func(), error) {
+	sv, err := usable(ctx, store, h, actor, vhostID)
 	if err != nil {
 		return state.Vhost{}, nil, err
 	}

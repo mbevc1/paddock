@@ -158,7 +158,7 @@ func BackupVhost(ctx context.Context, store *state.Store, h *Host, vhostID strin
 	if err != nil {
 		return BackupView{}, err
 	}
-	if err := requireSite(sv); err != nil {
+	if err := requireFiles(sv); err != nil {
 		return BackupView{}, err
 	}
 	if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended {
@@ -318,11 +318,15 @@ func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state
 	var snap transfer.SnapshotResult
 	var err error
 	if what.Files {
-		argv, err := helperArgv(ctx, store, sv, "tar", "-dir", BaseWWW+"/"+sv.ID, "-include", strings.Join(transfer.Roots, ","))
+		roots := transfer.Roots
+		if sv.IsRedirect() {
+			roots = []string{"private"}
+		}
+		argv, err := helperArgv(ctx, store, sv, "tar", "-dir", BaseWWW+"/"+sv.ID, "-include", strings.Join(roots, ","))
 		if err != nil {
 			return state.BackupStats{}, err
 		}
-		if snap, err = snapshotFiles(ctx, h, argv, sv.ID, vroot, dir, transfer.Roots, prev, budget); err != nil {
+		if snap, err = snapshotFiles(ctx, h, argv, sv.ID, vroot, dir, roots, prev, budget); err != nil {
 			return state.BackupStats{}, err
 		}
 		budget -= snap.Bytes

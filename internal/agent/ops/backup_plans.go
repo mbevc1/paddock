@@ -187,7 +187,7 @@ func planFromArgs(ctx context.Context, store *state.Store, a BackupPlanArgs) (st
 			} else if err != nil {
 				return state.BackupPlan{}, err
 			}
-			if err := requireSite(sv); err != nil {
+			if err := requireFiles(sv); err != nil {
 				return state.BackupPlan{}, err
 			}
 			p.Targets = append(p.Targets, int64(n))
