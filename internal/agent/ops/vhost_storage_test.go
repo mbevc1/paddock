@@ -58,7 +58,7 @@ func TestRedirectStorageOnAndOff(t *testing.T) {
 		t.Errorf("files:\n got %q\nwant %q", got, wantStorageFiles)
 	}
 	for dir, mode := range map[string]fs.FileMode{
-		"srv/www/v00001": 0o700, "srv/www/v00001/private": 0o700, "srv/www/v00001/transfer": 0o700,
+		"srv/www/v00001": 0o750, "srv/www/v00001/private": 0o700, "srv/www/v00001/transfer": 0o700,
 		"srv/jail/v00001": 0o755, "srv/jail/v00001/old.example.com": 0o755,
 	} {
 		fi, err := os.Stat(filepath.Join(e.root, dir))
@@ -69,7 +69,8 @@ func TestRedirectStorageOnAndOff(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.root, "srv/www/v00001/public")); !os.IsNotExist(err) {
 		t.Errorf("the private space got a public folder: %v", err)
 	}
-	if !slices.Contains(*e.chowns, chownCall{"v00001/private", 1000000001, 1000000001}) ||
+	if !slices.Contains(*e.chowns, chownCall{"v00001", 0, 1000000001}) ||
+		!slices.Contains(*e.chowns, chownCall{"v00001/private", 1000000001, 1000000001}) ||
 		!slices.Contains(*e.chowns, chownCall{"v00001/transfer", 1000000001, 1000000001}) {
 		t.Errorf("chowns = %v", *e.chowns)
 	}

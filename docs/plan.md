@@ -149,7 +149,7 @@ Usernames are never derived from domains.
 
 ```
 /srv/www/                       root:root        0711   own LV, XFS, mounted prjquota
-/srv/www/v00012/                v00012:v00012    0700   vhost home, XFS project 12
+/srv/www/v00012/                root:v00012      0750   vhost home, XFS project 12
   public/  private/  logs/  tmp/  sessions/  dumps/  transfer/
                                                          all v00012:v00012 0700 (public 0750)
 /srv/jail/v00012/               root:root        0755   SFTP chroot
@@ -968,6 +968,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Deferred: the primary DB user (create) and dropping databases and DB users (delete) arrive with `internal/mariadb` in T1.13.
     - Added: `vhost.create` takes an optional `database` suffix; when given, the job also creates that empty database for the vhost, counted against the owner's limit and rolled back with the vhost. The new-vhost form offers it. No tables are created; databases start empty.
     - Fixed: `useradd` makes a mail spool in `/var/spool/mail` that `userdel` leaves, so every deleted vhost left one behind. Delete, and a failed create's rollback, now remove `/var/spool/mail/<vhost>` through the same `os.Root` guard as the vhost's other directories; spools of vhosts deleted earlier stay until removed by hand.
+    - Fixed: the vhost directory belongs to root and the vhost's group, 0750, so the vhost user cannot delete or rename `public`, `logs` or the other folders in it, only their contents; an extract or restore that replaces `public` or `private` swaps its contents in place. Reconcile set the jail's mount point to root 0755 while `/srv/www/<vhost>` was mounted on it, which changed the vhost directory itself; a mount point is now created when missing and left alone after.
 - [ ] **T1.11 PHP switch, suspend, resume.** §8.
     - Acceptance: integration test switches 8.3 to 8.4 under a request loop with no errors; suspended vhost returns 503.
     - Status: `vhost.php.switch`, `vhost.suspend`, and `vhost.resume` run as jobs with fake-runner tests for each sequence and rollback. `test/integration/vhost_test.go` covers the acceptance on the VM; it has not run yet, so the task stays open.

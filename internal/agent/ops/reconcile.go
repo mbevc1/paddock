@@ -321,7 +321,7 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 		return render.Vhost{}, unitRefresh{}, err
 	}
 
-	if err := h.FS.Mkdir(BaseWWW, sv.ID, 0o700, sv.UID, sv.UID); err != nil {
+	if err := h.FS.Mkdir(BaseWWW, sv.ID, siteDirMode, 0, sv.UID); err != nil {
 		return v, unitRefresh{}, err
 	}
 	dirs, files := vhostSubdirs, vhostFiles
@@ -333,10 +333,11 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 			return v, unitRefresh{}, err
 		}
 	}
-	for _, rel := range []string{sv.ID, sv.ID + "/" + v.Primary()} {
-		if err := h.FS.Mkdir(BaseJail, rel, 0o755, 0, 0); err != nil {
-			return v, unitRefresh{}, err
-		}
+	if err := h.FS.Mkdir(BaseJail, sv.ID, 0o755, 0, 0); err != nil {
+		return v, unitRefresh{}, err
+	}
+	if err := h.FS.EnsureDir(BaseJail, sv.ID+"/"+v.Primary(), 0o755, 0, 0); err != nil {
+		return v, unitRefresh{}, err
 	}
 
 	rendered, err := files(v, l)

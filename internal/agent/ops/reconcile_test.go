@@ -449,3 +449,34 @@ func TestReconcileSetsDiskLimitsUnlessFrozen(t *testing.T) {
 		}
 	}
 }
+
+// A vhost's jail folder holds a bind mount of its files on a real host, so reconcile must not
+// change the owner or mode of that folder once it exists: the change would land on the files.
+func TestReconcileKeepsTheSiteFolderRootOwned(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	site := filepath.Join(e.root, "srv/www/v00001")
+	if err := os.Chmod(site, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	jail := filepath.Join(e.root, "srv/jail/v00001/shop.example.com")
+	if err := os.Chmod(jail, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	*e.chowns = nil
+	if res, err := Reconcile(ctx, e.store, e.host); err != nil || len(res.Errors) != 0 {
+		t.Fatalf("reconcile = %+v, %v", res, err)
+	}
+	if fi, err := os.Stat(site); err != nil || fi.Mode().Perm() != 0o750 {
+		t.Errorf("site folder = %v, %v; want 0750", fi, err)
+	}
+	if !slices.Contains(*e.chowns, chownCall{"v00001", 0, 1000000001}) {
+		t.Errorf("site folder not given to root and the vhost's group: %v", *e.chowns)
+	}
+	if fi, err := os.Stat(jail); err != nil || fi.Mode().Perm() != 0o750 {
+		t.Errorf("jail folder = %v, %v; reconcile changed an existing one", fi, err)
+	}
+	if slices.Contains(*e.chowns, chownCall{"v00001/shop.example.com", 0, 0}) {
+		t.Errorf("reconcile changed the owner of an existing jail folder: %v", *e.chowns)
+	}
+}

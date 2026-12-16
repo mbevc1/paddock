@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -297,5 +298,35 @@ func TestHostFSTailRefusals(t *testing.T) {
 	}
 	if got, err := f.ReadAfter(BaseWWW, "v00001/logs/access.log", me+1, LogPos{}, 1024); err == nil {
 		t.Errorf("a file owned by another user was read after a position: %q", got.Data)
+	}
+}
+
+func TestHostFSEnsureDirLeavesAnExistingDirectory(t *testing.T) {
+	hfs, chowns := testFS(t)
+	if err := hfs.EnsureDir(BaseJail, "v00001", 0o755, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(hfs.Root, BaseJail, "v00001")
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o755 || !slices.Contains(*chowns, chownCall{"v00001", 0, 0}) {
+		t.Fatalf("created = %v, %v, chowns %v", fi, err, *chowns)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	*chowns = nil
+	if err := hfs.EnsureDir(BaseJail, "v00001", 0o755, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 || len(*chowns) != 0 {
+		t.Errorf("existing = %v, %v, chowns %v; want it left alone", fi, err, *chowns)
+	}
+	if err := os.WriteFile(filepath.Join(hfs.Root, BaseJail, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := hfs.EnsureDir(BaseJail, "file", 0o755, 0, 0); err == nil {
+		t.Error("a file was accepted as a directory")
+	}
+	if err := hfs.EnsureDir(BaseJail, "../etc", 0o755, 0, 0); err == nil {
+		t.Error("a path outside the base was accepted")
 	}
 }
