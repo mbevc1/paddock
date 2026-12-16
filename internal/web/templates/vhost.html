@@ -9,7 +9,7 @@
     {{else if and (eq $v.Status "suspended") (eq $v.SuspendedBy "owner")}}<form method="post" action="/vhosts/{{$v.ID}}/enable" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="go">Enable</button></form>{{end}}{{end}}</div>
 </div>
-<p class="meta"><code>{{$v.ID}}</code> · {{with $v.Redirect}}Redirect {{.Code}}{{else}}PHP {{$v.PHPVersion}}{{end}} · {{if eq $v.SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{$v.Status}}">{{$v.Status}}</span>{{end}}{{if eq $v.SuspendedBy "admin"}} <span class="muted">Suspended by an admin.</span>{{end}}</p>
+<p class="meta"><code>{{$v.ID}}</code> · {{with $v.Redirect}}Redirect {{.Code}}{{else}}PHP {{$v.PHPVersion}}{{end}} · {{if eq $v.SuspendedBy "owner"}}<span class="badge suspended">disabled</span>{{else}}<span class="badge {{$v.Status}}">{{$v.Status}}</span>{{end}}{{if eq $v.SuspendedBy "admin"}} <span class="muted">Suspended by an admin.</span>{{end}}{{with $v.TempName}} · <span class="badge suspended" title="Served only at {{.}}">temporary name</span>{{end}}</p>
 
 {{with .Data.Secret}}
 {{template "one-time-password" .}}
@@ -42,7 +42,7 @@
   {{if not $v.Redirect}}
   {{if $v.TempName}}
   <h3>Temporary name <span class="badge suspended">on</span></h3>
-  <p>Served only at <a href="https://{{$v.TempName}}/" rel="noopener noreferrer"><code>{{$v.TempName}}</code></a>. {{$v.Primary}} and its aliases are not served, and get no certificate, until the temporary name is turned off.</p>
+  <p>Served only at <a href="https://{{$v.TempName}}/" rel="noopener noreferrer"><code>{{$v.TempName}}</code></a> <button type="button" class="secondary small" data-copy="{{$v.TempName}}" hidden>Copy</button>. {{$v.Primary}} and its aliases are not served, and get no certificate, until the temporary name is turned off.</p>
   {{if .Can "owner.account"}}
   <form method="post" action="/vhosts/{{$v.ID}}/tempname/off" class="inline" data-confirm="Serve {{$v.Primary}} under its own domains again? Point their DNS to this server first, or Let's Encrypt cannot issue their certificate. {{$v.TempName}} stops working.">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Use own domains</button>
