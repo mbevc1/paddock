@@ -46,7 +46,7 @@ func TestDatabasePage(t *testing.T) {
 		`3.0 GB in vhost databases<br><span class="muted">40.0 GB free of 100.0 GB</span>`,
 		`<td>10.0 a second on average since start</td>`,
 		`<code>bind-address = 127.0.0.1</code><br>`,
-		`<td>2 <span class="muted">5.0 MB</span></td>`,
+		`<td>2 <span class="muted">(5.0 MB)</span></td>`,
 		`<td>3 <span class="muted">longest 1 min</span></td>`,
 		`<td>0</td>`,
 		`mariadbd[1]: ready for connections`,
