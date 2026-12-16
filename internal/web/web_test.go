@@ -982,7 +982,8 @@ func TestVhostPageHasBreadcrumbsAndAPageHead(t *testing.T) {
 	body := vhostPage(t)
 	for _, want := range []string{
 		`<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <span aria-current="page">shop.example.com</span></nav>`,
-		`<div class="page-head">`, `<h1>shop.example.com</h1>`,
+		`<div class="page-head">`,
+		`<h1><a href="https://shop.example.com/" target="_blank" rel="noopener noreferrer">shop.example.com</a><button type="button" class="copy-icon" data-copy="shop.example.com"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhost page lacks %q", want)

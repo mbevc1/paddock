@@ -2,7 +2,7 @@
 {{$v := .Data.Vhost}}{{$p := .}}
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <span aria-current="page">{{$v.Primary}}</span></nav>
 <div class="page-head">
-  <h1>{{$v.Primary}}</h1>
+  <h1><a href="https://{{$v.Primary}}/" target="_blank" rel="noopener noreferrer">{{$v.Primary}}</a>{{template "copy-icon" $v.Primary}}</h1>
   <div class="actions">{{if not $v.Redirect}}<a class="button secondary" href="/vhosts/{{$v.ID}}/logs">Logs</a>{{end}}
     {{if .Can "vhost.manage"}}{{if eq $v.Status "active"}}<form method="post" action="/vhosts/{{$v.ID}}/disable" class="inline" data-confirm="Disable {{$v.Primary}}? {{if $v.Redirect}}It answers 503 instead of redirecting{{else}}Its site answers 503 and its PHP stops{{end}} until you enable it again.">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="warn">Disable</button></form>
