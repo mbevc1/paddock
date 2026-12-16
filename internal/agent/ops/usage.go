@@ -472,7 +472,7 @@ func checkCerts(ctx context.Context, store *state.Store, h *Host) error {
 		if c.Source == state.CertACME {
 			if managed == nil {
 				managed = map[string]MDDomain{}
-				domains, err := h.mdStatus(ctx)
+				domains, err := certDomains(ctx, store, h)
 				if err != nil {
 					h.logger().Warn("reading md-status failed", "err", err)
 				}

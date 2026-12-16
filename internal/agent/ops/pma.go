@@ -150,7 +150,7 @@ func pmaStatus(ctx context.Context, store *state.Store, h *Host) (PMAView, error
 		v.UpdatePHPMissing = php == ""
 	}
 	if p.Enabled {
-		v.Cert = pmaCert(ctx, h, p.Hostname)
+		v.Cert = pmaCert(ctx, store, h, p.Hostname)
 	}
 	return v, nil
 }
@@ -166,9 +166,9 @@ func newerRelease(current, latest string) bool {
 	return err != nil || c.Less(l)
 }
 
-func pmaCert(ctx context.Context, h *Host, hostname string) *CertStatus {
+func pmaCert(ctx context.Context, store *state.Store, h *Host, hostname string) *CertStatus {
 	out := &CertStatus{Source: state.CertACME}
-	domains, err := h.mdStatus(ctx)
+	domains, err := certDomains(ctx, store, h)
 	if err != nil {
 		h.logger().Warn("reading md-status failed", "err", err)
 		out.Error = "certificate status unavailable"
