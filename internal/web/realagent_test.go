@@ -636,7 +636,11 @@ func TestCollaboratorThroughTheAgent(t *testing.T) {
 	page := "/admin/owners/" + itoa(o.ID)
 	wantRedirect(t, admin.do("POST", page+"/users", url.Values{"username": {"bob"}, "password": {"Correct-Horse-7Battery"}}), page+"?flash=")
 	bob := mustUser(t, rh.store, "bob")
+	// No collaborator of the owner has a site yet, which is how every collaborator starts.
+	wantBody(t, admin.do("GET", page, nil).Body.String(), `action="`+page+"/users/"+itoa(bob.ID)+`/sites"`,
+		`<input type="checkbox" name="vhost" value="`+a.ID+`"> a.example.com</label>`)
 	wantRedirect(t, admin.do("POST", page+"/users/"+itoa(bob.ID)+"/sites", url.Values{"vhost": {a.ID}}), page+"?flash=")
+	wantBody(t, admin.do("GET", page, nil).Body.String(), `<input type="checkbox" name="vhost" value="`+a.ID+`" checked> a.example.com</label>`)
 
 	alice := rh.browser()
 	wantRedirect(t, alice.login("alice", ownerPassword), "/")

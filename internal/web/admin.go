@@ -360,9 +360,10 @@ type OwnerData struct {
 	LastLogins map[int64]store.LoginRecord
 	// MFARequired is whether the owner's Require MFA switch is on: every user requires it.
 	MFARequired bool
-	// Grants holds the vhost IDs granted to each collaborator, by user ID; nil when they could
-	// not be read.
-	Grants map[int64]map[string]bool
+	// Grants holds the vhost IDs granted to each collaborator, by user ID. GrantsRead is false
+	// when they could not be read, so the page offers no sites form it cannot fill in.
+	Grants     map[int64]map[string]bool
+	GrantsRead bool
 }
 
 // Granted reports whether a collaborator has a vhost.
@@ -412,6 +413,7 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 	if err := s.adminCall(r, "owner.grants", ops.OwnerIDArgs{OwnerID: oid}, &grants); err != nil {
 		s.log.Error("reading collaborator grants failed", "owner", oid, "err", err)
 	} else {
+		d.GrantsRead = true
 		d.Grants = map[int64]map[string]bool{}
 		for _, g := range grants {
 			d.Grants[g.UserID] = map[string]bool{}
