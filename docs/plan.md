@@ -1159,6 +1159,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: slice 2. A Settings page under Server, for admins only (`server.settings`), sets and clears the temporary domain, explains the dedicated domain and wildcard DNS record it needs, and lists the sites on a temporary name in place of the form while any are. A site's Domains section offers Use a temporary name once a domain is set, and while one is on names it and offers Use own domains, warning that their DNS must point here first; only the owner's primary user and admins see the buttons, and the routes refuse collaborators before the agent is asked. Vhost lists mark a site on a temporary name. Redirects get neither. Not yet run on a VM.
     - Deferred: one wildcard certificate for the temporary domain, which would keep temporary names out of Certificate Transparency logs and off the rate limit. Let's Encrypt issues wildcards only over DNS-01, so it waits for either an uploaded wildcard certificate or DNS provider integration.
     - Acceptance: on the VM, with a wildcard DNS record for the temporary domain, ticking a site serves it at its temporary name over HTTPS with a Let's Encrypt certificate while its own domains answer the catch-all; unticking serves its own domains again and requests their certificate.
+    - Done later: the Status page marks a site on a temporary name with the same pill as the vhosts list, its title naming the temporary name; `server.health` carries it.
 
 ## Phase 3: extensions
 

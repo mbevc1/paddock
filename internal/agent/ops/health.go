@@ -40,6 +40,8 @@ type VhostHealth struct {
 	FPM        UnitState         `json:"fpm,omitempty"`
 	// Redirect marks a redirect vhost, which has no units.
 	Redirect bool `json:"redirect,omitempty"`
+	// TempName is the temporary name the vhost is served at in place of its domains, if any.
+	TempName string `json:"temp_name,omitempty"`
 }
 
 // VhostCert is one vhost's certificate as the vhost lists show it, without mod_md's log.
@@ -188,7 +190,7 @@ func serverHealth(ctx context.Context, store *state.Store, h *Host) ([]VhostHeal
 			return nil, err
 		}
 		vh := VhostHealth{ID: sv.ID, OwnerID: sv.OwnerID, Primary: view.Primary, PHPVersion: sv.PHPVersion, Status: sv.Status,
-			Redirect: sv.IsRedirect()}
+			Redirect: sv.IsRedirect(), TempName: sv.TempName}
 		if vh.Cert, err = certs.status(ctx, store, sv, view.Primary); err != nil {
 			return nil, err
 		}

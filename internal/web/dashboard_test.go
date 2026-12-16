@@ -133,9 +133,12 @@ func TestStatusPageShowsOnlyProblems(t *testing.T) {
 		return []ops.VhostHealth{
 			{ID: "v00001", OwnerID: 3, Primary: "shop.example.com", Status: "active", Cert: ops.CertStatus{NotAfter: &soon}, Backend: ops.UnitActive, FPM: ops.UnitActive},
 			{ID: "v00002", OwnerID: 4, Primary: "blog.example.org", Status: "active", Cert: ops.CertStatus{NotAfter: &later}, Backend: ops.UnitActive, FPM: ops.UnitInactive},
-			{ID: "v00003", OwnerID: 3, Primary: "ok.example.com", Status: "active", Cert: ops.CertStatus{NotAfter: &later}, Backend: ops.UnitActive, FPM: ops.UnitActive},
+			{ID: "v00003", OwnerID: 3, Primary: "ok.example.com", Status: "active", Cert: ops.CertStatus{NotAfter: &later}, Backend: ops.UnitActive, FPM: ops.UnitActive,
+				TempName: "k3x9q2m7ab.staging.example.net"},
 		}, nil
 	})
+	wantBody(t, b.do("GET", "/admin/status", nil).Body.String(),
+		`<code class="muted id">v00003</code> <span class="badge suspended" title="Served only at k3x9q2m7ab.staging.example.net">temporary name</span></td>`)
 	rows := func(query string) []string {
 		t.Helper()
 		body := b.do("GET", "/admin/status"+query, nil).Body.String()
