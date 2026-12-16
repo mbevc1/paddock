@@ -24,7 +24,7 @@ func TestSettingsPageSetsLogRotation(t *testing.T) {
 	page := admin.do("GET", "/admin/settings", nil).Body.String()
 	wantBody(t, page, `<h2>Site logs</h2>`, `<form method="post" action="/admin/settings/logs" class="inline">`,
 		`<input type="number" name="keep_days" value="30" min="1" max="365" required>`,
-		`<input type="number" name="rotate_mb" value="100" min="1" max="10240" required>`)
+		`<input type="number" name="rotate_mb" value="100" min="1" max="1024" required>`)
 
 	wantRedirect(t, admin.do("POST", "/admin/settings/logs", url.Values{"keep_days": {" 14 "}, "rotate_mb": {"250"}}),
 		"/admin/settings?flash=Site+logs+are+now+kept+for+14+days+and+rotated+at+250+MB.")

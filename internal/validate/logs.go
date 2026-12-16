@@ -1,9 +1,9 @@
 package validate
 
-// Bounds of the site log rotation settings: a year of copies, and a log of 10 GB at most.
+// Bounds of the site log rotation settings: a year of copies, and a log of 1 GB at most.
 const (
 	MaxLogKeepDays = 365
-	MaxLogRotateMB = 10240
+	MaxLogRotateMB = 1024
 )
 
 // LogRotation checks how many days rotated site logs are kept and the size in MB that rotates
