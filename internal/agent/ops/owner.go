@@ -61,6 +61,14 @@ type OwnerUserArgs struct {
 	Username string `json:"username"`
 }
 
+// SessionEndArgs name the user whose panel session an admin ends: an owner's user, or an admin.
+type SessionEndArgs struct {
+	Role     string `json:"role"`
+	OwnerID  int64  `json:"owner_id,omitempty"`
+	UserID   int64  `json:"user_id"`
+	Username string `json:"username"`
+}
+
 // OwnerUserRenameArgs are the arguments of owner.user.rename.
 type OwnerUserRenameArgs struct {
 	OwnerUserArgs
@@ -169,6 +177,26 @@ func checkOwnerUser(ctx context.Context, store *state.Store, a OwnerUserArgs) er
 	return err
 }
 
+func checkSessionUser(ctx context.Context, store *state.Store, a SessionEndArgs) error {
+	switch a.Role {
+	case string(api.RoleOwner):
+		return checkOwnerUser(ctx, store, OwnerUserArgs{OwnerID: a.OwnerID, UserID: a.UserID, Username: a.Username})
+	case string(api.RoleAdmin):
+		if a.OwnerID != 0 {
+			return api.Errorf(api.CodeInvalidArgument, "an admin has no owner")
+		}
+		ad, err := store.GetAdmin(ctx, a.UserID)
+		if err != nil {
+			return err
+		}
+		if ad.Username != a.Username {
+			return api.Errorf(api.CodeNotFound, "no admin %d named %q", a.UserID, a.Username)
+		}
+		return nil
+	}
+	return api.Errorf(api.CodeInvalidArgument, "role must be owner or admin")
+}
+
 func displayName(name string) error {
 	if err := validate.DisplayName(name); err != nil {
 		return api.Errorf(api.CodeInvalidArgument, "%v", err)
@@ -255,6 +283,13 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, err
 		}
 		return nil, checkOwnerUser(ctx, store, args)
+	}})
+	r.Register(agent.Op{Name: "session.end", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[SessionEndArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		return nil, checkSessionUser(ctx, store, args)
 	}})
 	r.Register(agent.Op{Name: "owner.user.rename", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerUserRenameArgs](c)

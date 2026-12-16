@@ -9,6 +9,8 @@ import (
 
 // Session is a signed-in browser. The cookie holds the token; the store keeps its SHA-256.
 type Session struct {
+	// ID names a session in the admin list without its token hash.
+	ID        int64
 	TokenHash string
 	UserID    int64
 	CreatedAt time.Time
@@ -38,12 +40,39 @@ func (s *Store) CreateSession(ctx context.Context, se Session) error {
 
 // GetSession returns a session by token hash.
 func (s *Store) GetSession(ctx context.Context, tokenHash string) (Session, error) {
+	return scanSession(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE token_hash = ?`, tokenHash))
+}
+
+// GetSessionByID returns a session by its ID.
+func (s *Store) GetSessionByID(ctx context.Context, id int64) (Session, error) {
+	return scanSession(s.db.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE rowid = ?`, id))
+}
+
+// ListSessions returns every stored session, most recently active first; some may have expired.
+func (s *Store) ListSessions(ctx context.Context) ([]Session, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions ORDER BY last_seen DESC, rowid DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Session
+	for rows.Next() {
+		se, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, se)
+	}
+	return out, rows.Err()
+}
+
+const sessionColumns = `rowid, token_hash, user_id, created_at, last_seen, ip, user_agent, mfa_at, auth_at, csrf_token, impersonating`
+
+func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	var se Session
 	var created, seen, mfa, auth sql.NullString
 	var imp sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT token_hash, user_id, created_at, last_seen, ip, user_agent, mfa_at, auth_at,
-		csrf_token, impersonating FROM sessions WHERE token_hash = ?`, tokenHash).
-		Scan(&se.TokenHash, &se.UserID, &created, &seen, &se.IP, &se.UserAgent, &mfa, &auth, &se.CSRFToken, &imp)
+	err := row.Scan(&se.ID, &se.TokenHash, &se.UserID, &created, &seen, &se.IP, &se.UserAgent, &mfa, &auth, &se.CSRFToken, &imp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
 	}

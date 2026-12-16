@@ -13,6 +13,7 @@ var menuSections = map[string][]Tab{
 	"users": {
 		{"/admin/owners", "Owners", PermOwners},
 		{"/admin/admins", "Admins", PermServer},
+		{"/admin/sessions", "Sessions", PermServer},
 	},
 	"server": {
 		{"/admin/status", "Status", PermServer},
