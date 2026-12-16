@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="page-head"><h1>Sessions</h1></div>{{$d := .Data}}
-<p class="muted">People signed in to the panel now. A session ends after {{$d.OwnerIdle}} minutes without activity for owners and {{$d.AdminIdle}} for admins, and after {{$d.Lifetime}} hours in any case.</p>
+<p class="muted">People signed in to the panel now. A session ends after {{$d.Idle}} minutes without activity, and after {{$d.Lifetime}} hours in any case.</p>
 <form method="post" action="/admin/sessions/end">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <section class="flush">

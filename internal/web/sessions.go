@@ -16,8 +16,8 @@ const maxBrowserLen = 60
 // SessionsData is the admin list of signed-in panel users.
 type SessionsData struct {
 	Sessions []SessionRow
-	// OwnerIdle, AdminIdle and Lifetime are the session limits, in minutes and hours.
-	OwnerIdle, AdminIdle, Lifetime int
+	// Idle and Lifetime are the session limits, in minutes and hours.
+	Idle, Lifetime int
 }
 
 // SessionRow is one live panel session.
@@ -71,10 +71,10 @@ func (s *Server) sessionsPage(w http.ResponseWriter, r *http.Request) {
 		return "owner " + strconv.FormatInt(id, 10)
 	}
 	me := identityFrom(r).Session.TokenHash
-	d := SessionsData{OwnerIdle: int(ownerIdle.Minutes()), AdminIdle: int(adminIdle.Minutes()), Lifetime: int(absoluteLife.Hours())}
+	d := SessionsData{Idle: int(idleLife.Minutes()), Lifetime: int(absoluteLife.Hours())}
 	for _, se := range sessions {
 		u, ok := byID[se.UserID]
-		if !ok || s.expired(se, u) {
+		if !ok || s.expired(se) {
 			continue
 		}
 		row := SessionRow{ID: se.ID, User: u, IP: se.IP, UserAgent: se.UserAgent, Browser: se.UserAgent,
@@ -110,7 +110,7 @@ func (s *Server) endSession(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if err != nil || s.expired(se, u) {
+	if err != nil || s.expired(se) {
 		redirectFlash(w, r, back, "That session has already ended.")
 		return
 	}

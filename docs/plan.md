@@ -514,7 +514,7 @@ An owner may have several users: the primary user, with the owner's full rights,
 ### 11.3 Sessions and requests
 
 - Session token: 32 random bytes, stored as SHA-256 in `web.db`. Cookie `__Host-pd_session`, `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`.
-- Owners: 30 min idle, 12 h absolute. Admins: 20 min idle, 12 h absolute. Rotate the token on login and privilege change.
+- Owners and admins: 30 min idle, 12 h absolute, the NIST SP 800-63B (rev. 3) reauthentication limits for AAL2; an admin change also needs the admin window or a fresh code at the agent. Rotate the token on login and privilege change.
 - State-changing requests: `Origin` must equal the panel origin, plus a per-session CSRF token (form field or `X-CSRF-Token` header).
 - Rate limiting per IP (an IPv6 address counts as its /64, which one client usually holds) and per account with exponential backoff (1 s doubling to 15 min). A check of a password or code holds its IP and account until it ends, so concurrent attempts from one address or for one account wait rather than all reaching the check. A right password with a second factor still to come clears neither, so knowing the password does not reset the wait between code guesses.
 - A user may run at most 4 downloads at once. Each write moves the connection's write deadline a minute ahead, so a download whose client stops reading ends after a minute and closes the agent's file, however long a moving one takes.
