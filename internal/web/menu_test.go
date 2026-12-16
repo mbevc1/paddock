@@ -32,7 +32,7 @@ func TestAdminMenu(t *testing.T) {
 
 	body = b.do("GET", "/admin/admins", nil).Body.String()
 	wantBody(t, body, `<a href="/admin/owners" aria-current="page">Users</a>`,
-		`<nav class="tabs" aria-label="Section"><a href="/admin/owners">Owners</a><a href="/admin/admins" aria-current="page">Admins</a></nav>`)
+		`<nav class="tabs" aria-label="Section"><a href="/admin/owners">Owners</a><a href="/admin/admins" aria-current="page">Admins</a><a href="/admin/sessions">Sessions</a></nav>`)
 	if body := b.do("GET", "/admin/audit", nil).Body.String(); strings.Contains(body, `class="tabs"`) {
 		t.Error("the audit page, in no section, shows tabs")
 	}

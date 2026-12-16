@@ -158,6 +158,7 @@ func (s *Server) routes(rt *Router) {
 	s.notificationRoutes(rt)
 	s.themeRoutes(rt)
 	s.settingsRoutes(rt)
+	s.sessionRoutes(rt)
 }
 
 // Run serves HTTPS on TLSAddr and the redirect on RedirectAddr until ctx ends.

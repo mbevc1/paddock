@@ -171,6 +171,28 @@ func TestSessionsAndNotifications(t *testing.T) {
 		t.Error("kept session removed")
 	}
 
+	bob, err := s.CreateUser(ctx, "bob", RoleAdmin, 0, "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(5 * time.Minute)
+	if err := s.CreateSession(ctx, Session{TokenHash: "h3", UserID: bob.ID, CreatedAt: now, LastSeen: later, IP: "192.0.2.9",
+		UserAgent: "other", AuthAt: now, MFAAt: now, CSRFToken: "c3"}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListSessions(ctx)
+	if err != nil || len(list) != 2 || list[0].TokenHash != "h3" || list[1].TokenHash != "h2" ||
+		!list[0].LastSeen.Equal(later) || !list[0].MFAAt.Equal(now) || list[0].IP != "192.0.2.9" || list[0].ID == list[1].ID {
+		t.Fatalf("ListSessions = %+v, %v", list, err)
+	}
+	byID, err := s.GetSessionByID(ctx, list[1].ID)
+	if err != nil || byID.TokenHash != "h2" || byID.UserID != u.ID || byID.ID != list[1].ID {
+		t.Errorf("GetSessionByID = %+v, %v", byID, err)
+	}
+	if _, err := s.GetSessionByID(ctx, list[0].ID+list[1].ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetSessionByID of a missing session = %v", err)
+	}
+
 	for _, m := range []string{"one", "two", "three"} {
 		if _, err := s.AddNotification(ctx, u.ID, "info", m); err != nil {
 			t.Fatal(err)

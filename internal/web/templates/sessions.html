@@ -1,0 +1,25 @@
+{{define "content"}}
+<div class="page-head"><h1>Sessions</h1></div>{{$d := .Data}}
+<p class="muted">People signed in to the panel now. A session ends after {{$d.OwnerIdle}} minutes without activity for owners and {{$d.AdminIdle}} for admins, and after {{$d.Lifetime}} hours in any case.</p>
+<form method="post" action="/admin/sessions/end">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<section class="flush">
+<table>
+  <thead><tr><th>User</th><th class="wide-only">From</th><th>Signed in</th><th>Last active</th>{{if $.Can "server.view"}}<th></th>{{end}}</tr></thead>
+  <tbody>
+  {{range $d.Sessions}}<tr>
+    <td>{{.User.Username}}{{if .Current}} <span class="muted">(this session)</span>{{end}}
+      {{if eq .User.Role "admin"}}<span class="badge">admin</span>{{else}}<span class="muted">of <a href="/admin/owners/{{.User.OwnerID}}">{{.OwnerName}}</a></span>{{end}}
+      {{if .MFAPending}} <span class="badge warn">MFA pending</span>{{end}}
+      {{with .ActingAs}} <span class="badge suspended">acting as {{.}}</span>{{end}}</td>
+    <td class="wide-only">{{.IP}}<br><span class="muted" title="{{.UserAgent}}">{{.Browser}}</span></td>
+    <td>{{time .SignedIn}}</td>
+    <td>{{time .LastActive}}</td>
+    {{if $.Can "server.view"}}<td>{{if not .Current}}<button type="submit" name="sid" value="{{.ID}}" class="danger" data-confirm="Sign {{.User.Username}} out of this session?">End</button>{{end}}</td>{{end}}
+  </tr>{{else}}<tr><td colspan="5" class="muted">Nobody is signed in.</td></tr>{{end}}
+  </tbody>
+</table>
+</section>
+{{if and $d.Sessions (not $.Unlocked)}}<p><label>Authenticator code, to end a session <input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="123456" autocomplete="one-time-code"></label></p>{{end}}
+</form>
+{{end}}
