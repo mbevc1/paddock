@@ -174,10 +174,20 @@ func TestParseMDStatus(t *testing.T) {
 	   "cert":{"rsa":{"valid":{"from":"Tue, 17 Nov 2026 10:00:00 GMT","until":"Mon, 15 Feb 2027 10:00:00 GMT"}},
 	           "secp256r1":{"valid":{"until":"Sun, 14 Feb 2027 10:00:00 GMT"}}}},
 	  {"name":"new.example.com","state":1,
-	   "renewal":{"errors":3,"next-run":"Tue, 01 Dec 2026 10:00:00 GMT","last":{"status":"error","problem":"urn:ietf:params:acme:error:dns"},
+	   "renewal":{"errors":3,"next-run":"Tue, 01 Dec 2026 10:00:00 GMT","last":{"status":22,"problem":"urn:ietf:params:acme:error:dns"},
 	              "log":{"entries":[{"when":"Mon, 30 Nov 2026 10:00:00 GMT","type":"message-errored","detail":"DNS problem: NXDOMAIN"},"junk"]}}},
 	  {"name":"staged.example.com","state":1,
-	   "renewal":{"finished":true,"last-run":"Thu, 19 Nov 2026 19:34:36 GMT","last":{"status":0}}}]}`
+	   "renewal":{"finished":true,"last-run":"Thu, 19 Nov 2026 19:34:36 GMT","last":{"status":0}}},
+	  {"name":"retrying.example.com","state":1,
+	   "renewal":{"errors":2,"last":{"status":0,"activity":"Monitoring challenge status for retrying.example.com"},
+	              "log":{"entries":[
+	                {"when":"Wed, 16 Dec 2026 10:05:00 GMT","type":"starting"},
+	                {"when":"Wed, 16 Dec 2026 10:01:00 GMT","type":"message-error","status":"errored","detail":"notify command failed"},
+	                {"when":"Wed, 16 Dec 2026 10:00:00 GMT","type":"renewal-error","status":"urn:ietf:params:acme:error:unauthorized","detail":"domain authorization failed"},
+	                {"when":"Wed, 16 Dec 2026 09:00:00 GMT","type":"renewal-error","status":"urn:ietf:params:acme:error:dns","detail":"older failure"}]}}},
+	  {"name":"retrying-nolog.example.com","state":1,"renewal":{"errors":1,"last":{"status":0}}},
+	  {"name":"progress.example.com","state":1,"renewal":{"errors":0,"last":{"status":0,"detail":"Setting up challenge"}}},
+	  {"name":"described.example.com","state":1,"renewal":{"errors":1,"last":{"status":70007,"status-description":"The timeout specified has expired"}}}]}`
 	got, err := parseMDStatus([]byte(body))
 	if err != nil {
 		t.Fatal(err)
@@ -187,6 +197,14 @@ func TestParseMDStatus(t *testing.T) {
 		{Name: "new.example.com", State: "1", Error: "urn:ietf:params:acme:error:dns", NextRun: "Tue, 01 Dec 2026 10:00:00 GMT", Errors: 3,
 			Log: []MDLogEntry{{When: "Mon, 30 Nov 2026 10:00:00 GMT", Type: "message-errored", Detail: "DNS problem: NXDOMAIN"}}},
 		{Name: "staged.example.com", State: "1", Staged: true, RenewalRun: "Thu, 19 Nov 2026 19:34:36 GMT"},
+		{Name: "retrying.example.com", State: "1", Error: "urn:ietf:params:acme:error:unauthorized", Errors: 2, Log: []MDLogEntry{
+			{When: "Wed, 16 Dec 2026 10:05:00 GMT", Type: "starting"},
+			{When: "Wed, 16 Dec 2026 10:01:00 GMT", Type: "message-error", Status: "errored", Detail: "notify command failed"},
+			{When: "Wed, 16 Dec 2026 10:00:00 GMT", Type: "renewal-error", Status: "urn:ietf:params:acme:error:unauthorized", Detail: "domain authorization failed"},
+			{When: "Wed, 16 Dec 2026 09:00:00 GMT", Type: "renewal-error", Status: "urn:ietf:params:acme:error:dns", Detail: "older failure"}}},
+		{Name: "retrying-nolog.example.com", State: "1", Error: "1 failed attempt, retrying", Errors: 1},
+		{Name: "progress.example.com", State: "1"},
+		{Name: "described.example.com", State: "1", Error: "The timeout specified has expired", Errors: 1},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("parseMDStatus:\n got %+v\nwant %+v", got, want)
@@ -199,7 +217,7 @@ func TestParseMDStatus(t *testing.T) {
 		_, _ = w.Write([]byte(body))
 	}))
 	defer srv.Close()
-	if domains, err := fetchMDStatus(context.Background(), srv.Client(), srv.URL); err != nil || len(domains) != 3 {
+	if domains, err := fetchMDStatus(context.Background(), srv.Client(), srv.URL); err != nil || len(domains) != len(want) {
 		t.Errorf("fetchMDStatus = %v, %v", domains, err)
 	}
 }

@@ -496,9 +496,6 @@ func checkCerts(ctx context.Context, store *state.Store, h *Host) error {
 		// A staged certificate is one mod_md obtained in the end; the agent activates it.
 		if md.Errors > 0 && !md.Staged {
 			detail := md.Error
-			if detail == "" {
-				detail = fmt.Sprintf("%d failed attempts", md.Errors)
-			}
 			if r := []rune(detail); len(r) > maxCertError {
 				detail = string(r[:maxCertError]) + "…"
 			}

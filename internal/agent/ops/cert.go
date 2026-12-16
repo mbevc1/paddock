@@ -48,8 +48,10 @@ type CertStatus struct {
 
 // MDLogEntry is one step of a renewal as mod_md records it.
 type MDLogEntry struct {
-	When   string `json:"when"`
-	Type   string `json:"type"`
+	When string `json:"when"`
+	Type string `json:"type"`
+	// Status is the ACME problem of a failed step, when mod_md recorded one.
+	Status string `json:"status,omitempty"`
 	Detail string `json:"detail"`
 }
 
@@ -391,16 +393,45 @@ func parseMDStatus(body []byte) ([]MDDomain, error) {
 				d.Errors = int(n)
 			}
 			d.Log = mdLog(renewal["log"])
-			if last, ok := renewal["last"].(map[string]any); ok {
-				d.Error = str(last["problem"])
-				if d.Error == "" {
-					d.Error = str(last["detail"])
-				}
-			}
+			d.Error = renewalError(renewal["last"], d)
 		}
 		out = append(out, d)
 	}
 	return out, nil
+}
+
+// renewalError is why a domain's certificate could not be obtained, empty when nothing failed.
+// mod_md clears the last result's problem whenever it retries, and resets errors only when a
+// renewal succeeds, so a retry in progress is reported from the last failure in the log.
+func renewalError(last any, d MDDomain) string {
+	if m, ok := last.(map[string]any); ok {
+		if status, _ := m["status"].(float64); status != 0 {
+			for _, k := range []string{"problem", "detail", "status-description"} {
+				if e := str(m[k]); e != "" {
+					return e
+				}
+			}
+			return fmt.Sprintf("failed with status %v", status)
+		}
+	}
+	if d.Errors == 0 || d.Staged {
+		return ""
+	}
+	for _, e := range d.Log {
+		if e.Type != "renewal-error" {
+			continue
+		}
+		if e.Status != "" {
+			return e.Status
+		}
+		if e.Detail != "" {
+			return e.Detail
+		}
+	}
+	if d.Errors == 1 {
+		return "1 failed attempt, retrying"
+	}
+	return fmt.Sprintf("%d failed attempts, retrying", d.Errors)
 }
 
 // certUntil finds the earliest valid.until below a cert object, which mod_md nests either
@@ -444,7 +475,7 @@ func mdLog(v any) []MDLogEntry {
 	var out []MDLogEntry
 	for _, e := range list {
 		if m, ok := e.(map[string]any); ok {
-			out = append(out, MDLogEntry{When: str(m["when"]), Type: str(m["type"]), Detail: str(m["detail"])})
+			out = append(out, MDLogEntry{When: str(m["when"]), Type: str(m["type"]), Status: str(m["status"]), Detail: str(m["detail"])})
 		}
 	}
 	return out
