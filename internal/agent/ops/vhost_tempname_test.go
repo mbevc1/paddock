@@ -77,6 +77,11 @@ func TestTempNameOnAndOff(t *testing.T) {
 	if err := web.Call(ctx, "cert.summary", owner, "", VhostListArgs{}, &certs); err != nil || len(certs) != 1 || certs[0].Cert.State != "renewing" {
 		t.Errorf("cert.summary = %+v, %v; want the temporary name's certificate", certs, err)
 	}
+	var health []VhostHealth
+	if err := web.Call(ctx, "server.health", &api.Actor{UserID: 1, Role: api.RoleAdmin}, "", struct{}{}, &health); err != nil || len(health) != 1 ||
+		health[0].TempName != sv.TempName || health[0].Cert.State != "renewing" {
+		t.Errorf("server.health = %+v, %v; want the temporary name and its certificate", health, err)
+	}
 	logPath := filepath.Join(t.TempDir(), "error_log")
 	e.host.FrontErrorLog = logPath
 	lines := []string{
