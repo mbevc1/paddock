@@ -48,7 +48,7 @@ func TestCollaboratorIsRefusedOwnerWidePages(t *testing.T) {
 		{"GET", "/vhosts/new"}, {"POST", "/vhosts"}, {"GET", "/sftp"}, {"POST", "/sftp/library/create"},
 		{"POST", "/vhosts/v00006/delete"}, {"POST", "/vhosts/v00006/access"},
 		{"POST", "/vhosts/v00006/access/delete"}, {"POST", "/vhosts/v00006/access/password"},
-		{"POST", "/vhosts/v00006/library"}, {"POST", "/vhosts/v00006/storage/on"}, {"POST", "/vhosts/v00006/storage/off"},
+		{"POST", "/vhosts/v00006/library"}, {"POST", "/vhosts/v00006/storage/on"}, {"POST", "/vhosts/v00006/storage/off"}, {"POST", "/vhosts/v00006/tempname/on"}, {"POST", "/vhosts/v00006/tempname/off"},
 	} {
 		if rec := bob.do(r.method, r.path, url.Values{}); rec.Code != http.StatusNotFound {
 			t.Errorf("collaborator %s %s = %d, want 404", r.method, r.path, rec.Code)

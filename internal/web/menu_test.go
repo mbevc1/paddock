@@ -25,7 +25,7 @@ func TestAdminMenu(t *testing.T) {
 		}
 	}
 	wantBody(t, body,
-		`<nav class="tabs" aria-label="Section"><a href="/admin/status">Status</a><a href="/admin/php" aria-current="page">PHP</a><a href="/admin/database">Database</a><a href="/admin/phpmyadmin">phpMyAdmin</a><a href="/admin/backups">Backups</a></nav>`,
+		`<nav class="tabs" aria-label="Section"><a href="/admin/status">Status</a><a href="/admin/php" aria-current="page">PHP</a><a href="/admin/database">Database</a><a href="/admin/phpmyadmin">phpMyAdmin</a><a href="/admin/backups">Backups</a><a href="/admin/settings">Settings</a></nav>`,
 		`<a class="bell" href="/notifications" title="Notifications">`,
 		`<span class="visually-hidden">Notifications</span> <span id="unread" data-stream="/notifications/stream">`,
 	)

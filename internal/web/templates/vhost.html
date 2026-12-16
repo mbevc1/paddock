@@ -39,6 +39,23 @@
     <button type="submit">Save aliases</button>
   </form>
   {{else}}<p>Aliases: {{join $v.Aliases ", "}}</p>{{end}}
+  {{if not $v.Redirect}}
+  {{if $v.TempName}}
+  <h3>Temporary name <span class="badge suspended">on</span></h3>
+  <p>Served only at <a href="https://{{$v.TempName}}/" rel="noopener noreferrer">{{$v.TempName}}</a>. {{$v.Primary}} and its aliases are not served, and get no certificate, until the temporary name is turned off.</p>
+  {{if .Can "owner.account"}}
+  <form method="post" action="/vhosts/{{$v.ID}}/tempname/off" class="inline" data-confirm="Serve {{$v.Primary}} under its own domains again? Point their DNS to this server first, or Let's Encrypt cannot issue their certificate. {{$v.TempName}} stops working.">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Use own domains</button>
+  </form>
+  {{end}}
+  {{else if and .Data.TempDomain (.Can "owner.account")}}
+  <h3>Temporary name</h3>
+  <p class="muted">Not ready to point {{$v.Primary}} here yet? Serve the site at a random name under <code>{{.Data.TempDomain}}</code> instead, with its own certificate. The name appears in public certificate logs within minutes, and {{$v.Primary}} is not served until you turn it off.</p>
+  <form method="post" action="/vhosts/{{$v.ID}}/tempname/on" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary">Use a temporary name</button>
+  </form>
+  {{end}}
+  {{end}}
 </section>
 
 {{if not $v.Redirect}}

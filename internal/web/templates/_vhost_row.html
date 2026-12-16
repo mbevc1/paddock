@@ -57,7 +57,7 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
 <table>
   <thead><tr><th>Domain</th>{{if $t.Owner}}<th class="wide-only">Owner</th>{{end}}<th class="wide-only">PHP</th><th>Status</th><th class="wide-only">Certificate</th><th class="wide-only">Backups</th><th></th></tr></thead>
   <tbody>
-  {{range $v := $t.Vhosts}}<tr{{with (index $t.Backups $v.ID).Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code>{{if $t.Owner}}<span class="narrow-only"><br><small>{{template "vhost-owner" (vhostOwner $t $v)}}</small></span>{{end}}</td>
+  {{range $v := $t.Vhosts}}<tr{{with (index $t.Backups $v.ID).Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code>{{with $v.TempName}} <span class="badge suspended" title="Served only at {{.}}">temporary name</span>{{end}}{{if $t.Owner}}<span class="narrow-only"><br><small>{{template "vhost-owner" (vhostOwner $t $v)}}</small></span>{{end}}</td>
     {{if $t.Owner}}<td class="wide-only">{{template "vhost-owner" (vhostOwner $t $v)}}</td>{{end}}
     <td class="wide-only">{{template "vhost-php" $v}}</td>
     <td>{{template "vhost-status" $v}}{{with $t.Certs}}<span class="narrow-only"><br>{{template "cert-pill" (certCell $p $v.ID (index . $v.ID) "cert ")}}</span>{{end}}{{with $t.Backups}}<span class="narrow-only"><br>{{template "backup-badge" (index . $v.ID)}}</span>{{end}}</td>
