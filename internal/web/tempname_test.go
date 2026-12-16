@@ -45,7 +45,7 @@ func TestSettingsPageSetsTheTempDomain(t *testing.T) {
 
 	sites = []ops.VhostView{{ID: "v00001", Primary: "shop.example.com", TempName: "k3x9q2m7ab.staging.example.net"}}
 	page = admin.do("GET", "/admin/settings", nil).Body.String()
-	wantBody(t, page, `<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted">k3x9q2m7ab.staging.example.net</code>`)
+	wantBody(t, page, `<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted">k3x9q2m7ab.staging.example.net</code><button type="button" class="copy-icon" data-copy="k3x9q2m7ab.staging.example.net"`)
 	if strings.Contains(page, `action="/admin/settings/tempdomain"`) {
 		t.Error("the domain can be changed while a site uses it")
 	}
