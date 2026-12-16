@@ -7,7 +7,7 @@
   {{if $d.TempDomain}}<p>Temporary names are made under <code>{{$d.TempDomain}}</code>.</p>{{end}}
   {{with $d.TempSites}}
   <p>These sites are on a temporary name, so the domain cannot change until they turn it off:</p>
-  <ul class="items">{{range .}}<li><a href="/vhosts/{{.ID}}">{{template "domain" .Primary}}</a> <code class="muted">{{.TempName}}</code></li>{{end}}</ul>
+  <ul class="items">{{range .}}<li><a href="/vhosts/{{.ID}}">{{template "domain" .Primary}}</a> <code class="muted">{{.TempName}}</code>{{template "copy-icon" .TempName}}</li>{{end}}</ul>
   {{end}}
   {{if and (not $d.TempSites) ($.Can "server.settings")}}
   <form method="post" action="/admin/settings/tempdomain" class="inline">
