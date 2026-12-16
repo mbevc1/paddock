@@ -8,17 +8,42 @@ import (
 	"slices"
 	"time"
 
+	"github.com/mbevc1/paddock/internal/agent"
+	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/validate"
 )
 
-// Site log rotation: each log is rotated once a day, or sooner at logRotateBytes, its copy is
-// compressed once nothing has written to it for logSettle, and kept for logKeep.
+// Site log rotation: each log is rotated once a day, or sooner at the size an admin set, its
+// copy is compressed once nothing has written to it for logSettle, and kept for the days an
+// admin set.
 const (
 	LogRotateInterval = 10 * time.Minute
-	logRotateBytes    = 100 << 20
 	logSettle         = 5 * time.Minute
-	logKeep           = 30 * 24 * time.Hour
 )
+
+// LogRotationView is how the agent rotates site logs; logrotation.set takes the same fields.
+type LogRotationView struct {
+	KeepDays int `json:"keep_days"`
+	RotateMB int `json:"rotate_mb"`
+}
+
+func registerLogRotation(r *agent.Registry, store *state.Store) {
+	r.Register(agent.Op{Name: "logrotation.get", Class: agent.ClassOwner, Collab: agent.CollabAny, Read: true, Handler: func(ctx context.Context, _ *agent.Call) (any, error) {
+		lr, err := store.LogRotation(ctx)
+		return LogRotationView{KeepDays: lr.KeepDays, RotateMB: lr.RotateMB}, err
+	}})
+	r.Register(agent.Op{Name: "logrotation.set", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[LogRotationView](c)
+		if err != nil {
+			return nil, err
+		}
+		if err := validate.LogRotation(args.KeepDays, args.RotateMB); err != nil {
+			return nil, api.Errorf(api.CodeInvalidArgument, "%v", err)
+		}
+		return nil, store.SetLogRotation(ctx, state.LogRotation{KeepDays: args.KeepDays, RotateMB: args.RotateMB})
+	}})
+}
 
 // siteLogs are the logs the backend Apache, PHP-FPM and PHP write in a vhost's logs folder.
 var siteLogs = func() []string {
@@ -34,6 +59,11 @@ var siteLogs = func() []string {
 // Apache and PHP-FPM reopen theirs; PHP opens its error log for each message. Compressing and
 // deleting old copies runs after, outside the agent's lock.
 func RotateSiteLogs(ctx context.Context, store *state.Store, h *Host) error {
+	lr, err := store.LogRotation(ctx)
+	if err != nil {
+		return err
+	}
+	keep, rotateBytes := time.Duration(lr.KeepDays)*24*time.Hour, int64(lr.RotateMB)<<20
 	vhosts, err := store.ListVhosts(ctx, 0)
 	if err != nil {
 		return err
@@ -43,20 +73,20 @@ func RotateSiteLogs(ctx context.Context, store *state.Store, h *Host) error {
 		if sv.IsRedirect() || (sv.Status != state.VhostActive && sv.Status != state.VhostSuspended) {
 			continue
 		}
-		if err := rotateSite(ctx, store, h, sv); err != nil {
+		if err := rotateSite(ctx, store, h, sv, rotateBytes); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", sv.ID, err))
 		}
-		if err := h.FS.TidyLogs(BaseWWW, sv.ID, sv.UID, h.now(), siteLogs, logSettle, logKeep); err != nil {
+		if err := h.FS.TidyLogs(BaseWWW, sv.ID, sv.UID, h.now(), siteLogs, logSettle, keep); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", sv.ID, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func rotateSite(ctx context.Context, store *state.Store, h *Host, sv state.Vhost) error {
+func rotateSite(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, rotateBytes int64) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	rotated, err := h.FS.RotateLogs(BaseWWW, sv.ID, sv.UID, h.now(), siteLogs, logRotateBytes)
+	rotated, err := h.FS.RotateLogs(BaseWWW, sv.ID, sv.UID, h.now(), siteLogs, rotateBytes)
 	if len(rotated) == 0 {
 		return err
 	}

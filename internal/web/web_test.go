@@ -685,6 +685,9 @@ func adminOverviewHarness(t *testing.T) (*harness, *browser) {
 		return []ops.OwnerView{{ID: 3, Name: "Acme Ltd"}, {ID: 4, Name: "Blue Fox"}}, nil
 	})
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.2", "8.3"}, nil })
+	h.agent.on("logrotation.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.LogRotationView{KeepDays: 30, RotateMB: 100}, nil
+	})
 	b := h.browser()
 	wantRedirect(t, b.login("root-admin", ownerPassword), "/dashboard")
 	return h, b

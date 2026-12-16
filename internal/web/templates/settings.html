@@ -19,4 +19,17 @@
   </form>
   {{end}}
 </section>
+<section>
+  <h2>Site logs</h2>{{$lr := $d.LogRotation}}
+  <p>Each site's access, error, PHP error and PHP-FPM logs are rotated once a day, or sooner when one reaches the size below. Rotated copies are compressed and deleted the given number of days after their last write. They count toward the site's disk space.</p>
+  {{if $.Can "server.settings"}}
+  <form method="post" action="/admin/settings/logs" class="inline">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Keep for (days) <input type="number" name="keep_days" value="{{$lr.KeepDays}}" min="1" max="{{$d.MaxKeepDays}}" required></label>
+    <label>Rotate at (MB) <input type="number" name="rotate_mb" value="{{$lr.RotateMB}}" min="1" max="{{$d.MaxRotateMB}}" required></label>
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    <button type="submit">Save</button>
+  </form>
+  {{end}}
+</section>
 {{end}}
