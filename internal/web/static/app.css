@@ -165,6 +165,12 @@ nav.pager a.step:hover { background: var(--accent-soft); }
 nav.pager .step[aria-disabled=true] { color: var(--muted); opacity: .45; }
 nav.pager .step svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 button.small, .button.small, input.small { padding: .15rem .6rem; font-size: .88rem; }
+button.copy-icon { background: none; border: 0; color: var(--muted); padding: .15rem .25rem; margin-left: .15rem; line-height: 0; vertical-align: middle; border-radius: 4px; }
+button.copy-icon:hover { color: var(--accent); background: var(--accent-soft); filter: none; }
+button.copy-icon svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+button.copy-icon .i-check, button.copy-icon.copied .i-copy { display: none; }
+button.copy-icon.copied .i-check { display: inline; }
+button.copy-icon.copied { color: var(--ok); }
 /* Paired toggles such as Suspend and Resume take one width, so the buttons beside them line up row to row. */
 button.small.warn, button.small.go { min-width: 6em; }
 

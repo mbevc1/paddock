@@ -96,7 +96,7 @@ func TestVhostPageTempNameSwitch(t *testing.T) {
 	detail = siteDetail("k3x9q2m7ab.staging.example.net")
 	page = b.do("GET", "/vhosts/v00001", nil).Body.String()
 	wantBody(t, page, `<h3>Temporary name <span class="badge suspended">on</span></h3>`,
-		`Served only at <a href="https://k3x9q2m7ab.staging.example.net/" rel="noopener noreferrer"><code>k3x9q2m7ab.staging.example.net</code></a> <button type="button" class="secondary small" data-copy="k3x9q2m7ab.staging.example.net" hidden>Copy</button>.`,
+		`Served only at <a href="https://k3x9q2m7ab.staging.example.net/" rel="noopener noreferrer"><code>k3x9q2m7ab.staging.example.net</code></a><button type="button" class="copy-icon" data-copy="k3x9q2m7ab.staging.example.net" title="Copy" aria-label="Copy k3x9q2m7ab.staging.example.net" hidden>`,
 		` · <span class="badge suspended" title="Served only at k3x9q2m7ab.staging.example.net">temporary name</span></p>`,
 		`<form method="post" action="/vhosts/v00001/tempname/off" class="inline" data-confirm="Serve shop.example.com under its own domains again?`)
 

@@ -33,6 +33,12 @@ if (navigator.clipboard) {
     button.hidden = false;
     button.addEventListener("click", function () {
       navigator.clipboard.writeText(button.getAttribute("data-copy")).then(function () {
+        if (button.classList.contains("copy-icon")) {
+          button.classList.add("copied");
+          button.title = "Copied";
+          setTimeout(function () { button.classList.remove("copied"); button.title = "Copy"; }, 1500);
+          return;
+        }
         button.textContent = "Copied";
         setTimeout(function () { button.textContent = label; }, 1500);
       });
