@@ -110,6 +110,29 @@ func (f *HostFS) Mkdir(base, rel string, mode fs.FileMode, uid, gid int) error {
 	return r.Chmod(rel, mode)
 }
 
+// EnsureDir creates base/rel with the given mode and owner, and leaves an existing directory
+// as it is: a mount point's owner and mode would change the mounted directory instead.
+func (f *HostFS) EnsureDir(base, rel string, mode fs.FileMode, uid, gid int) error {
+	if err := checkRel(rel); err != nil {
+		return err
+	}
+	r, err := f.open(base)
+	if err != nil {
+		return err
+	}
+	fi, err := r.Lstat(rel)
+	_ = r.Close()
+	switch {
+	case err == nil && fi.IsDir():
+		return nil
+	case err == nil:
+		return fmt.Errorf("%w: %s/%s is not a directory", validate.ErrInvalid, base, rel)
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return f.Mkdir(base, rel, mode, uid, gid)
+}
+
 // EnsureBase creates an allowed base directory, owned by root, if it is missing.
 func (f *HostFS) EnsureBase(base string, mode fs.FileMode) error {
 	if !allowedBases[base] {

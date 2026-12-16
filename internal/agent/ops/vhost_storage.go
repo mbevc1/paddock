@@ -121,7 +121,7 @@ func applyStorage(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, 
 		return h.FS.RemoveTree(BaseMailSpool, id)
 	})
 
-	if err := h.FS.Mkdir(BaseWWW, id, 0o700, sv.UID, sv.UID); err != nil {
+	if err := h.FS.Mkdir(BaseWWW, id, siteDirMode, 0, sv.UID); err != nil {
 		return h.applyFailed("creating "+BaseWWW+"/"+id, err)
 	}
 	undo.add(func(context.Context) error { return h.FS.RemoveTree(BaseWWW, id) })
@@ -164,7 +164,7 @@ func applyStorage(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, 
 		return h.applyFailed("creating the jail", err)
 	}
 	undo.add(func(context.Context) error { return h.FS.RemoveTree(BaseJail, id) })
-	if err := h.FS.Mkdir(BaseJail, id+"/"+v.Primary(), 0o755, 0, 0); err != nil {
+	if err := h.FS.EnsureDir(BaseJail, id+"/"+v.Primary(), 0o755, 0, 0); err != nil {
 		return h.applyFailed("creating the jail", err)
 	}
 

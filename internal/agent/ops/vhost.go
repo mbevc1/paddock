@@ -282,6 +282,10 @@ var vhostSubdirs = []struct {
 	mode fs.FileMode
 }{{"public", 0o750}, {"private", 0o700}, {"logs", 0o700}, {"tmp", 0o700}, {"sessions", 0o700}, {DumpsDir, 0o700}, {TransferDir, 0o700}}
 
+// siteDirMode is the mode of /srv/www/<vhost>, which root owns and the vhost's group may read,
+// so the vhost user cannot remove or rename the folders in it.
+const siteDirMode fs.FileMode = 0o750
+
 // storageSubdirs are the folders of a redirect vhost's private space.
 var storageSubdirs = []struct {
 	name string
@@ -418,7 +422,7 @@ func applyVhost(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, v 
 		return h.FS.RemoveTree(BaseMailSpool, id)
 	})
 
-	if err := h.FS.Mkdir(BaseWWW, id, 0o700, sv.UID, sv.UID); err != nil {
+	if err := h.FS.Mkdir(BaseWWW, id, siteDirMode, 0, sv.UID); err != nil {
 		return h.applyFailed("creating "+BaseWWW+"/"+id, err)
 	}
 	undo.add(func(context.Context) error { return h.FS.RemoveTree(BaseWWW, id) })
@@ -482,7 +486,7 @@ func applyVhost(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, v 
 		return h.applyFailed("creating the jail", err)
 	}
 	undo.add(func(context.Context) error { return h.FS.RemoveTree(BaseJail, id) })
-	if err := h.FS.Mkdir(BaseJail, id+"/"+v.Primary(), 0o755, 0, 0); err != nil {
+	if err := h.FS.EnsureDir(BaseJail, id+"/"+v.Primary(), 0o755, 0, 0); err != nil {
 		return h.applyFailed("creating the jail", err)
 	}
 
