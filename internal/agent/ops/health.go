@@ -144,6 +144,15 @@ func (h *Host) certLookup(ctx context.Context) certLookup {
 }
 
 // status is the certificate of sv, whose primary domain is primary.
+// certName is mod_md's name for a vhost's certificate: its temporary name while one is set,
+// else its primary domain.
+func certName(sv state.Vhost, primary string) string {
+	if sv.TempName != "" {
+		return sv.TempName
+	}
+	return primary
+}
+
 func (l certLookup) status(ctx context.Context, store *state.Store, sv state.Vhost, primary string) (CertStatus, error) {
 	c, err := store.GetCert(ctx, sv.N)
 	if err != nil {
@@ -156,7 +165,7 @@ func (l certLookup) status(ctx context.Context, store *state.Store, sv state.Vho
 	if c.Source == state.CertACME {
 		if l.err != nil {
 			out.Error = "certificate status unavailable"
-		} else if d, ok := l.byName[primary]; ok {
+		} else if d, ok := l.byName[certName(sv, primary)]; ok {
 			out.State, out.Error = d.State, d.Error
 			if !d.NotAfter.IsZero() {
 				out.NotAfter = &d.NotAfter

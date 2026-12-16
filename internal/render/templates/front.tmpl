@@ -54,6 +54,9 @@
     RedirectMatch {{.Redirect.Code}} ^ "{{.Redirect.URL}}"
 {{- end}}
 {{- else}}
+{{- if .Temporary}}
+    Header always set X-Robots-Tag "noindex, nofollow, noarchive"
+{{- end}}
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto https
     ProxyPass        /.paddock-errors/ !

@@ -204,6 +204,9 @@ func uploadCert(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 	if err != nil {
 		return nil, err
 	}
+	if sv.TempName != "" {
+		return nil, api.Errorf(api.CodeConflict, "vhost %s is on its temporary name; turn that off first", sv.ID)
+	}
 	bundle, err := validate.CertificateBundle(args.ChainPEM, args.KeyPEM, append([]string{v.Primary()}, v.Aliases()...), h.now())
 	if err != nil {
 		return nil, api.Errorf(api.CodeInvalidArgument, "%v", err)
@@ -316,7 +319,7 @@ func certStatus(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 		return out, nil
 	}
 	for _, d := range domains {
-		if d.Name != v.Primary() {
+		if d.Name != v.ServedNames()[0] {
 			continue
 		}
 		out.State, out.Error = d.State, d.Error

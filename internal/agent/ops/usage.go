@@ -484,7 +484,7 @@ func checkCerts(ctx context.Context, store *state.Store, h *Host) error {
 			if err != nil {
 				return err
 			}
-			md = managed[v.Primary()]
+			md = managed[v.ServedNames()[0]]
 			notAfter = md.NotAfter
 		}
 		if !notAfter.IsZero() && notAfter.Sub(now) <= CertWarnWindow {

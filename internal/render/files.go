@@ -178,6 +178,11 @@ func Front(v Vhost, opts FrontOptions) (File, error) {
 	data["Suspended"] = opts.Suspended
 	data["CertFile"], data["KeyFile"] = CertPaths(v)
 	data["AllowHTTP"] = v.allowHTTP
+	data["Temporary"] = v.temp != ""
+	if v.temp != "" {
+		data["Primary"], data["Aliases"], data["Domains"] = v.temp, []string{}, []string{v.temp}
+		data["TLS"], data["AllowHTTP"] = string(TLSACME), false
+	}
 	data["Redirect"] = nil
 	if r := v.redirect; r != nil {
 		data["Redirect"] = map[string]any{"URL": r.url, "Code": r.code, "KeepPath": r.keepPath}

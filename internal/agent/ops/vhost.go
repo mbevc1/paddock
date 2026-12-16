@@ -71,6 +71,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerVhostHTTPSRedirect(r, store, h)
 	registerVhostRedirect(r, store, h)
 	registerVhostStorage(r, store, h)
+	registerTempNames(r, store, h)
 	registerCron(r, store, h)
 	registerTransfer(r, store, h)
 	registerBackups(r, store, h)
@@ -122,14 +123,19 @@ func loadVhost(ctx context.Context, store *state.Store, actor *api.Actor, vhostI
 	return v, err
 }
 
-// notPanelHost refuses the panel's hostname among a vhost's domains.
-func (h *Host) notPanelHost(primary string, aliases []string) error {
-	if h.PanelHost == "" {
-		return nil
+// notReserved refuses, among a vhost's domains, the panel's hostname and the temporary domain
+// with every name below it, which only temporary names may use.
+func (h *Host) notReserved(ctx context.Context, store *state.Store, primary string, aliases []string) error {
+	temp, err := store.TempDomain(ctx)
+	if err != nil {
+		return err
 	}
 	for _, d := range append([]string{primary}, aliases...) {
-		if d == h.PanelHost {
+		if h.PanelHost != "" && d == h.PanelHost {
 			return api.Errorf(api.CodeInvalidArgument, "%s is the panel's hostname", d)
+		}
+		if temp != "" && (d == temp || strings.HasSuffix(d, "."+temp)) {
+			return api.Errorf(api.CodeInvalidArgument, "%s is reserved for temporary names", d)
 		}
 	}
 	return nil
@@ -233,6 +239,9 @@ func renderInputs(v state.Vhost, primary string, aliases []string, l state.Limit
 	if rv, err = rv.WithAllowHTTP(v.AllowHTTP); err != nil {
 		return render.Vhost{}, render.Limits{}, err
 	}
+	if rv, err = rv.WithTempName(v.TempName); err != nil {
+		return render.Vhost{}, render.Limits{}, err
+	}
 	rl, err := render.NewLimits(v.OwnerID, l.MemoryMaxMB, l.CPUQuotaPct, l.TasksMax)
 	return rv, rl, err
 }
@@ -303,7 +312,7 @@ func createVhostAs(ctx context.Context, store *state.Store, h *Host, actor *api.
 	if err != nil {
 		return "", err
 	}
-	if err := h.notPanelHost(primary, aliases); err != nil {
+	if err := h.notReserved(ctx, store, primary, aliases); err != nil {
 		return "", err
 	}
 	limits, err := store.GetLimits(ctx, args.OwnerID)

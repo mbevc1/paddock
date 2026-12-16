@@ -492,6 +492,11 @@ func enablePMA(ctx context.Context, store *state.Store, h *Host, args PMAEnableA
 	if hostname == panelHost || hostname == h.PanelHost {
 		return api.Errorf(api.CodeInvalidArgument, "phpMyAdmin needs a hostname of its own, not the panel's")
 	}
+	if temp, err := store.TempDomain(ctx); err != nil {
+		return err
+	} else if temp != "" && (hostname == temp || strings.HasSuffix(hostname, "."+temp)) {
+		return api.Errorf(api.CodeInvalidArgument, "%s is reserved for temporary names", hostname)
+	}
 	p, err := store.GetPMA(ctx)
 	if err != nil {
 		return err

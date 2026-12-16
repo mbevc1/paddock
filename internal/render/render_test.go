@@ -119,6 +119,12 @@ func goldenFiles(t *testing.T) map[string]File {
 	files["front-http-acme"] = must(Front(plain, FrontOptions{TLS: TLSACME}))
 	files["front-http-upload"] = must(Front(plain, FrontOptions{TLS: TLSUpload}))
 	files["front-http-suspended"] = must(Front(plain, FrontOptions{TLS: TLSACME, Suspended: true}))
+	temp, err := plain.WithTempName("k3x9q2m7.staging.example.net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["front-temp"] = must(Front(temp, FrontOptions{TLS: TLSUpload}))
+	files["front-temp-suspended"] = must(Front(temp, FrontOptions{TLS: TLSACME, Suspended: true}))
 	if string(libDropIns[0].Data) != string(dropIns[0].Data) {
 		t.Error("the library reached the backend Apache's sandbox")
 	}
@@ -544,5 +550,33 @@ func TestOwnerAccountFiles(t *testing.T) {
 	}
 	if _, err := OwnerUserSliceDropIn(Limits{}); !errors.Is(err, ErrUnvalidated) {
 		t.Errorf("unvalidated limits: %v", err)
+	}
+}
+
+func TestTempName(t *testing.T) {
+	v, _ := reference(t)
+	temp, err := v.WithTempName("K3X9Q2M7.staging.example.net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := temp.ServedNames(); !slices.Equal(got, []string{"k3x9q2m7.staging.example.net"}) {
+		t.Errorf("ServedNames = %q", got)
+	}
+	if temp.Primary() != v.Primary() || temp.JailDir() != v.JailDir() {
+		t.Errorf("the temporary name moved the primary domain or the jail: %s, %s", temp.Primary(), temp.JailDir())
+	}
+	back, err := temp.WithTempName("")
+	if err != nil || !slices.Equal(back.ServedNames(), append([]string{v.Primary()}, v.Aliases()...)) {
+		t.Errorf("cleared ServedNames = %q, %v", back.ServedNames(), err)
+	}
+	if _, err := v.WithTempName("not a domain"); !errors.Is(err, validate.ErrInvalid) {
+		t.Errorf("an invalid name = %v", err)
+	}
+	r, err := NewRedirectVhost(13, 3, "old.example.com", nil, "https://new.example.com/", 301, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.WithTempName("r1.staging.example.net"); !errors.Is(err, validate.ErrInvalid) {
+		t.Errorf("a redirect took a temporary name: %v", err)
 	}
 }

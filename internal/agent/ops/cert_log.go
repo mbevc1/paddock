@@ -41,7 +41,7 @@ func registerCertLog(r *agent.Registry, store *state.Store, h *Host) {
 		if path == "" {
 			path = frontErrorLog
 		}
-		lines, err := mdLogLines(path, append([]string{v.Primary()}, v.Aliases()...))
+		lines, err := mdLogLines(path, v.ServedNames())
 		if err != nil {
 			return nil, h.applyFailed("reading the front error log", err)
 		}
