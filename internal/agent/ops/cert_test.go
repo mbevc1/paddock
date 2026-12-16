@@ -194,7 +194,7 @@ func TestParseMDStatus(t *testing.T) {
 	}
 	want := []MDDomain{
 		{Name: "shop.example.com", State: "certificate(rsa) is valid", NotAfter: time.Date(2027, 2, 14, 10, 0, 0, 0, time.UTC)},
-		{Name: "new.example.com", State: "1", Error: "urn:ietf:params:acme:error:dns", NextRun: "Tue, 01 Dec 2026 10:00:00 GMT", Errors: 3,
+		{Name: "new.example.com", State: "1", Error: "urn:ietf:params:acme:error:dns", LastFailed: true, NextRun: "Tue, 01 Dec 2026 10:00:00 GMT", Errors: 3,
 			Log: []MDLogEntry{{When: "Mon, 30 Nov 2026 10:00:00 GMT", Type: "message-errored", Detail: "DNS problem: NXDOMAIN"}}},
 		{Name: "staged.example.com", State: "1", Staged: true, RenewalRun: "Thu, 19 Nov 2026 19:34:36 GMT"},
 		{Name: "retrying.example.com", State: "1", Error: "urn:ietf:params:acme:error:unauthorized", Errors: 2, Log: []MDLogEntry{
@@ -204,7 +204,7 @@ func TestParseMDStatus(t *testing.T) {
 			{When: "Wed, 16 Dec 2026 09:00:00 GMT", Type: "renewal-error", Status: "urn:ietf:params:acme:error:dns", Detail: "older failure"}}},
 		{Name: "retrying-nolog.example.com", State: "1", Error: "1 failed attempt, retrying", Errors: 1},
 		{Name: "progress.example.com", State: "1"},
-		{Name: "described.example.com", State: "1", Error: "The timeout specified has expired", Errors: 1},
+		{Name: "described.example.com", State: "1", Error: "The timeout specified has expired", LastFailed: true, Errors: 1},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("parseMDStatus:\n got %+v\nwant %+v", got, want)

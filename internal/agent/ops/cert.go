@@ -71,6 +71,8 @@ type MDDomain struct {
 	State    string
 	NotAfter time.Time
 	Error    string
+	// LastFailed is whether Error comes from the last renewal run's own failure.
+	LastFailed bool
 	// Staged is a finished renewal whose certificate waits for the front Apache to reload.
 	Staged bool
 	// RenewalRun identifies the renewal, so each one is activated once.
@@ -314,7 +316,7 @@ func certStatus(ctx context.Context, store *state.Store, h *Host, actor *api.Act
 	if err != nil {
 		return nil, err
 	}
-	domains, err := h.mdStatus(ctx)
+	domains, err := certDomains(ctx, store, h)
 	if err != nil {
 		h.logger().Warn("reading md-status failed", "err", err)
 		out.Error = "certificate status unavailable"
@@ -393,7 +395,7 @@ func parseMDStatus(body []byte) ([]MDDomain, error) {
 				d.Errors = int(n)
 			}
 			d.Log = mdLog(renewal["log"])
-			d.Error = renewalError(renewal["last"], d)
+			d.Error, d.LastFailed = renewalError(renewal["last"], d)
 		}
 		out = append(out, d)
 	}
@@ -403,35 +405,36 @@ func parseMDStatus(body []byte) ([]MDDomain, error) {
 // renewalError is why a domain's certificate could not be obtained, empty when nothing failed.
 // mod_md clears the last result's problem whenever it retries, and resets errors only when a
 // renewal succeeds, so a retry in progress is reported from the last failure in the log.
-func renewalError(last any, d MDDomain) string {
+// It also reports whether the error is the last run's own.
+func renewalError(last any, d MDDomain) (string, bool) {
 	if m, ok := last.(map[string]any); ok {
 		if status, _ := m["status"].(float64); status != 0 {
 			for _, k := range []string{"problem", "detail", "status-description"} {
 				if e := str(m[k]); e != "" {
-					return e
+					return e, true
 				}
 			}
-			return fmt.Sprintf("failed with status %v", status)
+			return fmt.Sprintf("failed with status %v", status), true
 		}
 	}
 	if d.Errors == 0 || d.Staged {
-		return ""
+		return "", false
 	}
 	for _, e := range d.Log {
 		if e.Type != "renewal-error" {
 			continue
 		}
 		if e.Status != "" {
-			return e.Status
+			return e.Status, false
 		}
 		if e.Detail != "" {
-			return e.Detail
+			return e.Detail, false
 		}
 	}
 	if d.Errors == 1 {
-		return "1 failed attempt, retrying"
+		return "1 failed attempt, retrying", false
 	}
-	return fmt.Sprintf("%d failed attempts, retrying", d.Errors)
+	return fmt.Sprintf("%d failed attempts, retrying", d.Errors), false
 }
 
 // certUntil finds the earliest valid.until below a cert object, which mod_md nests either

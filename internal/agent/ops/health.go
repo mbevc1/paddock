@@ -111,7 +111,7 @@ func certSummary(ctx context.Context, store *state.Store, h *Host, owner int64) 
 	if err != nil {
 		return nil, err
 	}
-	certs := h.certLookup(ctx)
+	certs := h.certLookup(ctx, store)
 	out := make([]VhostCert, 0, len(vhosts))
 	for _, sv := range vhosts {
 		view, err := vhostView(ctx, store, sv)
@@ -133,8 +133,8 @@ type certLookup struct {
 	err    error
 }
 
-func (h *Host) certLookup(ctx context.Context) certLookup {
-	md, err := h.mdStatus(ctx)
+func (h *Host) certLookup(ctx context.Context, store *state.Store) certLookup {
+	md, err := certDomains(ctx, store, h)
 	if err != nil {
 		h.logger().Warn("reading md-status failed", "err", err)
 	}
@@ -182,7 +182,7 @@ func serverHealth(ctx context.Context, store *state.Store, h *Host) ([]VhostHeal
 	if err != nil {
 		return nil, err
 	}
-	certs := h.certLookup(ctx)
+	certs := h.certLookup(ctx, store)
 	out := make([]VhostHealth, 0, len(vhosts))
 	for _, sv := range vhosts {
 		view, err := vhostView(ctx, store, sv)
