@@ -36,7 +36,7 @@ func TestSettingsPageSetsTheTempDomain(t *testing.T) {
 	domain = "staging.example.net"
 	page = admin.do("GET", "/admin/settings", nil).Body.String()
 	wantBody(t, page, `<span class="badge active">on</span>`, `Temporary names are made under <code>staging.example.net</code>.`,
-		`<input name="domain" value="staging.example.net"`, `<input type="hidden" name="action" value="clear">`)
+		`<input name="domain" value="staging.example.net"`, `<button type="submit" name="action" value="clear" class="danger" formnovalidate data-confirm="Turn temporary names off?`)
 	wantRedirect(t, admin.do("POST", "/admin/settings/tempdomain", url.Values{"action": {"clear"}, "domain": {"staging.example.net"}}),
 		"/admin/settings?flash=Temporary+names+are+off.")
 	if want := []string{`{"domain":"Staging.example.net"}`, `{"domain":""}`}; !slices.Equal(sent, want) {
@@ -96,7 +96,7 @@ func TestVhostPageTempNameSwitch(t *testing.T) {
 	detail = siteDetail("k3x9q2m7ab.staging.example.net")
 	page = b.do("GET", "/vhosts/v00001", nil).Body.String()
 	wantBody(t, page, `<h3>Temporary name <span class="badge suspended">on</span></h3>`,
-		`Served only at <a href="https://k3x9q2m7ab.staging.example.net/" rel="noopener noreferrer">k3x9q2m7ab.staging.example.net</a>.`,
+		`Served only at <a href="https://k3x9q2m7ab.staging.example.net/" rel="noopener noreferrer"><code>k3x9q2m7ab.staging.example.net</code></a>.`,
 		`<form method="post" action="/vhosts/v00001/tempname/off" class="inline" data-confirm="Serve shop.example.com under its own domains again?`)
 
 	var sent []string

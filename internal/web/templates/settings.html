@@ -15,14 +15,8 @@
     <label>Temporary domain <input name="domain" value="{{$d.TempDomain}}" placeholder="staging.example.net" required maxlength="253" autocomplete="off"></label>
     {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
     <button type="submit">Save</button>
+    {{if $d.TempDomain}}<button type="submit" name="action" value="clear" class="danger" formnovalidate data-confirm="Turn temporary names off? Owners can no longer give a site one.">Turn off</button>{{end}}
   </form>
-  {{if $d.TempDomain}}
-  <form method="post" action="/admin/settings/tempdomain" class="inline" data-confirm="Turn temporary names off? Owners can no longer give a site one.">
-    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="clear">
-    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-    <button type="submit" class="danger">Turn off</button>
-  </form>
-  {{end}}
   {{end}}
 </section>
 {{end}}
