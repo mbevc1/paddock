@@ -1,0 +1,22 @@
+{{define "content"}}
+{{$d := .Data}}
+<h1>Settings</h1>
+<section>
+  <h2>Temporary names{{if $d.TempDomain}} <span class="badge active">on</span>{{else}} <span class="badge">off</span>{{end}}</h2>
+  <p>Owners can serve a site at a random name under this domain, such as <code>k3x9q2m7ab.{{with $d.TempDomain}}{{.}}{{else}}staging.example.net{{end}}</code>, while its own domains still point elsewhere. Use a registered domain kept for this alone, with a wildcard DNS record (<code>*.</code> and the domain) pointing to this server: names under a domain real sites use would share its Let's Encrypt limit, its cookies and its reputation. No vhost can use this domain or a name under it.</p>
+  {{if $d.TempDomain}}<p>Temporary names are made under <code>{{$d.TempDomain}}</code>.</p>{{end}}
+  {{with $d.TempSites}}
+  <p>These sites are on a temporary name, so the domain cannot change until they turn it off:</p>
+  <ul class="items">{{range .}}<li><a href="/vhosts/{{.ID}}">{{template "domain" .Primary}}</a> <code class="muted">{{.TempName}}</code></li>{{end}}</ul>
+  {{end}}
+  {{if and (not $d.TempSites) ($.Can "server.settings")}}
+  <form method="post" action="/admin/settings/tempdomain" class="inline">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Temporary domain <input name="domain" value="{{$d.TempDomain}}" placeholder="staging.example.net" required maxlength="253" autocomplete="off"></label>
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    <button type="submit">Save</button>
+    {{if $d.TempDomain}}<button type="submit" name="action" value="clear" class="danger" formnovalidate data-confirm="Turn temporary names off? Owners can no longer give a site one.">Turn off</button>{{end}}
+  </form>
+  {{end}}
+</section>
+{{end}}

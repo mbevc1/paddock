@@ -20,6 +20,7 @@ var menuSections = map[string][]Tab{
 		{"/admin/database", "Database", PermDatabase},
 		{"/admin/phpmyadmin", "phpMyAdmin", PermPMA},
 		{"/admin/backups", "Backups", PermBackups},
+		{"/admin/settings", "Settings", PermSettings},
 	},
 }
 

@@ -26,6 +26,7 @@ const (
 	PermServer      Permission = "server.view"
 	PermAudit       Permission = "audit.view"
 	PermImpersonate Permission = "impersonate"
+	PermSettings    Permission = "server.settings"
 	// PermAccount covers what is the whole owner's rather than one vhost's: creating and
 	// deleting vhosts, a vhost's SFTP account, the library, and the owner's SFTP account.
 	// Collaborators lack it.
@@ -37,7 +38,7 @@ var ownerPermissions = []Permission{PermSelf, PermVhosts, PermDatabases, PermAcc
 var grants = map[api.Role]map[Permission]bool{
 	api.RoleOwner: set(ownerPermissions...),
 	// Admins manage owners' resources by impersonating them, so the agent sees the owner.
-	api.RoleAdmin: set(append(ownerPermissions, PermOwners, PermPHP, PermPMA, PermBackups, PermDatabase, PermServer, PermAudit, PermImpersonate)...),
+	api.RoleAdmin: set(append(ownerPermissions, PermOwners, PermPHP, PermPMA, PermBackups, PermDatabase, PermServer, PermAudit, PermImpersonate, PermSettings)...),
 }
 
 func set(ps ...Permission) map[Permission]bool {

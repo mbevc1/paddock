@@ -53,6 +53,8 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/php/settings", Perm: PermVhosts, Handler: s.setPHPSettings})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/library", Perm: PermAccount, Handler: s.setVhostLibrary})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/redirect", Perm: PermVhosts, Handler: s.setRedirect})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/tempname/on", Perm: PermAccount, Handler: s.setTempName(true)})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/tempname/off", Perm: PermAccount, Handler: s.setTempName(false)})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/storage/on", Perm: PermAccount, Handler: s.setStorage(true)})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/storage/off", Perm: PermAccount, StepUp: true, Handler: s.setStorage(false)})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/https-redirect", Perm: PermVhosts, Handler: s.setHTTPSRedirect})
@@ -640,6 +642,13 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		s.log.Warn("reading the certificate status failed", "vhost", d.ID, "err", err)
 	}
 	data.CertLabel, data.CertClass, _ = certPill(data.Vhost.Cert, s.now())
+	if d.Redirect == nil {
+		var temp ops.TempDomainView
+		if err := s.agentCall(r, "tempdomain.get", struct{}{}, &temp); err != nil {
+			s.log.Warn("reading the temporary domain failed", "err", err)
+		}
+		data.TempDomain = temp.Domain
+	}
 	if d.Redirect != nil && !d.Storage {
 		return data, true
 	}
@@ -714,6 +723,8 @@ type VhostPageData struct {
 	// remote access would reach nothing yet.
 	DBRemoteEditable bool
 	NoListen         bool
+	// TempDomain is the domain temporary names are made under, empty when none is set.
+	TempDomain string
 	// SSHHost is where SFTP clients connect: the panel's hostname, which names this server.
 	SSHHost  string
 	HostKeys []ops.HostKeyView
@@ -838,6 +849,21 @@ func (s *Server) setRedirect(w http.ResponseWriter, r *http.Request) {
 func (s *Server) setStorage(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.startJob(w, r, "vhost.storage.set", ops.VhostStorageArgs{VhostID: r.PathValue("id"), On: on}, vhostPath(r), vhostPath(r))
+	}
+}
+
+// setTempName serves a site at a temporary name, or under its own domains again.
+func (s *Server) setTempName(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := s.agentCall(r, "vhost.tempname.set", ops.VhostTempNameArgs{VhostID: r.PathValue("id"), On: on}, nil); err != nil {
+			s.agentFailed(w, r, vhostPath(r), err)
+			return
+		}
+		msg := "The site is served at its temporary name; its certificate arrives within a few minutes."
+		if !on {
+			msg = "The site is served under its own domains again; their certificate arrives within a few minutes."
+		}
+		redirectFlash(w, r, vhostPath(r), msg)
 	}
 }
 
