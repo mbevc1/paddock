@@ -377,3 +377,27 @@ func TestAdminGrantsSitesToACollaborator(t *testing.T) {
 		t.Errorf("sites for the primary user: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 }
+
+// Collaborators start with no sites, so the first grant needs the sites form while no
+// collaborator of the owner has any.
+func TestSitesFormWhenNoCollaboratorHasSites(t *testing.T) {
+	h, admin, _ := ownerUsersHarness(t, false)
+	h.user("alice", store.RoleOwner, 3)
+	bob := h.user("bob", store.RoleOwner, 3)
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{{ID: "v00001", OwnerID: 3, Primary: "a.example.com"}}, nil
+	})
+	h.agent.on("owner.grants", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.UserGrants{}, nil })
+	page := admin.do("GET", "/admin/owners/3", nil).Body.String()
+	wantBody(t, page, fmt.Sprintf(`action="/admin/owners/3/users/%d/sites"`, bob.ID),
+		`<input type="checkbox" name="vhost" value="v00001"> a.example.com</label>`)
+
+	h.agent.on("owner.grants", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeInternal, "internal error")
+	})
+	page = admin.do("GET", "/admin/owners/3", nil).Body.String()
+	if strings.Contains(page, `/sites"`) {
+		t.Error("the sites form shows grants that could not be read")
+	}
+	wantBody(t, page, `Collaborators' sites could not be read`)
+}
