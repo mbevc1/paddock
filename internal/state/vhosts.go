@@ -53,6 +53,9 @@ type Vhost struct {
 	// Storage gives a redirect vhost its private file space: a Linux user, a private/ folder
 	// and an SFTP jail, with nothing served.
 	Storage bool
+	// TempName is a site's temporary name under the server's temporary domain, which the front
+	// serves instead of the site's domains while it is set.
+	TempName string
 }
 
 // Redirect is where a redirect vhost sends its visitors.
@@ -233,20 +236,20 @@ func (s *Store) Domains(ctx context.Context, n int) ([]Domain, error) {
 }
 
 const vhostColumns = `n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s,
-	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http, storage`
+	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http, storage, temp_name`
 
 func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var v Vhost
 	var created, kind string
-	var php, suspendedBy, redirectURL sql.NullString
+	var php, suspendedBy, redirectURL, tempName sql.NullString
 	var redirectCode sql.NullInt64
 	var keepPath bool
 	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &php, &v.Status, &created,
 		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library,
-		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP, &v.Storage); err != nil {
+		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP, &v.Storage, &tempName); err != nil {
 		return Vhost{}, err
 	}
-	v.PHPVersion, v.SuspendedBy = php.String, suspendedBy.String
+	v.PHPVersion, v.SuspendedBy, v.TempName = php.String, suspendedBy.String, tempName.String
 	if kind == "redirect" {
 		v.Redirect = &Redirect{URL: redirectURL.String, Code: int(redirectCode.Int64), KeepPath: keepPath}
 	}
@@ -347,6 +350,43 @@ func (s *Store) SetVhostLibrary(ctx context.Context, n int, on bool) error {
 func (s *Store) SetVhostAllowHTTP(ctx context.Context, n int, on bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET allow_http = ? WHERE n = ? AND kind = 'site'`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("site %d", n))
+}
+
+// SetVhostTempName sets a site's temporary name, or clears it when name is empty. A name
+// another vhost has is ErrConflict.
+func (s *Store) SetVhostTempName(ctx context.Context, n int, name string) error {
+	var v any
+	if name != "" {
+		v = name
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET temp_name = ? WHERE n = ? AND kind = 'site'`, v, n)
+	if isConstraint(err) {
+		return fmt.Errorf("%w: temporary name %s is taken", ErrConflict, name)
+	}
+	return affectedOne(res, err, fmt.Sprintf("site %d", n))
+}
+
+// TempDomain returns the domain temporary names are made under, or "" when none is set.
+func (s *Store) TempDomain(ctx context.Context) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, `SELECT name FROM temp_domain WHERE id = 1`).Scan(&name)
+	return name, err
+}
+
+// SetTempDomain sets the domain temporary names are made under; "" clears it. It refuses, with
+// ErrConflict, while any site has a temporary name.
+func (s *Store) SetTempDomain(ctx context.Context, name string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var inUse int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM vhosts WHERE temp_name IS NOT NULL`).Scan(&inUse); err != nil {
+			return err
+		}
+		if inUse > 0 {
+			return fmt.Errorf("%w: %d sites use a temporary name", ErrConflict, inUse)
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE temp_domain SET name = ? WHERE id = 1`, name)
+		return err
+	})
 }
 
 // SetVhostStorage records whether a redirect vhost has its private file space.

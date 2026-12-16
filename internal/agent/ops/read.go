@@ -30,6 +30,8 @@ type VhostView struct {
 	Redirect *RedirectView `json:"redirect,omitempty"`
 	// Storage is set on a redirect vhost whose private space is on.
 	Storage bool `json:"storage,omitempty"`
+	// TempName is the temporary name a site is served under instead of its domains.
+	TempName string `json:"temp_name,omitempty"`
 }
 
 // DBServerCheck is what an admin needs to do to the database server: UpgradeNeeded means its
@@ -175,7 +177,7 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 		return VhostView{}, err
 	}
 	v := VhostView{ID: sv.ID, OwnerID: sv.OwnerID, PHPVersion: sv.PHPVersion, Status: sv.Status, SuspendedBy: sv.SuspendedBy,
-		Aliases: []string{}, CreatedAt: sv.CreatedAt}
+		Aliases: []string{}, CreatedAt: sv.CreatedAt, TempName: sv.TempName}
 	if r := sv.Redirect; r != nil {
 		v.Redirect = &RedirectView{URL: r.URL, Code: r.Code, KeepPath: r.KeepPath}
 		v.Storage = sv.Storage
@@ -433,7 +435,7 @@ func updateAliases(ctx context.Context, store *state.Store, h *Host, actor *api.
 	if err != nil {
 		return err
 	}
-	if err := h.notPanelHost(primary, aliases); err != nil {
+	if err := h.notReserved(ctx, store, primary, aliases); err != nil {
 		return err
 	}
 	v, err := aliasedVhost(ctx, store, sv, primary, aliases)

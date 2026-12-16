@@ -1,0 +1,19 @@
+# path: /etc/httpd/conf.d/paddock-v00012.conf
+<MDomain k3x9q2m7.staging.example.net>
+    MDRequireHttps permanent
+</MDomain>
+
+<VirtualHost *:80>
+    ServerName k3x9q2m7.staging.example.net
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName k3x9q2m7.staging.example.net
+    SSLEngine on
+    Header always set X-Robots-Tag "noindex, nofollow, noarchive"
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto https
+    ProxyPass        /.paddock-errors/ !
+    ProxyPass        / http://127.64.0.12:81/ timeout=310
+    ProxyPassReverse / http://127.64.0.12:81/
+</VirtualHost>

@@ -688,3 +688,65 @@ func TestDefaultOwnerLimits(t *testing.T) {
 		t.Errorf("partly saved defaults = %+v, %v; want %+v", got, err, want)
 	}
 }
+
+func TestTempNames(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTemp(t)
+	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := s.TempDomain(ctx); err != nil || d != "" {
+		t.Fatalf("TempDomain = %q, %v; want none", d, err)
+	}
+	if err := s.SetTempDomain(ctx, "staging.example.net"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.CreateVhost(ctx, o.ID, "8.3", "a.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.CreateVhost(ctx, o.ID, "8.3", "b.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetVhostTempName(ctx, a.N, "k3x9.staging.example.net"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetVhostTempName(ctx, b.N, "k3x9.staging.example.net"); !errors.Is(err, ErrConflict) {
+		t.Errorf("a second site took the same temporary name: %v", err)
+	}
+	if v, err := s.GetVhost(ctx, a.N); err != nil || v.TempName != "k3x9.staging.example.net" {
+		t.Errorf("GetVhost = %+v, %v", v, err)
+	}
+	if v, err := s.VhostByDomain(ctx, "k3x9.staging.example.net"); err != nil || v.N != a.N {
+		t.Errorf("VhostByDomain(temporary name) = %+v, %v", v, err)
+	}
+	if err := s.SetTempDomain(ctx, ""); !errors.Is(err, ErrConflict) {
+		t.Errorf("the temporary domain was cleared while a site used it: %v", err)
+	}
+
+	r, err := s.CreateRedirectVhost(ctx, o.ID, Redirect{URL: "https://example.org/", Code: 301}, "r.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetVhostTempName(ctx, r.N, "r1.staging.example.net"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a redirect took a temporary name: %v", err)
+	}
+
+	if err := s.SetVhostTempName(ctx, a.N, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.GetVhost(ctx, a.N); err != nil || v.TempName != "" {
+		t.Errorf("cleared = %+v, %v", v, err)
+	}
+	if _, err := s.VhostByDomain(ctx, "k3x9.staging.example.net"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a released name still finds a vhost: %v", err)
+	}
+	if err := s.SetTempDomain(ctx, ""); err != nil {
+		t.Errorf("clearing an unused temporary domain: %v", err)
+	}
+}

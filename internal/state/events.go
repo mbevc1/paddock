@@ -122,7 +122,8 @@ func (s *Store) SetQuotaState(ctx context.Context, ownerID int64, q QuotaState) 
 // VhostByDomain returns the vhost that serves a domain.
 func (s *Store) VhostByDomain(ctx context.Context, name string) (Vhost, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT vhost_n FROM domains WHERE name = ?`, name).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT vhost_n FROM domains WHERE name = ?
+		UNION ALL SELECT n FROM vhosts WHERE temp_name = ?`, name, name).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Vhost{}, ErrNotFound
 	}

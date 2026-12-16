@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -91,6 +92,8 @@ type Vhost struct {
 	// storage gives a redirect vhost its private file space, which JailMount, UserSliceDropIn
 	// and AuthorizedKeys render.
 	storage bool
+	// temp is a site's temporary name, which the front serves instead of its domains.
+	temp string
 }
 
 type redirect struct {
@@ -282,6 +285,39 @@ func (v Vhost) WithStorage(on bool) (Vhost, error) {
 	}
 	v.storage = on
 	return v, nil
+}
+
+// WithTempName makes the front serve a site under name alone, with a Let's Encrypt certificate
+// for it, or under its own domains again when name is empty.
+func (v Vhost) WithTempName(name string) (Vhost, error) {
+	if err := v.built(); err != nil {
+		return Vhost{}, err
+	}
+	if name == "" {
+		v.temp = ""
+		return v, nil
+	}
+	if v.redirect != nil {
+		return Vhost{}, fmt.Errorf("%w: %s is a redirect vhost, which has nothing to stage", validate.ErrInvalid, v.id)
+	}
+	d, err := validate.Domain(name)
+	if err != nil {
+		return Vhost{}, err
+	}
+	v.temp = d
+	return v, nil
+}
+
+// TempName returns the site's temporary name, or "".
+func (v Vhost) TempName() string { return v.temp }
+
+// ServedNames returns the names the front answers: the temporary name alone while one is set,
+// else the primary domain and the aliases. The first is mod_md's name for the certificate.
+func (v Vhost) ServedNames() []string {
+	if v.temp != "" {
+		return []string{v.temp}
+	}
+	return slices.Clone(v.domains)
 }
 
 // validFiles refuses a vhost without a Linux user and files: a redirect without its private
