@@ -48,7 +48,7 @@ func TestSessionsPageListsAndEndsSessions(t *testing.T) {
 	wantBody(t, page, `<a href="/admin/sessions" aria-current="page">Sessions</a>`,
 		`root-admin <span class="muted">(this session)</span>`, `<span class="badge">admin</span>`,
 		`alice`, `<span class="muted">of <a href="/admin/owners/3">Acme Ltd</a></span>`,
-		`A session ends after 30 minutes without activity for owners and 20 for admins, and after 12 hours in any case.`,
+		`A session ends after 30 minutes without activity, and after 12 hours in any case.`,
 		`<span class="badge warn">MFA pending</span>`, `<span class="badge suspended">acting as Blue Fox</span>`,
 		`<span class="muted" title="`+strings.Repeat("Mozilla/5.0 ", 10)+`">`+strings.Repeat("Mozilla/5.0 ", 5)+`…</span>`)
 	if strings.Contains(page, "198.51.100.7") {

@@ -23,8 +23,7 @@ import (
 // Session settings (§11.3).
 const (
 	cookieName      = "__Host-pd_session"
-	ownerIdle       = 30 * time.Minute
-	adminIdle       = 20 * time.Minute
+	idleLife        = 30 * time.Minute
 	absoluteLife    = 12 * time.Hour
 	stepUpWindow    = 5 * time.Minute
 	touchInterval   = time.Minute
@@ -217,7 +216,7 @@ func (s *Server) loadIdentity(r *http.Request, touch bool) (*Identity, error) {
 		return nil, err
 	}
 	now := s.now()
-	if s.expired(se, u) {
+	if s.expired(se) {
 		return nil, s.store.DeleteSession(ctx, hash)
 	}
 	if touch && now.Sub(se.LastSeen) > touchInterval {
@@ -229,13 +228,9 @@ func (s *Server) loadIdentity(r *http.Request, touch bool) (*Identity, error) {
 	return newIdentity(se, u), nil
 }
 
-func (s *Server) expired(se store.Session, u store.User) bool {
-	idle := ownerIdle
-	if u.Role == store.RoleAdmin {
-		idle = adminIdle
-	}
+func (s *Server) expired(se store.Session) bool {
 	now := s.now()
-	return now.Sub(se.LastSeen) > idle || now.Sub(se.CreatedAt) > absoluteLife
+	return now.Sub(se.LastSeen) > idleLife || now.Sub(se.CreatedAt) > absoluteLife
 }
 
 // sessionLive reports whether the session a stream was opened with is still one guard would
@@ -255,7 +250,7 @@ func (s *Server) sessionLive(ctx context.Context, opened store.Session) (bool, e
 	if err != nil {
 		return false, err
 	}
-	return se.UserID == opened.UserID && se.Impersonating == opened.Impersonating && !u.Disabled && !s.expired(se, u), nil
+	return se.UserID == opened.UserID && se.Impersonating == opened.Impersonating && !u.Disabled && !s.expired(se), nil
 }
 
 var stateChanging = map[string]bool{http.MethodPost: true, http.MethodPut: true, http.MethodPatch: true, http.MethodDelete: true}

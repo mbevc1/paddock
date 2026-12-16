@@ -85,7 +85,7 @@ func TestStreamSessionExpires(t *testing.T) {
 	if live, err := h.srv.sessionLive(ctx, se); err != nil || !live {
 		t.Fatalf("fresh session: %v %v", live, err)
 	}
-	h.now = h.now.Add(ownerIdle + time.Second)
+	h.now = h.now.Add(idleLife + time.Second)
 	if live, err := h.srv.sessionLive(ctx, se); err != nil || live {
 		t.Errorf("idle session: %v %v", live, err)
 	}
@@ -101,7 +101,7 @@ func TestNotificationStreamDoesNotKeepTheSessionAlive(t *testing.T) {
 	b.login("alice", ownerPassword)
 	h.srv.notifyCheck, h.srv.notifyFor = time.Hour, time.Millisecond
 	signedIn := h.now
-	h.now = h.now.Add(ownerIdle - time.Minute)
+	h.now = h.now.Add(idleLife - time.Minute)
 	streamFor(t, b)
 	se, err := h.store.GetSession(ctx, hashToken(b.cookie))
 	if err != nil {
