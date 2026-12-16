@@ -79,6 +79,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	go ops.PMACleanupLoop(ctx, store, host, ops.PMACleanupInterval, log)
 	go ops.BackupPlanLoop(ctx, store, host, ops.BackupPlanInterval, log)
 	go ops.SlowLogLoop(ctx, host, ops.SlowLogInterval, log)
+	go ops.LogRotateLoop(ctx, store, host, ops.LogRotateInterval, log)
 
 	l, err := agent.Listen(*socket, gid)
 	if err != nil {
