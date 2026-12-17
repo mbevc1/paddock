@@ -58,6 +58,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/storage/on", Perm: PermAccount, Handler: s.setStorage(true)})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/storage/off", Perm: PermAccount, StepUp: true, Handler: s.setStorage(false)})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/https-redirect", Perm: PermVhosts, Handler: s.setHTTPSRedirect})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/mail", Perm: PermSettings, Handler: s.setVhostMail})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/delete", Perm: PermAccount, StepUp: true, Handler: s.deleteVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/disable", Perm: PermVhosts, Handler: s.disableVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/enable", Perm: PermVhosts, Handler: s.enableVhost})
@@ -637,7 +638,8 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 		return VhostPageData{}, false
 	}
 	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds,
-		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir, PHPLimitsEditable: phpLimitsEditable(identityFrom(r)), DBRemoteEditable: phpLimitsEditable(identityFrom(r))}
+		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir, PHPLimitsEditable: phpLimitsEditable(identityFrom(r)), DBRemoteEditable: phpLimitsEditable(identityFrom(r)),
+		MailEditable: phpLimitsEditable(identityFrom(r))}
 	if err := s.agentCall(r, "cert.status", ops.VhostIDArgs{VhostID: d.ID}, &data.Vhost.Cert); err != nil {
 		s.log.Warn("reading the certificate status failed", "vhost", d.ID, "err", err)
 	}
@@ -668,6 +670,12 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 	}
 	if d.Redirect != nil {
 		return data, true
+	}
+	if data.MailEditable {
+		var relay ops.MailRelayView
+		if err := s.agentCall(r, "mail.relay.get", struct{}{}, &relay); err == nil {
+			data.NoRelay = relay.Host == ""
+		}
 	}
 	if data.DBRemoteEditable {
 		var listen ops.DBListenView
@@ -723,6 +731,10 @@ type VhostPageData struct {
 	// remote access would reach nothing yet.
 	DBRemoteEditable bool
 	NoListen         bool
+	// MailEditable is set for the same admin, the only one who turns a site's mail on or off.
+	// NoRelay says, for that admin, that no mail relay is set, so messages would wait.
+	MailEditable bool
+	NoRelay      bool
 	// TempDomain is the domain temporary names are made under, empty when none is set.
 	TempDomain string
 	// SSHHost is where SFTP clients connect: the panel's hostname, which names this server.
@@ -877,6 +889,24 @@ func (s *Server) setHTTPSRedirect(w http.ResponseWriter, r *http.Request) {
 	flash := "Plain-HTTP visitors now go to HTTPS."
 	if !on {
 		flash = "The site now answers plain HTTP."
+	}
+	redirectFlash(w, r, vhostPath(r), flash)
+}
+
+// setVhostMail turns a site's mail on or off; only an admin acting as no owner may.
+func (s *Server) setVhostMail(w http.ResponseWriter, r *http.Request) {
+	if !phpLimitsEditable(identityFrom(r)) {
+		redirectError(w, r, vhostPath(r), "Only an admin turns a site's mail on or off.")
+		return
+	}
+	on := r.PostFormValue("mail") == "on"
+	if err := s.adminCall(r, "vhost.mail.set", ops.VhostMailArgs{VhostID: r.PathValue("id"), Enabled: on}, nil); err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	flash := "Mail is off: the site's mail() fails, and messages it queued are not sent."
+	if on {
+		flash = "Mail is on: the site's mail() sends through the relay."
 	}
 	redirectFlash(w, r, vhostPath(r), flash)
 }

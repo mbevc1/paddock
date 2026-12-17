@@ -109,6 +109,17 @@
   {{end}}
   {{if .Available}}<p class="muted">Turning it on or off restarts the vhost's PHP, so requests in flight may fail.</p>{{end}}
   {{end}}
+  <h3>Mail</h3>
+  {{if $v.MailEnabled}}<p>PHP's <code>mail()</code> sends through the server's mail relay, from addresses at this site's domains, within the owner's hourly and daily limits.</p>
+  {{else}}<p>PHP's <code>mail()</code> is off for this site{{if not $p.Data.MailEditable}}; an admin turns it on{{end}}.</p>{{end}}
+  {{if and $p.Data.MailEditable ($p.Can "server.settings")}}
+  <form method="post" action="/vhosts/{{$v.ID}}/mail" class="inline" data-confirm="{{if $v.MailEnabled}}Turn mail off for {{$v.Primary}}? Its mail() fails, and messages it queued are not sent.{{else}}Let {{$v.Primary}} send mail through the relay?{{end}}">
+    <input type="hidden" name="csrf" value="{{$p.CSRF}}">
+    {{if not $p.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    {{if $v.MailEnabled}}<button type="submit" name="mail" value="off" class="secondary small">Turn off</button>{{else}}<button type="submit" name="mail" value="on" class="secondary small">Turn on</button>{{end}}
+  </form>
+  {{if $p.Data.NoRelay}}<p class="muted">No mail relay is set, so messages wait until one is set on the <a href="/admin/settings">Settings page</a>.</p>{{end}}
+  {{end}}
 </section>
 
 <section>
