@@ -152,12 +152,15 @@ textarea { resize: vertical; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Buttons: primary by default; secondary, go (starts something again), warn (stops something you
-   can undo) and danger by class. */
+   can undo) and danger by class. Secondary with danger is the outlined form of danger, for
+   turning something off. */
 button, .button { font: inherit; background: var(--accent); color: var(--accent-fg); border: 1px solid var(--accent); cursor: pointer; text-decoration: none; padding: .4rem .85rem; border-radius: .35rem; display: inline-block; line-height: 1.5; white-space: nowrap; }
 button:hover, .button:hover { filter: brightness(1.08); }
 button.secondary, .button.secondary { background: transparent; color: var(--accent); }
 button.secondary:hover, .button.secondary:hover { background: var(--accent-soft); filter: none; }
 button.danger, .danger button { background: var(--err); border-color: var(--err); color: var(--err-fg); }
+button.secondary.danger { background: transparent; border-color: var(--err); color: var(--err); }
+button.secondary.danger:hover { background: var(--err-soft); filter: none; }
 button.warn { background: var(--warn-bg); border-color: var(--warn-bg); color: var(--warn-fg); }
 button.go { background: var(--ok); border-color: var(--ok); color: var(--ok-fg); }
 nav.pager { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .75rem 0; }
