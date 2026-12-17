@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/mailer"
 	"github.com/mbevc1/paddock/internal/platform"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/system"
@@ -75,6 +76,8 @@ type Host struct {
 	Zone *time.Location
 	// IDMaps makes the ID-mapped mounts of owner jails; nil uses system.IDMapper.
 	IDMaps idMapper
+	// SendMail delivers a message through an SMTP relay; nil uses mailer.Send.
+	SendMail func(ctx context.Context, r mailer.Relay, from string, to []string, msg []byte) error
 
 	// mu serializes host changes, so two operations never interleave edits and reloads of
 	// shared services such as the front Apache.
@@ -98,6 +101,13 @@ func (h *Host) idMaps() idMapper {
 		return system.IDMapper{}
 	}
 	return h.IDMaps
+}
+
+func (h *Host) sendMail(ctx context.Context, r mailer.Relay, from string, to []string, msg []byte) error {
+	if h.SendMail == nil {
+		return mailer.Send(ctx, r, from, to, msg)
+	}
+	return h.SendMail(ctx, r, from, to, msg)
 }
 
 func (h *Host) now() time.Time {

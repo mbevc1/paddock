@@ -32,4 +32,30 @@
   </form>
   {{end}}
 </section>
+<section>{{$m := $d.MailRelay}}
+  <h2>Mail relay{{if $m.Host}} <span class="badge active">on</span>{{else}} <span class="badge">off</span>{{end}}</h2>
+  <p>Paddock sends mail through this SMTP relay, and only over TLS: STARTTLS, usually on port 587, or TLS from the first byte, usually on port 465. The relay's certificate must match its host name. The password stays in the agent and is never shown again. Every domain mail is sent from needs SPF and DKIM records for the relay, or receivers may reject its mail. Sites' mail will use this relay once the mail gateway is in place.</p>
+  {{if $.Can "server.settings"}}
+  <form method="post" action="/admin/settings/mail" class="inline">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Host <input name="host" value="{{$m.Host}}" placeholder="smtp.example.net" required maxlength="253" autocomplete="off"></label>
+    <label>Port <input type="number" name="port" value="{{$m.Port}}" min="1" max="65535" required></label>
+    <label>Encryption <select name="tls"><option value="starttls"{{if eq $m.TLS "starttls"}} selected{{end}}>STARTTLS</option><option value="tls"{{if eq $m.TLS "tls"}} selected{{end}}>TLS</option></select></label>
+    <label>Username <input name="username" value="{{$m.Username}}" maxlength="255" autocomplete="off"></label>
+    <label>Password <input type="password" name="password" value="" maxlength="256" autocomplete="new-password"{{if $m.PasswordSet}} placeholder="Stored; leave empty to keep"{{end}}></label>
+    <label>Sender address <input type="email" name="from" value="{{$m.From}}" placeholder="paddock@panel.example.com" required maxlength="254"></label>
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    <button type="submit">Save</button>
+    {{if $m.Host}}<button type="submit" name="action" value="clear" class="danger" formnovalidate data-confirm="Remove the mail relay? Paddock can then send no mail.">Remove</button>{{end}}
+  </form>
+  {{if $m.Host}}
+  <form method="post" action="/admin/settings/mail/test" class="inline">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Send a test message to <input type="email" name="to" required maxlength="254" autocomplete="email"></label>
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    <button type="submit" class="secondary">Send test</button>
+  </form>
+  {{end}}
+  {{end}}
+</section>
 {{end}}

@@ -73,6 +73,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerVhostStorage(r, store, h)
 	registerTempNames(r, store, h)
 	registerLogRotation(r, store)
+	registerMailRelay(r, store, h)
 	registerCron(r, store, h)
 	registerTransfer(r, store, h)
 	registerBackups(r, store, h)
