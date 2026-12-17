@@ -118,7 +118,7 @@ func New(cfg Config, d Deps) (*Server, error) {
 	s.notifyCheck, s.notifyFor = sseKeepAlive, notifyMax
 	s.downloadStall = downloadStallMax
 	s.bodyTimeout = bodyReadTimeout
-	pages, err := parsePages()
+	pages, err := parsedPages()
 	if err != nil {
 		return nil, err
 	}

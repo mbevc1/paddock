@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
@@ -201,6 +202,10 @@ type VhostRow struct {
 }
 
 // parsePages builds one template set per page, each with the shared layout and partials.
+// parsedPages parses the pages once per process: they depend only on the embedded files and
+// funcs, and a parsed template may be executed from many goroutines at once.
+var parsedPages = sync.OnceValues(parsePages)
+
 func parsePages() (map[string]*template.Template, error) {
 	entries, err := fs.Glob(templateFiles, "templates/*.html")
 	if err != nil {
