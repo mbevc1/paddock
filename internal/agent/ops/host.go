@@ -73,6 +73,9 @@ type Host struct {
 	// MailGID is group paddock-mail, which may read the mail gateway's configuration; 0 means
 	// the group is missing and no configuration is written.
 	MailGID int
+	// MailSocket is the mail gateway's socket, which the agent asks for sites' mail logs;
+	// empty means mailgw.SocketPath.
+	MailSocket string
 	// mailMu keeps two writes of the gateway's configuration from interleaving.
 	mailMu sync.Mutex
 	// Version is the agent's version, recorded in backup manifests.

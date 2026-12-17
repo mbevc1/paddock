@@ -35,6 +35,10 @@ var (
 	sendmailStdin  io.Reader = os.Stdin
 )
 
+// mailgwPeerUID replaces SO_PEERCRED for the gateway when set; tests run as root set it, as
+// the gateway takes root for the agent asking for a log.
+var mailgwPeerUID func(*net.UnixConn) (uint32, error)
+
 // argsFor returns the command line run takes: called by the name sendmail, as PHP runs it
 // through its link, the binary is paddock sendmail.
 func argsFor(osArgs []string) []string {
@@ -159,7 +163,7 @@ func runMailgw(ctx context.Context, args []string, _, stderr io.Writer) error {
 		}
 	}()
 	log.Info("mail gateway listening", "socket", *socket)
-	srv := &mailgw.Server{Gateway: g, MaxPerUID: mailMaxPerUID, Kick: kick}
+	srv := &mailgw.Server{Gateway: g, MaxPerUID: mailMaxPerUID, Kick: kick, PeerUID: mailgwPeerUID}
 	if err := srv.Serve(ctx, ln); ctx.Err() == nil {
 		return err
 	}

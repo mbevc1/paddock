@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,12 +13,25 @@ import (
 	"github.com/mbevc1/paddock/internal/mailgw"
 )
 
+// siteUID is the uid the gateway sees for this process: its own, from SO_PEERCRED, except
+// as root, which the gateway takes for the agent, so a site's uid is reported instead.
+func siteUID(t *testing.T) uint32 {
+	t.Helper()
+	if os.Getuid() != 0 {
+		return uint32(os.Getuid())
+	}
+	const site = 1000000001
+	mailgwPeerUID = func(*net.UnixConn) (uint32, error) { return site, nil }
+	t.Cleanup(func() { mailgwPeerUID = nil })
+	return site
+}
+
 // startGateway runs paddock mailgw on temporary paths with this process's user as a site's.
 func startGateway(t *testing.T, enabled bool) string {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := mailgw.Config{
-		Sites:  []mailgw.Site{{UID: uint32(os.Getuid()), ID: "v00001", OwnerID: 3, Enabled: enabled, Domains: []string{"shop.example"}}},
+		Sites:  []mailgw.Site{{UID: siteUID(t), ID: "v00001", OwnerID: 3, Enabled: enabled, Domains: []string{"shop.example"}}},
 		Owners: []mailgw.Owner{{ID: 3, PerHour: 100, PerDay: 500}},
 		Limits: mailgw.Limits{MaxBytes: 1 << 20, MaxRecipients: 10},
 	}

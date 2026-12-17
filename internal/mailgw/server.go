@@ -24,7 +24,9 @@ const (
 
 // greeting is the gateway's first line, sent before it reads anything; reply its last.
 type greeting struct {
-	Ready bool   `json:"ready,omitempty"`
+	Ready bool `json:"ready,omitempty"`
+	// Log says the gateway takes a log query, not a message: the caller is root.
+	Log   bool   `json:"log,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -79,6 +81,10 @@ func (s *Server) handle(ctx context.Context, c *net.UnixConn) {
 	}
 	uid, err := peer(c)
 	if err != nil {
+		return
+	}
+	if uid == 0 {
+		s.answerLog(ctx, c)
 		return
 	}
 	cfg := s.Gateway.Config()
@@ -189,6 +195,9 @@ func Submit(ctx context.Context, socket string, args []string, data io.Reader) (
 	}
 	if !g.Ready {
 		return 0, errors.New(g.Error)
+	}
+	if g.Log {
+		return 0, errors.New("root sends no mail through the gateway")
 	}
 	if args == nil {
 		args = []string{}
