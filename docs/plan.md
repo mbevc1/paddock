@@ -215,13 +215,14 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-Shared sandbox drop-in, written for each unit instance of the vhost (`paddock-httpd@v00012.service.d/10-sandbox.conf`, `paddock-php83-fpm@v00012.service.d/10-sandbox.conf`); each cron job's service carries the same section inline:
+Shared sandbox drop-in, written for each unit instance of the vhost (`paddock-httpd@v00012.service.d/10-sandbox.conf`, `paddock-php83-fpm@v00012.service.d/10-sandbox.conf`); each cron job's service carries the same section inline. The backend Apache's leaves out the mail gateway's socket directory, since only PHP sends mail:
 
 ```ini
 [Service]
 Slice=paddock-owner-3.slice
 TemporaryFileSystem=/srv/www /srv/jail /run/paddock
 BindPaths=/srv/www/v00012 /run/paddock/fpm/v00012
+BindReadOnlyPaths=-/run/paddock/mail
 ReadWritePaths=/srv/www/v00012 /run/paddock/fpm/v00012
 ProtectProc=invisible
 ProcSubset=pid
@@ -311,6 +312,8 @@ php_admin_value[error_log] = /srv/www/v00012/logs/php-error.log
 php_admin_value[pdo_mysql.default_socket] = /var/lib/mysql/mysql.sock
 php_admin_value[mysqli.default_socket] = /var/lib/mysql/mysql.sock
 php_admin_value[opcache.jit] = off
+php_admin_value[sendmail_path] = /usr/libexec/paddock/sendmail
+php_admin_flag[mail.add_x_header] = on
 php_admin_value[memory_limit] = 128M
 php_admin_value[upload_max_filesize] = 2M
 php_admin_value[post_max_size] = 8M
@@ -1107,12 +1110,14 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: slice 7. `paddock import FILE --owner NAME` calls the root-only `vhost.import`, a job. It unpacks the export into `<location>/exports/.import-<time>/`, removed afterwards: settings first, the files through the backup snapshot's checks (no path out of `public` and `private`, no entry below a link, modes and limits), dumps only of the vhost's databases, the manifest last with nothing after it, and what was written must match the manifest exactly. `settings.json` is read with unknown fields refused and checked before anything is created: its vhost matches the manifest, the domains are valid and unused here, the PHP version is installed and allowed to the owner, the PHP limits fit the owner's, the databases match the dumps, DB user names and grants, the SFTP account's name and keys, cron jobs, and an uploaded certificate's chain and key for the domains. The vhost keeps its number (`state.ImportVhost`, refused with a conflict when one here has it); then PHP settings, databases, DB users, the SFTP account, the files (unpacked as the vhost's user), the dumps, the password hashes (through `backup.restore-accounts`, so only known accounts and known hash formats), an uploaded certificate and, last, the cron jobs. A failure tears the half-imported vhost down without telling its owner. The result notes what the export lacked, such as a DB user's hash.
     - Done: slice 7b. `--renumber`: when a vhost here has the export's number, import refuses and names the flag; with it the vhost takes the next free number, its databases, DB users and SFTP account get the new ID and the password hashes follow them, and each dump streams through `mariadb.Renumber`, which renames the old ID's backticked identifiers (`` `v00012_app` `` and the definer `` `v00012`@`localhost` ``, not a bare ID) so views and routines name the new ones. The result lists the renames for the site's configuration, the export's files (up to 20, each up to 1 MB) that name the old ID, and cron jobs whose arguments do. Go's flag package takes `--flag` and `-flag` alike; the help and docs of export and import write two dashes.
     - Acceptance: a vhost with a database moves between two VMs with no data loss and under one minute of read-only time.
-- [ ] **T2.8b Site mail gateway.** Sites' `mail()` sends through the T2.8 relay: each FPM pool and cron job fixes `sendmail_path` to `paddock sendmail`, which passes the message over a per-site socket to an unprivileged gateway service; the gateway identifies the site with `SO_PEERCRED`, checks, spools and logs each message, and forwards it through the relay.
+- [ ] **T2.8b Site mail gateway.** Sites' `mail()` sends through the T2.8 relay: each FPM pool and cron job fixes `sendmail_path` to `paddock sendmail`, which passes the message over one socket shared by every site to an unprivileged gateway service; the gateway identifies the site by the caller's uid from `SO_PEERCRED`, checks, spools and logs each message, and forwards it through the relay.
     - Decided: only an admin turns a site's mail on or off; the log keeps full recipient addresses for its retention (30 days by default); one server-wide relay, no per-owner relays; owners get `max_mail_per_hour` 100 and a daily cap of 500 by default.
     - Checks: the site's mail is on; From and envelope sender are at the site's own domains; size and recipients within the server's limits; the owner's hourly and daily limits (over them, mail is deferred, not dropped); no bare CR or LF in headers; only the sendmail flags PHP uses (`-t`, `-i`, `-f`).
     - Why: PHP's default `sendmail` cannot work in a site's sandbox, since Postfix's `postdrop` is setgid and the units set `NoNewPrivileges=yes`.
     - Slices: (1) relay settings, done under T2.8; (2a) the site switch and owner mail limits; (2b) `paddock sendmail`, the socket, the gateway service with its checks, spool and log, and `sendmail_path` for the PHP pools and cron jobs; (3) the site mail log, dashboard tile, Status columns, events and the switch in the panel; (4) T3.3's port blocks.
     - Done: slice 2a. Sites' mail is off until an admin turns it on (`vhosts.mail_enabled`, migration 31); `vhost.mail.set` is admin-only, refuses redirect vhosts and is audited, and `vhost.get` and `vhost.list` show the switch. Owners have `max_mail_per_hour` (100) and `max_mail_per_day` (500), existing owners included, in the limits form, the owner defaults and `paddock owner-defaults`. An imported site arrives with mail off: the switch is not in the exported settings, so the receiving server's admin decides.
+    - Done: slice 2b. `paddock mailgw` runs as `paddock-mail` (`paddock-mailgw.service`, which the agent's unit wants, so an upgrade starts it) and listens on `/run/paddock/mail/gateway.sock`; it refuses a uid that is no site, or a site whose mail is off, before reading anything, and keeps its queue and log in `/var/lib/paddock/mail/mail.db`. `/usr/libexec/paddock/sendmail` links to the binary; PHP-FPM pools set it as `sendmail_path` with `mail.add_x_header` on, cron jobs pass both with `-d`, and both see the socket's directory read-only in their sandbox; the backend Apache and one-off commands do not. The agent writes `/etc/paddock/mailgw.json` (root:paddock-mail 0640, as it holds the relay password) after every operation that may change something, and at start, when its content differs: the relay, each PHP site's uid, domains and whether it may send (mail on, site active, owner enabled), each owner's limits, and the message limits (10 MiB, 50 recipients, 10,000 queued, 30 days of log). SELinux labels the socket's directory `httpd_var_run_t`, which site PHP, as `httpd_t`, may write sockets in.
+    - Deferred: checks on the VM (a site's `mail()` reaching the relay under SELinux, cron jobs, the refusals); `mail.db` is not in the server backup, so a server restore starts with an empty queue and log.
 - [ ] **T2.9 Package signing.** Signing key held outside GitHub or in a protected `release` environment with required reviewers; `rpmsign --addsign` for RPMs, detached signature for `repodata/repomd.xml` and `SHA256SUMS`; public key `RPM-GPG-KEY-paddock` on Pages with its fingerprint in `README.md` and pinned in `bootstrap.sh`; repo file switched to `gpgcheck=1`, `repo_gpgcheck=1`. Existing servers switch when `bootstrap.sh` is rerun.
     - Acceptance: a tampered RPM or repository metadata fails `dnf install` on a test VM.
 - [ ] **T2.10 Security review.** External review of agent and panel; fix findings before phase 3.

@@ -33,6 +33,8 @@ type File struct {
 	Path string
 	Data []byte
 	Mode fs.FileMode
+	// GID, when not 0, is the file's group, so a service in that group can read it.
+	GID int
 }
 
 const fileMode fs.FileMode = 0o644

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -480,5 +481,58 @@ func TestAwait(t *testing.T) {
 	err := c.Await(ctx, "broken", nil, "", struct{}{}, nil)
 	if e := api.AsError(err); e == nil || e.Code != api.CodeNotFound || e.Message != "gone" {
 		t.Errorf("Await of a failing job = %v", err)
+	}
+}
+
+func TestAfterChangeRunsAfterOperationsThatMayChangeSomething(t *testing.T) {
+	var runs atomic.Int32
+	h := start(t, webUID, func(s *Server) {
+		s.AfterChange = func(context.Context) { runs.Add(1) }
+		ok := func(context.Context, *Call) (any, error) { return nil, nil }
+		s.Registry.Register(Op{Name: "thing.get", Class: ClassOwner, Collab: CollabAny, Read: true, Handler: ok})
+		s.Registry.Register(Op{Name: "thing.set", Class: ClassOwner, Collab: CollabAny, Handler: ok})
+		s.Registry.Register(Op{Name: "thing.break", Class: ClassOwner, Collab: CollabAny,
+			Handler: func(context.Context, *Call) (any, error) { return nil, api.Errorf(api.CodeApplyFailed, "half done") }})
+		s.Registry.Register(Op{Name: "thing.admin", Class: ClassAdmin, Handler: ok})
+		s.Registry.Register(Op{Name: "thing.build", Class: ClassOwner, Collab: CollabAny, Long: true, Handler: ok})
+	})
+	steps := []struct {
+		op   string
+		want int32
+	}{
+		{"thing.get", 0},
+		{"thing.set", 1},
+		{"thing.break", 2},
+		{"thing.admin", 2},
+	}
+	for _, s := range steps {
+		h.request(api.Request{ID: s.op, Op: s.op, Actor: owner7, Args: json.RawMessage(`{}`)})
+		if got := runs.Load(); got != s.want {
+			t.Errorf("after %s: %d runs, want %d", s.op, got, s.want)
+		}
+	}
+	// The job is watched in the store: job.get is not marked Read, so polling it would run
+	// AfterChange too.
+	resp := h.request(api.Request{ID: "build", Op: "thing.build", Actor: owner7, Args: json.RawMessage(`{}`)})
+	var job api.JobResult
+	if !resp.OK || json.Unmarshal(resp.Result, &job) != nil {
+		t.Fatalf("job submission: %+v", resp)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		j, err := h.store.GetJob(context.Background(), job.JobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.Status == state.JobSucceeded {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job still %s", j.Status)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if got := runs.Load(); got != 3 {
+		t.Errorf("after a job: %d runs, want 3", got)
 	}
 }

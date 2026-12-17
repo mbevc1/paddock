@@ -436,7 +436,7 @@ start_paddock() {
 	step "creating Paddock's databases"
 	paddock setup --admin "$ADMIN"
 	step "starting Paddock"
-	systemctl enable -q --now paddock-agent.service paddock-web.service
+	systemctl enable -q --now paddock-agent.service paddock-web.service paddock-mailgw.service
 	local i
 	for ((i = 0; i < 30; i++)); do
 		[[ -s $PANEL_CERT ]] && break

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbevc1/paddock/internal/mailgw"
 	"github.com/mbevc1/paddock/internal/render"
 )
 
@@ -57,5 +58,55 @@ func TestSignonSocketMatchesPackaging(t *testing.T) {
 		if !strings.Contains(string(b), c.want) {
 			t.Errorf("%s lacks %q", c.file, c.want)
 		}
+	}
+}
+
+// The mail gateway's paths appear in packaged files and rendered site configs; site PHP, as
+// httpd_t, reaches the socket only through a directory the SELinux module labels
+// httpd_var_run_t.
+func TestMailGatewayMatchesPackaging(t *testing.T) {
+	sock := filepath.Dir(mailgw.SocketPath)
+	data := filepath.Dir(mailgw.DBPath)
+	if mailgw.SendmailPath != "/usr/libexec/paddock/sendmail" || filepath.Dir(mailgw.ConfigPath) != "/etc/paddock" {
+		t.Fatalf("paths moved: %s, %s", mailgw.SendmailPath, mailgw.ConfigPath)
+	}
+	for _, c := range []struct{ file, want string }{
+		{"deploy/sysusers.d/paddock.conf", "u " + mailGroup + " - "},
+		{"deploy/tmpfiles.d/paddock.conf", "d " + sock + " 0755 paddock-mail paddock-mail -\n"},
+		{"deploy/systemd/paddock-mailgw.service", "User=paddock-mail\n"},
+		{"deploy/systemd/paddock-mailgw.service", "ExecStart=/usr/bin/paddock mailgw\n"},
+		{"deploy/systemd/paddock-mailgw.service", "ReadWritePaths=" + data + " " + sock + "\n"},
+		{"deploy/systemd/paddock-agent.service", "Wants=mariadb.service paddock-mailgw.service\n"},
+		{"deploy/selinux/paddock.cil", `(filecon "/var` + sock + `(/.*)?" any (system_u object_r httpd_var_run_t `},
+		{"packaging/paddock.spec", "restorecon -R " + sock + " "},
+		{"packaging/paddock.spec", "ln -s ../../bin/paddock %{buildroot}%{_libexecdir}/paddock/sendmail\n"},
+		{"packaging/paddock.spec", "%dir %attr(0700,paddock-mail,paddock-mail) " + data + "\n"},
+		{"packaging/paddock.spec", "%systemd_postun_with_restart paddock-agent.service paddock-web.service paddock-mailgw.service\n"},
+		{"packaging/bootstrap.sh", "paddock-mailgw.service\n"},
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "..", c.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), c.want) {
+			t.Errorf("%s lacks %q", c.file, c.want)
+		}
+	}
+
+	v, err := render.NewVhost(12, 3, "8.3", "shop.example.com", nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := render.FPM(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dropIns, err := render.SandboxDropIns(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(pool.Data), "sendmail_path] = "+mailgw.SendmailPath+"\n") ||
+		!strings.Contains(string(dropIns[1].Data), "BindReadOnlyPaths=-"+sock+"\n") {
+		t.Errorf("site PHP cannot reach %s through %s", mailgw.SocketPath, mailgw.SendmailPath)
 	}
 }

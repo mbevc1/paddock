@@ -4,6 +4,8 @@ TemporaryFileSystem=/srv/www /srv/jail /run/paddock{{if .Library}} /srv/lib{{end
 BindPaths=/srv/www/{{.ID}}{{if .FPM}} /run/paddock/fpm/{{.ID}}{{end}}
 {{with .Library}}BindReadOnlyPaths={{.Source}}:{{.Path}}
 {{end -}}
+{{if .Mail}}BindReadOnlyPaths=-/run/paddock/mail
+{{end -}}
 ReadWritePaths=/srv/www/{{.ID}}{{if .FPM}} /run/paddock/fpm/{{.ID}}{{end}}
 ProtectProc=invisible
 ProcSubset=pid

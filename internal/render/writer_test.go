@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/mbevc1/paddock/internal/validate"
@@ -122,5 +123,59 @@ func TestWriterRemove(t *testing.T) {
 	missing, err := w.Remove("/etc/missing.conf")
 	if err != nil || missing.Changed() {
 		t.Errorf("removing a missing file: %v", err)
+	}
+}
+
+// testGroup returns a group the test may give its files other than the one they get anyway:
+// any group as root, else one of the test user's other groups, else its own.
+func testGroup() int {
+	if os.Geteuid() == 0 {
+		return 4242
+	}
+	groups, _ := os.Getgroups()
+	for _, g := range groups {
+		if g != os.Getegid() {
+			return g
+		}
+	}
+	return os.Getegid()
+}
+
+func fileGID(t *testing.T, path string) int {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return int(fi.Sys().(*syscall.Stat_t).Gid)
+}
+
+func TestWriterSetsTheGroup(t *testing.T) {
+	root := t.TempDir()
+	w := Writer{Root: root}
+	full := filepath.Join(root, "etc", "paddock", "mailgw.json")
+	gid := testGroup()
+
+	c, err := w.Write(File{Path: "/etc/paddock/mailgw.json", Data: []byte("{}\n"), Mode: 0o640, GID: gid})
+	if err != nil || !c.Changed() {
+		t.Fatalf("write: %v", err)
+	}
+	if got := fileGID(t, full); got != gid {
+		t.Errorf("group = %d, want %d", got, gid)
+	}
+	same, err := w.Write(File{Path: "/etc/paddock/mailgw.json", Data: []byte("{}\n"), Mode: 0o640, GID: gid})
+	if err != nil || same.Changed() {
+		t.Errorf("identical write changed the file: %v", err)
+	}
+
+	if os.Getuid() != 0 {
+		return
+	}
+	if err := os.Chown(full, -1, 0); err != nil {
+		t.Fatal(err)
+	}
+	fixed, err := w.Write(File{Path: "/etc/paddock/mailgw.json", Data: []byte("{}\n"), Mode: 0o640, GID: gid})
+	if err != nil || !fixed.Changed() || fileGID(t, full) != gid {
+		t.Errorf("a file in the wrong group was left alone: changed=%v, %v", fixed.Changed(), err)
 	}
 }

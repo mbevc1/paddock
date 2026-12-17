@@ -38,6 +38,8 @@ type env struct {
 	chowns *[]chownCall
 	// socketErr is what waiting for an FPM socket returns.
 	socketErr error
+	// afterChange, when set, runs after every operation that may change something.
+	afterChange func(context.Context)
 }
 
 func newEnv(t *testing.T) *env {
@@ -88,7 +90,12 @@ func (e *env) client(uid uint32) *agent.Client {
 	}
 	server, client := conn(fds[0]).(*net.UnixConn), conn(fds[1])
 	srv := &agent.Server{WebUID: webUID, Registry: e.reg, Store: e.store, Gate: e.gate,
-		PeerUID: func(*net.UnixConn) (uint32, error) { return uid, nil }}
+		PeerUID: func(*net.UnixConn) (uint32, error) { return uid, nil },
+		AfterChange: func(ctx context.Context) {
+			if e.afterChange != nil {
+				e.afterChange(ctx)
+			}
+		}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

@@ -67,6 +67,10 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	} else if v, err := store.VhostByDomain(ctx, host.PanelHost); err == nil {
 		log.Error("a vhost uses the panel's hostname and is sent its session cookies; remove that domain", "vhost", v.ID, "domain", host.PanelHost)
 	}
+	if host.MailGID, err = mailGroupID(); err != nil {
+		log.Warn("the mail gateway's group is missing, so sites cannot send mail; rerun bootstrap.sh", "group", mailGroup, "err", err)
+	}
+	srv.AfterChange = host.MailConfigHook(store, log)
 	ops.RegisterOwners(srv.Registry, store, host)
 	ops.RegisterCollaborators(srv.Registry, store, host)
 	ops.RegisterPHP(srv.Registry, store, host)
@@ -91,8 +95,20 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 		if err := ops.ReconcileOnVersionChange(ctx, store, host, version); err != nil {
 			log.Error("reconciling for a new version failed", "err", err)
 		}
+		srv.AfterChange(ctx)
 	}()
 	return srv.Serve(ctx, l)
+}
+
+// mailGroup may read the mail gateway's configuration, which holds the relay password.
+const mailGroup = "paddock-mail"
+
+func mailGroupID() (int, error) {
+	g, err := user.LookupGroup(mailGroup)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(g.Gid)
 }
 
 func lookupUser(name string) (uid uint32, gid int, err error) {
