@@ -113,15 +113,14 @@
   {{if $v.MailEnabled}}<p>PHP's <code>mail()</code> sends through the server's mail relay, from addresses at this site's domains, within the owner's hourly and daily limits.</p>
   {{else}}<p>PHP's <code>mail()</code> is off for this site{{if not $p.Data.MailEditable}}; an admin turns it on{{end}}.</p>{{end}}
   {{with $p.Data.MailCounts}}<p>In the last 24 hours: {{.Sent}} sent, {{.Failed}} failed.{{if .Queued}} {{.Queued}} waiting{{if .Held}}, {{.Held}} held by the owner's mail limits{{end}}.{{end}}</p>{{end}}
-  <p><a class="button secondary small" href="/vhosts/{{$v.ID}}/mail">Mail log</a></p>
-  {{if and $p.Data.MailEditable ($p.Can "server.settings")}}
+  <div class="buttons"><a class="button secondary small" href="/vhosts/{{$v.ID}}/mail">Mail log</a>
+  {{- if and $p.Data.MailEditable ($p.Can "server.settings")}}
   <form method="post" action="/vhosts/{{$v.ID}}/mail" class="inline" data-confirm="{{if $v.MailEnabled}}Turn mail off for {{$v.Primary}}? Its mail() fails, and messages it queued are not sent.{{else}}Let {{$v.Primary}} send mail through the relay?{{end}}">
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">
     {{if not $p.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-    {{if $v.MailEnabled}}<button type="submit" name="mail" value="off" class="secondary small">Turn off</button>{{else}}<button type="submit" name="mail" value="on" class="secondary small">Turn on</button>{{end}}
-  </form>
-  {{if $p.Data.NoRelay}}<p class="muted">No mail relay is set, so messages wait until one is set on the <a href="/admin/settings">Settings page</a>.</p>{{end}}
-  {{end}}
+    {{if $v.MailEnabled}}<button type="submit" name="mail" value="off" class="secondary danger small">Turn off</button>{{else}}<button type="submit" name="mail" value="on" class="secondary small">Turn on</button>{{end}}
+  </form>{{end}}</div>
+  {{if and $p.Data.MailEditable $p.Data.NoRelay}}<p class="muted">No mail relay is set, so messages wait until one is set on the <a href="/admin/settings">Settings page</a>.</p>{{end}}
 </section>
 
 <section>

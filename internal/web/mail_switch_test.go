@@ -55,14 +55,15 @@ func TestVhostMailSwitch(t *testing.T) {
 	relay := ops.MailRelayView{}
 	h.agent.on("mail.relay.get", func(*api.Actor, string, json.RawMessage) (any, error) { return relay, nil })
 	body = admin.do("GET", "/vhosts/v00006", nil).Body.String()
-	wantBody(t, body, `action="/vhosts/v00006/mail"`, `name="mail" value="on" class="secondary small">Turn on</button>`,
+	wantBody(t, body, `<div class="buttons"><a class="button secondary small" href="/vhosts/v00006/mail">Mail log</a>
+  <form method="post" action="/vhosts/v00006/mail" class="inline"`, `name="mail" value="on" class="secondary small">Turn on</button>`,
 		`No mail relay is set, so messages wait until one is set on the <a href="/admin/settings">Settings page</a>.`)
 	relay.Host = "smtp.example.net"
 	if strings.Contains(admin.do("GET", "/vhosts/v00006", nil).Body.String(), "No mail relay is set") {
 		t.Error("the page says no relay is set while one is")
 	}
 	mailOn = true
-	wantBody(t, admin.do("GET", "/vhosts/v00006", nil).Body.String(), `name="mail" value="off" class="secondary small">Turn off</button>`)
+	wantBody(t, admin.do("GET", "/vhosts/v00006", nil).Body.String(), `name="mail" value="off" class="secondary danger small">Turn off</button>`)
 	for _, form := range []url.Values{{"mail": {"on"}}, {"mail": {"off"}}, {}} {
 		if rec := admin.do("POST", "/vhosts/v00006/mail", form); !strings.HasPrefix(rec.Header().Get("Location"), "/vhosts/v00006?flash=") {
 			t.Errorf("%v went to %q", form, rec.Header().Get("Location"))
