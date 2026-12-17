@@ -688,6 +688,9 @@ func adminOverviewHarness(t *testing.T) (*harness, *browser) {
 	h.agent.on("logrotation.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.LogRotationView{KeepDays: 30, RotateMB: 100}, nil
 	})
+	h.agent.on("mail.relay.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.MailRelayView{Port: 587, TLS: "starttls"}, nil
+	})
 	b := h.browser()
 	wantRedirect(t, b.login("root-admin", ownerPassword), "/dashboard")
 	return h, b
