@@ -40,7 +40,10 @@ cp deploy/sysusers.d/paddock.conf "$top/SOURCES/paddock.sysusers"
 # RPM_EXTRA_ARGS adds rpmbuild options, for example a macro file on hosts without
 # systemd-rpm-macros.
 read -ra extra <<<"${RPM_EXTRA_ARGS:-}"
-rpmbuild -bb packaging/paddock.spec \
+spec=$top/paddock.spec
+sed '/^%changelog$/q' packaging/paddock.spec >"$spec"
+scripts/rpm-changelog.sh "$version" >>"$spec"
+rpmbuild -bb "$spec" \
 	--target "$arch" \
 	--define "_topdir $top" \
 	--define "pkg_version $version" \
