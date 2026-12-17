@@ -56,6 +56,8 @@ type Vhost struct {
 	// TempName is a site's temporary name under the server's temporary domain, which the front
 	// serves instead of the site's domains while it is set.
 	TempName string
+	// MailEnabled lets a site send mail through the gateway; only an admin turns it on.
+	MailEnabled bool
 }
 
 // Redirect is where a redirect vhost sends its visitors.
@@ -236,7 +238,7 @@ func (s *Store) Domains(ctx context.Context, n int) ([]Domain, error) {
 }
 
 const vhostColumns = `n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s,
-	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http, storage, temp_name`
+	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http, storage, temp_name, mail_enabled`
 
 func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var v Vhost
@@ -246,7 +248,7 @@ func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var keepPath bool
 	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &php, &v.Status, &created,
 		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library,
-		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP, &v.Storage, &tempName); err != nil {
+		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP, &v.Storage, &tempName, &v.MailEnabled); err != nil {
 		return Vhost{}, err
 	}
 	v.PHPVersion, v.SuspendedBy, v.TempName = php.String, suspendedBy.String, tempName.String
@@ -349,6 +351,12 @@ func (s *Store) SetVhostLibrary(ctx context.Context, n int, on bool) error {
 // SetVhostAllowHTTP records whether a site answers plain HTTP instead of redirecting to HTTPS.
 func (s *Store) SetVhostAllowHTTP(ctx context.Context, n int, on bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET allow_http = ? WHERE n = ? AND kind = 'site'`, on, n)
+	return affectedOne(res, err, fmt.Sprintf("site %d", n))
+}
+
+// SetVhostMail records whether a site may send mail through the gateway.
+func (s *Store) SetVhostMail(ctx context.Context, n int, on bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET mail_enabled = ? WHERE n = ? AND kind = 'site'`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("site %d", n))
 }
 

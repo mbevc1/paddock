@@ -650,7 +650,7 @@ func formLimits(r *http.Request) (ops.LimitsArgs, error) {
 		"max_vhosts": &l.MaxVhosts, "disk_mb": &l.DiskMB, "max_databases": &l.MaxDatabases, "max_db_users": &l.MaxDBUsers,
 		"max_access_accounts": &l.MaxAccessAccounts, "memory_max_mb": &l.MemoryMaxMB, "cpu_quota_pct": &l.CPUQuotaPct,
 		"tasks_max": &l.TasksMax, "pm_max_children": &l.PMMaxChildren, "max_user_connections": &l.MaxUserConnections,
-		"max_cron_jobs": &l.MaxCronJobs,
+		"max_cron_jobs": &l.MaxCronJobs, "max_mail_per_hour": &l.MaxMailPerHour, "max_mail_per_day": &l.MaxMailPerDay,
 	}
 	for field, dst := range ints {
 		v := strings.TrimSpace(r.PostFormValue(field))
