@@ -93,6 +93,7 @@ fi
 %dir %attr(0700,root,root) /var/lib/paddock/agent
 %dir %attr(0700,paddock,paddock) /var/lib/paddock/web
 
+# scripts/build-rpm.sh replaces the entries below with ones written from the git tags.
 %changelog
 * Tue Nov 17 2026 Paddock maintainers - %{version}-%{release}
 - Package the paddock binary, units, sysusers, tmpfiles and default host configs.
