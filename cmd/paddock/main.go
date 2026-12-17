@@ -41,6 +41,8 @@ func commands() []command {
 		{"owner-defaults", "show or change the limits new owners start with (root)", runOwnerDefaults},
 		{"agent-notify", "as root, ask the agent to activate certificates mod_md renewed", runAgentNotify},
 		{"transfer", "extract or create a site archive (run by the agent as a vhost's user)", runTransfer},
+		{"mailgw", "run the mail gateway (as user paddock-mail)", runMailgw},
+		{"sendmail", "hand a message to the mail gateway, as PHP's mail() does", runSendmail},
 		{"version", "print the version, commit and Go toolchain; -agent or -all for the running agent's (root)", runVersion},
 	}
 }
@@ -99,7 +101,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := run(ctx, argsFor(os.Args), os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
