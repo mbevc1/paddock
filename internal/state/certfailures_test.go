@@ -8,7 +8,7 @@ import (
 
 func TestCertFailures(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if got, err := s.CertFailures(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("empty = %v, %v", got, err)
 	}

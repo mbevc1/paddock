@@ -8,7 +8,7 @@ import (
 
 func TestOwnerAccounts(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)

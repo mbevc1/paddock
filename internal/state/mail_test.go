@@ -8,7 +8,7 @@ import (
 
 func TestSiteMailIsOffUntilSwitchedOn(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestSiteMailIsOffUntilSwitchedOn(t *testing.T) {
 
 func TestOwnerMailLimits(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if l := DefaultLimits(); l.MaxMailPerHour != 100 || l.MaxMailPerDay != 500 {
 		t.Errorf("default mail limits = %d an hour, %d a day; want 100 and 500", l.MaxMailPerHour, l.MaxMailPerDay)
 	}

@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/mbevc1/paddock/internal/platform"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/state/statetest"
 	"github.com/mbevc1/paddock/internal/system"
 )
 
@@ -42,11 +42,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	store, err := state.Open(context.Background(), filepath.Join(t.TempDir(), "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := statetest.Open(t)
 	e := &env{t: t, store: store, now: time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)}
 	e.gate = &agent.TOTPGate{Store: store, Now: func() time.Time { return e.now }}
 	e.reg = agent.NewRegistry()

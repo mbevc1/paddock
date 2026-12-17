@@ -26,6 +26,7 @@ import (
 	"github.com/mbevc1/paddock/internal/platform"
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/state/statetest"
 	"github.com/mbevc1/paddock/internal/system"
 	"github.com/mbevc1/paddock/internal/web/store"
 )
@@ -92,11 +93,7 @@ type realHarness struct {
 func newRealHarness(t *testing.T) *realHarness {
 	t.Helper()
 	ctx := context.Background()
-	st, err := state.Open(ctx, filepath.Join(t.TempDir(), "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := statetest.Open(t)
 	plat, err := platform.ForMajor(9)
 	if err != nil {
 		t.Fatal(err)
