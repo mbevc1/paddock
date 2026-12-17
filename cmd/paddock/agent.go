@@ -84,6 +84,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	go ops.BackupPlanLoop(ctx, store, host, ops.BackupPlanInterval, log)
 	go ops.SlowLogLoop(ctx, host, ops.SlowLogInterval, log)
 	go ops.LogRotateLoop(ctx, store, host, ops.LogRotateInterval, log)
+	go ops.MailAlertLoop(ctx, store, host, ops.MailAlertInterval, log)
 
 	l, err := agent.Listen(*socket, gid)
 	if err != nil {

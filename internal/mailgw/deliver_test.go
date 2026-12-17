@@ -195,3 +195,30 @@ func TestDeliverRetriesAndGivesUp(t *testing.T) {
 		t.Errorf("a 550 reply: %s %q", status, reason)
 	}
 }
+
+func TestARelayFailureKeepsMailAndStopsThePass(t *testing.T) {
+	e := newDeliverEnv(t)
+	first, second := e.queue(t, "x@example.org"), e.queue(t, "y@example.org")
+	e.reject = errors.Join(mailer.ErrRelay, &textproto.Error{Code: 535, Msg: "5.7.8 credentials invalid"})
+	e.deliver(t)
+	if status, reason, attempts, _ := e.row(t, first); status != "queued" || attempts != 1 || !strings.Contains(reason, "535") {
+		t.Errorf("a refused login failed the message: %s %q, %d attempts", status, reason, attempts)
+	}
+	if _, _, attempts, _ := e.row(t, second); attempts != 0 {
+		t.Errorf("the pass went on to another message after the relay failed: %d attempts", attempts)
+	}
+	rs := e.g.RelayState()
+	if !strings.Contains(rs.Error, "535") || !rs.ErrorAt.Equal(e.now) || !rs.OKAt.IsZero() {
+		t.Errorf("relay state after a refused login = %+v", rs)
+	}
+
+	e.reject = nil
+	e.now = e.now.Add(time.Minute)
+	e.deliver(t)
+	if len(e.sent) != 2 {
+		t.Fatalf("sent %d once the relay worked, want 2", len(e.sent))
+	}
+	if rs := e.g.RelayState(); !rs.OKAt.Equal(e.now) || rs.Error == "" {
+		t.Errorf("relay state after it worked again = %+v", rs)
+	}
+}

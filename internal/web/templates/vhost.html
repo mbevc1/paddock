@@ -112,6 +112,7 @@
   <h3>Mail</h3>
   {{if $v.MailEnabled}}<p>PHP's <code>mail()</code> sends through the server's mail relay, from addresses at this site's domains, within the owner's hourly and daily limits.</p>
   {{else}}<p>PHP's <code>mail()</code> is off for this site{{if not $p.Data.MailEditable}}; an admin turns it on{{end}}.</p>{{end}}
+  {{with $p.Data.MailCounts}}<p>In the last 24 hours: {{.Sent}} sent, {{.Failed}} failed.{{if .Queued}} {{.Queued}} waiting{{if .Held}}, {{.Held}} held by the owner's mail limits{{end}}.{{end}}</p>{{end}}
   <p><a class="button secondary small" href="/vhosts/{{$v.ID}}/mail">Mail log</a></p>
   {{if and $p.Data.MailEditable ($p.Can "server.settings")}}
   <form method="post" action="/vhosts/{{$v.ID}}/mail" class="inline" data-confirm="{{if $v.MailEnabled}}Turn mail off for {{$v.Primary}}? Its mail() fails, and messages it queued are not sent.{{else}}Let {{$v.Primary}} send mail through the relay?{{end}}">

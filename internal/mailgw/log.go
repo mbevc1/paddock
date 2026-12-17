@@ -50,9 +50,40 @@ type LogPage struct {
 	Entries []LogEntry `json:"entries"`
 }
 
-type logReply struct {
-	LogPage
-	Error string `json:"error,omitempty"`
+// SummaryQuery asks for every site's counts since a time, or one site's when Site is set.
+type SummaryQuery struct {
+	Since time.Time `json:"since"`
+	Site  string    `json:"site,omitempty"`
+}
+
+// SiteSummary counts one site's messages: those waiting now, Held of them by the owner's
+// limits, and those sent and failed since the query's time.
+type SiteSummary struct {
+	Site    string `json:"site"`
+	OwnerID int64  `json:"owner_id"`
+	Queued  int    `json:"queued"`
+	Held    int    `json:"held"`
+	Sent    int    `json:"sent"`
+	Failed  int    `json:"failed"`
+}
+
+// Summary is what the agent shows and alerts on: the counts of each site with messages, and
+// the relay's state.
+type Summary struct {
+	Sites []SiteSummary `json:"sites"`
+	Relay RelayState    `json:"relay"`
+}
+
+// rootRequest is a query from root, the agent: one of a log page or a summary.
+type rootRequest struct {
+	Log     *LogQuery     `json:"log,omitempty"`
+	Summary *SummaryQuery `json:"summary,omitempty"`
+}
+
+type rootReply struct {
+	Log     *LogPage `json:"log,omitempty"`
+	Summary *Summary `json:"summary,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 // Log returns one page of a site's messages, newest first.
@@ -105,28 +136,70 @@ func (s *Store) Log(ctx context.Context, q LogQuery) (LogPage, error) {
 	return page, rows.Err()
 }
 
-// answerLog serves one log query from root, the agent, which shows sites their mail.
-func (s *Server) answerLog(ctx context.Context, c *net.UnixConn) {
-	writeLine(c, greeting{Ready: true, Log: true})
-	var q LogQuery
-	if err := readLine(bufio.NewReader(io.LimitReader(c, maxRequestLine)), &q); err != nil {
-		writeLine(c, logReply{Error: "cannot read the query"})
-		return
-	}
-	page, err := s.Gateway.Store.Log(ctx, q)
+// Summary counts each site's messages, or one site's: those waiting now and those sent and
+// failed since since.
+func (s *Store) Summary(ctx context.Context, q SummaryQuery) ([]SiteSummary, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT site, owner_id,
+		sum(status = 'queued'),
+		sum(status = 'queued' AND reason LIKE ? || '%'),
+		sum(status = 'sent' AND done_at >= ?),
+		sum(status = 'failed' AND done_at >= ?)
+		FROM messages WHERE ? = '' OR site = ? GROUP BY site, owner_id ORDER BY site`,
+		limitReason, ts(q.Since), ts(q.Since), q.Site, q.Site)
 	if err != nil {
-		writeLine(c, logReply{Error: err.Error()})
-		return
+		return nil, err
 	}
-	writeLine(c, logReply{LogPage: page})
+	defer rows.Close()
+	out := []SiteSummary{}
+	for rows.Next() {
+		var c SiteSummary
+		if err := rows.Scan(&c.Site, &c.OwnerID, &c.Queued, &c.Held, &c.Sent, &c.Failed); err != nil {
+			return nil, err
+		}
+		if c.Queued+c.Sent+c.Failed > 0 {
+			out = append(out, c)
+		}
+	}
+	return out, rows.Err()
 }
 
-// QueryLog asks the gateway at socket for one page of a site's mail log; only root may.
-func QueryLog(ctx context.Context, socket string, q LogQuery) (LogPage, error) {
+// answerRoot serves one query from root, the agent, which shows sites their mail and raises
+// alerts about it.
+func (s *Server) answerRoot(ctx context.Context, c *net.UnixConn) {
+	writeLine(c, greeting{Ready: true, Log: true})
+	var req rootRequest
+	if err := readLine(bufio.NewReader(io.LimitReader(c, maxRequestLine)), &req); err != nil {
+		writeLine(c, rootReply{Error: "cannot read the query"})
+		return
+	}
+	var rep rootReply
+	switch {
+	case req.Log != nil:
+		page, err := s.Gateway.Store.Log(ctx, *req.Log)
+		if err != nil {
+			rep.Error = err.Error()
+			break
+		}
+		rep.Log = &page
+	case req.Summary != nil:
+		sites, err := s.Gateway.Store.Summary(ctx, *req.Summary)
+		if err != nil {
+			rep.Error = err.Error()
+			break
+		}
+		rep.Summary = &Summary{Sites: sites, Relay: s.Gateway.RelayState()}
+	default:
+		rep.Error = "no query"
+	}
+	writeLine(c, rep)
+}
+
+// askRoot sends one query to the gateway at socket as root and returns its answer.
+func askRoot(ctx context.Context, socket string, req rootRequest) (rootReply, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", socket)
 	if err != nil {
-		return LogPage{}, fmt.Errorf("cannot reach the mail gateway: %w", err)
+		return rootReply{}, fmt.Errorf("cannot reach the mail gateway: %w", err)
 	}
 	c := conn.(*net.UnixConn)
 	defer c.Close()
@@ -134,21 +207,45 @@ func QueryLog(ctx context.Context, socket string, q LogQuery) (LogPage, error) {
 	r := bufio.NewReader(c)
 	var g greeting
 	if err := readLine(r, &g); err != nil {
-		return LogPage{}, err
+		return rootReply{}, err
 	}
 	if !g.Log {
-		return LogPage{}, errors.New("the mail gateway shows its log to root only")
+		return rootReply{}, errors.New("the mail gateway shows its log to root only")
 	}
-	b, _ := json.Marshal(q)
+	b, _ := json.Marshal(req)
 	if _, err := c.Write(append(b, '\n')); err != nil {
-		return LogPage{}, err
+		return rootReply{}, err
 	}
-	var rep logReply
+	var rep rootReply
 	if err := readLine(r, &rep); err != nil {
-		return LogPage{}, err
+		return rootReply{}, err
 	}
 	if rep.Error != "" {
-		return LogPage{}, errors.New(rep.Error)
+		return rootReply{}, errors.New(rep.Error)
 	}
-	return rep.LogPage, nil
+	return rep, nil
+}
+
+// QueryLog asks the gateway at socket for one page of a site's mail log; only root may.
+func QueryLog(ctx context.Context, socket string, q LogQuery) (LogPage, error) {
+	rep, err := askRoot(ctx, socket, rootRequest{Log: &q})
+	if err != nil {
+		return LogPage{}, err
+	}
+	if rep.Log == nil {
+		return LogPage{}, errors.New("the mail gateway sent no log")
+	}
+	return *rep.Log, nil
+}
+
+// QuerySummary asks the gateway at socket for its counts and the relay's state; only root may.
+func QuerySummary(ctx context.Context, socket string, q SummaryQuery) (Summary, error) {
+	rep, err := askRoot(ctx, socket, rootRequest{Summary: &q})
+	if err != nil {
+		return Summary{}, err
+	}
+	if rep.Summary == nil {
+		return Summary{}, errors.New("the mail gateway sent no summary")
+	}
+	return *rep.Summary, nil
 }

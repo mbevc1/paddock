@@ -20,3 +20,21 @@ func TestReconciledVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestMailAlerts(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	if a, err := s.MailAlerts(ctx); err != nil || a.Relay || a.Gateway || len(a.Owners) != 0 || len(a.Sites) != 0 {
+		t.Fatalf("fresh MailAlerts = %+v, %v", a, err)
+	}
+	want := MailAlerts{Relay: true, Owners: []int64{3, 7}, Sites: []string{"v00012"}}
+	if err := s.SetMailAlerts(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := s.MailAlerts(ctx); err != nil || !a.Equal(want) {
+		t.Errorf("MailAlerts = %+v, %v; want %+v", a, err, want)
+	}
+	if want.Equal(MailAlerts{Relay: true, Owners: []int64{3}, Sites: []string{"v00012"}}) {
+		t.Error("alerts with fewer owners compare equal")
+	}
+}

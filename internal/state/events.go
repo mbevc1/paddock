@@ -26,6 +26,16 @@ const (
 	EventBackupFailed  EventKind = "backup_failed"
 	EventDiskFull      EventKind = "disk_full"
 	EventDiskCleared   EventKind = "disk_cleared"
+	// The mail relay fails or works again, and the mail gateway is unreachable or back; admins
+	// get these.
+	EventMailRelayFailing EventKind = "mail_relay_failing"
+	EventMailRelayOK      EventKind = "mail_relay_ok"
+	EventMailGatewayDown  EventKind = "mail_gateway_down"
+	EventMailGatewayUp    EventKind = "mail_gateway_up"
+	// An owner's limits hold their sites' messages, or a site had a burst of refused messages;
+	// the owner's users and admins get these.
+	EventMailLimit   EventKind = "mail_limit"
+	EventMailRefused EventKind = "mail_refused"
 )
 
 // Event is something the agent did or noticed that a person may need to know.

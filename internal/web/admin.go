@@ -12,6 +12,7 @@ import (
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/auth"
+	"github.com/mbevc1/paddock/internal/mailgw"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
 	"github.com/mbevc1/paddock/internal/web/store"
@@ -1013,6 +1014,8 @@ const (
 // Problem marks any problem; CertProblem marks a certificate that needs attention.
 type HealthRow struct {
 	ops.VhostHealth
+	// Mail is the site's mail in the last 24 hours, nil when it has none or none was read.
+	Mail        *mailgw.SiteSummary
 	OwnerName   string
 	CertLabel   string
 	CertClass   string
@@ -1211,8 +1214,19 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 			seen[v.OwnerID] = true
 		}
 		d.Owners, d.Owner = ownerChoices(seen, names, r.URL.Query().Get("owner"))
+		mail := map[string]mailgw.SiteSummary{}
+		var sum ops.MailSummaryView
+		if err := s.agentCall(r, "mail.summary", struct{}{}, &sum); err != nil {
+			s.log.Warn("reading the mail gateway's state failed", "err", err)
+		}
+		for _, m := range sum.Sites {
+			mail[m.Site] = m
+		}
 		for _, v := range health {
 			row := healthRow(v, names, s.now())
+			if m, ok := mail[v.ID]; ok {
+				row.Mail = &m
+			}
 			if row.Problem {
 				d.Problems++
 			}
