@@ -130,7 +130,7 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "web.db"))
+	st, err := store.Open(context.Background(), webDBPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +148,42 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.agent.on("owner.grants", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.UserGrants{}, nil })
 	return h
+}
+
+var (
+	webDBOnce sync.Once
+	webDB     []byte
+	webDBErr  error
+)
+
+// webDBPath writes a web.db migrated once per test binary into a temporary directory of t: its
+// migrations took a large share of each harness's start under the race detector.
+func webDBPath(t testing.TB) string {
+	t.Helper()
+	webDBOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "paddock-webdb-")
+		if err != nil {
+			webDBErr = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		st, err := store.Open(context.Background(), filepath.Join(dir, "web.db"))
+		if err == nil {
+			err = st.Close()
+		}
+		if err == nil {
+			webDB, err = os.ReadFile(filepath.Join(dir, "web.db"))
+		}
+		webDBErr = err
+	})
+	if webDBErr != nil {
+		t.Fatalf("migrated web.db: %v", webDBErr)
+	}
+	path := filepath.Join(t.TempDir(), "web.db")
+	if err := os.WriteFile(path, webDB, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // testPasswords hashes at Argon2id's lowest costs: the harness signs in hundreds of times.
@@ -649,7 +685,7 @@ func TestRunReportsBusyPortBeforeListening(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busy.Close()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "web.db"))
+	st, err := store.Open(context.Background(), webDBPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
