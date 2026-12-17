@@ -51,13 +51,32 @@ type argonParams struct {
 
 var currentParams = argonParams{memory: argonMemoryKiB, time: argonIterations, threads: argonThreads}
 
+// Hasher makes and checks Argon2id password hashes at fixed costs.
+type Hasher struct {
+	p         argonParams
+	dummyOnce sync.Once
+	dummyHash string
+}
+
+// Passwords is the hasher for real passwords.
+var Passwords = &Hasher{p: currentParams}
+
+// NewTestHasher returns a hasher at Argon2id's lowest costs, for tests that sign in many times.
+// Its hashes verify anywhere but always ask for a rehash, so one never passes for a real hash.
+func NewTestHasher() *Hasher {
+	return &Hasher{p: argonParams{memory: 8, time: 1, threads: 1}}
+}
+
 // HashPassword returns an Argon2id hash in PHC format.
-func HashPassword(password string) (string, error) {
+func HashPassword(password string) (string, error) { return Passwords.Hash(password) }
+
+// Hash returns an Argon2id hash of password in PHC format.
+func (h *Hasher) Hash(password string) (string, error) {
 	salt := make([]byte, argonSaltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	return encodeHash(currentParams, salt, derive(password, salt, currentParams, argonKeyLen)), nil
+	return encodeHash(h.p, salt, derive(password, salt, h.p, argonKeyLen)), nil
 }
 
 // maxConcurrentHashes bounds the memory a burst of sign-ins takes: each Argon2id run holds its
@@ -106,30 +125,33 @@ func decodeHash(encoded string) (argonParams, []byte, []byte, error) {
 // VerifyPassword checks a password against a stored hash in constant time. rehash reports a
 // hash made with other parameters, which the caller should replace after a successful login.
 func VerifyPassword(password, encoded string) (ok, rehash bool, err error) {
+	return Passwords.Verify(password, encoded)
+}
+
+// Verify checks a password against a stored hash in constant time, at the hash's own costs.
+// rehash reports a hash made at other costs than h's.
+func (h *Hasher) Verify(password, encoded string) (ok, rehash bool, err error) {
 	p, salt, key, err := decodeHash(encoded)
 	if err != nil {
 		return false, false, err
 	}
 	got := derive(password, salt, p, uint32(len(key))) // #nosec G115 -- decodeHash bounds the key length.
 	ok = subtle.ConstantTimeCompare(got, key) == 1
-	return ok, ok && (p != currentParams || len(key) != argonKeyLen || len(salt) != argonSaltLen), nil
+	return ok, ok && (p != h.p || len(key) != argonKeyLen || len(salt) != argonSaltLen), nil
 }
-
-var (
-	dummyOnce sync.Once
-	dummyHash string
-)
 
 // VerifyDummy spends the time of one password check against a throwaway hash, so a login for
 // an unknown username takes as long as one for a known user.
-func VerifyDummy(password string) {
-	dummyOnce.Do(func() {
-		h, err := HashPassword("paddock dummy password")
-		if err == nil {
-			dummyHash = h
+func VerifyDummy(password string) { Passwords.VerifyDummy(password) }
+
+// VerifyDummy spends the time of one of h's password checks against a throwaway hash.
+func (h *Hasher) VerifyDummy(password string) {
+	h.dummyOnce.Do(func() {
+		if d, err := h.Hash("paddock dummy password"); err == nil {
+			h.dummyHash = d
 		}
 	})
-	_, _, _ = VerifyPassword(password, dummyHash)
+	_, _, _ = h.Verify(password, h.dummyHash)
 }
 
 //go:embed data/common-passwords.txt

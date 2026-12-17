@@ -297,7 +297,7 @@ func (s *Server) createOwner(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	hash, err := auth.HashPassword(password)
+	hash, err := s.passwords.Hash(password)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -490,7 +490,7 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	hash, err := auth.HashPassword(password)
+	hash, err := s.passwords.Hash(password)
 	if err != nil {
 		s.serverError(w, r, err)
 		return

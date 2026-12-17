@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/auth"
 	"github.com/mbevc1/paddock/internal/web/store"
 )
 
@@ -40,19 +41,21 @@ type CertSource interface {
 
 // Server is the panel.
 type Server struct {
-	cfg     Config
-	origin  string
-	agent   Agent
-	store   *store.Store
-	certs   CertSource
-	log     *slog.Logger
-	now     func() time.Time
-	pages   map[string]*template.Template
-	limiter *limiter
-	enroll  *pendingSecrets
-	signons *signons
-	hub     *hub
-	follows follows
+	cfg    Config
+	origin string
+	agent  Agent
+	store  *store.Store
+	certs  CertSource
+	log    *slog.Logger
+	now    func() time.Time
+	// passwords hashes and checks passwords.
+	passwords *auth.Hasher
+	pages     map[string]*template.Template
+	limiter   *limiter
+	enroll    *pendingSecrets
+	signons   *signons
+	hub       *hub
+	follows   follows
 	// followEvery and followFor are followInterval and followMax, shorter in tests.
 	followEvery, followFor time.Duration
 	// notifyStreams counts each user's open notification streams.
@@ -80,6 +83,8 @@ type Deps struct {
 	Now func() time.Time
 	// Resolve looks up a hostname's addresses; nil uses the system resolver.
 	Resolve func(ctx context.Context, host string) ([]string, error)
+	// Passwords hashes and checks passwords; nil uses auth.Passwords.
+	Passwords *auth.Hasher
 }
 
 // New builds the server and its routes. It fails if any route lacks a permission.
@@ -91,7 +96,10 @@ func New(cfg Config, d Deps) (*Server, error) {
 	if _, p, err := net.SplitHostPort(cfg.TLSAddr); err == nil && p != "" {
 		port = p
 	}
-	s := &Server{cfg: cfg, agent: d.Agent, store: d.Store, certs: d.Certs, log: d.Log, now: d.Now, resolve: d.Resolve}
+	s := &Server{cfg: cfg, agent: d.Agent, store: d.Store, certs: d.Certs, log: d.Log, now: d.Now, resolve: d.Resolve, passwords: d.Passwords}
+	if s.passwords == nil {
+		s.passwords = auth.Passwords
+	}
 	s.origin = "https://" + cfg.Hostname
 	if port != "443" {
 		s.origin += ":" + port
