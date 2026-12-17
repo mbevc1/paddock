@@ -10,7 +10,7 @@ import (
 
 func TestBackupPlans(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestBackupPlans(t *testing.T) {
 // chosen vhosts or without files do not.
 func TestPlanLibraries(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	acme, _ := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	beta, _ := s.CreateOwner(ctx, "beta", multiSiteLimits())
 	gamma, _ := s.CreateOwner(ctx, "gamma", multiSiteLimits())

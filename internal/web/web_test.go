@@ -137,7 +137,7 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() { _ = st.Close() })
 	h := &harness{t: t, store: st, agent: &fakeAgent{}, now: time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)}
 	st.SetClock(func() time.Time { return h.now })
-	srv, err := New(Config{Hostname: "panel.example.com", TLSAddr: ":8443"}, Deps{Agent: h.agent, Store: st, Now: func() time.Time { return h.now }})
+	srv, err := New(Config{Hostname: "panel.example.com", TLSAddr: ":8443"}, Deps{Agent: h.agent, Store: st, Now: func() time.Time { return h.now }, Passwords: testPasswords})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,9 +150,12 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
+// testPasswords hashes at Argon2id's lowest costs: the harness signs in hundreds of times.
+var testPasswords = auth.NewTestHasher()
+
 func (h *harness) user(name string, role store.Role, ownerID int64) store.User {
 	h.t.Helper()
-	hash, err := auth.HashPassword(ownerPassword)
+	hash, err := testPasswords.Hash(ownerPassword)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -2467,5 +2470,15 @@ func TestAuditLogRows(t *testing.T) {
 		`>user 99</a>`, `<span class="muted">panel</span>`)
 	if strings.Contains(body, "caller_uid") {
 		t.Error("the page shows the raw actor")
+	}
+}
+
+func TestTheServerHashesRealPasswordsByDefault(t *testing.T) {
+	srv, err := New(Config{Hostname: "panel.example.com", TLSAddr: ":8443"}, Deps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.passwords != auth.Passwords {
+		t.Error("a server built without a hasher does not use auth.Passwords")
 	}
 }

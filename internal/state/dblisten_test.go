@@ -9,7 +9,7 @@ import (
 
 func TestDBListen(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if got, err := s.DBListen(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("a new server's listen addresses = %v, %v", got, err)
 	}
@@ -36,7 +36,7 @@ func TestDBListen(t *testing.T) {
 
 func TestDBUserRemote(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -126,4 +127,30 @@ func TestHashParametersAreBounded(t *testing.T) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
+}
+
+func TestTestHasherIsCheapAndNeverPassesForReal(t *testing.T) {
+	fast := NewTestHasher()
+	start := time.Now()
+	h, err := fast.Hash("correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 50*time.Millisecond {
+		t.Errorf("a test hash took %v", took)
+	}
+	if ok, rehash, err := fast.Verify("correct horse battery staple", h); !ok || rehash || err != nil {
+		t.Errorf("test hasher on its own hash = %v %v %v", ok, rehash, err)
+	}
+	if ok, rehash, _ := VerifyPassword("correct horse battery staple", h); !ok || !rehash {
+		t.Errorf("real verification of a test hash = %v, rehash %v; want ok and a rehash", ok, rehash)
+	}
+	production, err := HashPassword("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _, err := fast.Verify("pw", production); !ok || err != nil {
+		t.Errorf("test hasher on a real hash = %v, %v", ok, err)
+	}
+	fast.VerifyDummy("anything")
 }

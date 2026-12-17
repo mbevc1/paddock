@@ -140,7 +140,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	defer s.limiter.Release(keys...)
 	u, err := s.store.GetUserByName(ctx, username)
 	if errors.Is(err, store.ErrNotFound) {
-		auth.VerifyDummy(password)
+		s.passwords.VerifyDummy(password)
 		s.loginFailure(w, r, 0, username, keys)
 		return
 	}
@@ -148,7 +148,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	ok, rehash, err := auth.VerifyPassword(password, u.PasswordHash)
+	ok, rehash, err := s.passwords.Verify(password, u.PasswordHash)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -158,7 +158,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rehash {
-		if h, err := auth.HashPassword(password); err == nil {
+		if h, err := s.passwords.Hash(password); err == nil {
 			if err := s.store.SetPasswordHash(ctx, u.ID, h); err != nil {
 				s.log.Error("rehash failed", "err", err)
 			}
@@ -293,7 +293,7 @@ func (s *Server) confirmIdentity(r *http.Request, id *Identity, code, password s
 	case code != "":
 		ok, err = s.checkSecondFactor(r, id.User, code, "")
 	default:
-		ok, _, err = auth.VerifyPassword(password, id.User.PasswordHash)
+		ok, _, err = s.passwords.Verify(password, id.User.PasswordHash)
 	}
 	if err != nil {
 		return "", err
@@ -407,7 +407,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := identityFrom(r)
 	current, next := r.PostFormValue("current"), r.PostFormValue("new")
-	if ok, _, err := auth.VerifyPassword(current, id.User.PasswordHash); err != nil || !ok {
+	if ok, _, err := s.passwords.Verify(current, id.User.PasswordHash); err != nil || !ok {
 		s.securityError(w, r, "The current password is wrong.")
 		return
 	}
@@ -419,7 +419,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.securityError(w, r, strings.TrimPrefix(err.Error(), auth.ErrWeakPassword.Error()+": "))
 		return
 	}
-	h, err := auth.HashPassword(next)
+	h, err := s.passwords.Hash(next)
 	if err != nil {
 		s.serverError(w, r, err)
 		return

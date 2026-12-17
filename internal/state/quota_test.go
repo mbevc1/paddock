@@ -16,7 +16,7 @@ func wantLimit(t *testing.T, err error, r Resource, limit int) {
 
 func TestQuotas(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestQuotas(t *testing.T) {
 
 func TestDatabaseAccessors(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestDatabaseAccessors(t *testing.T) {
 
 func TestAccessAccessors(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}

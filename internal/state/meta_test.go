@@ -7,7 +7,7 @@ import (
 
 func TestReconciledVersion(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if v, err := s.ReconciledVersion(ctx); err != nil || v != "" {
 		t.Fatalf("fresh ReconciledVersion = %q, %v", v, err)
 	}

@@ -7,24 +7,59 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
 
-func openTemp(t *testing.T) (*Store, string) {
+var (
+	migratedOnce sync.Once
+	migratedDB   []byte
+	migratedErr  error
+)
+
+// openTemp opens a copy of a database migrated once per test binary: a full migration takes
+// about half a second under the race detector. statetest does the same for other packages.
+func openTemp(t *testing.T) *Store {
 	t.Helper()
+	migratedOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "paddock-state-")
+		if err != nil {
+			migratedErr = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		s, err := Open(context.Background(), filepath.Join(dir, "state.db"))
+		if err == nil {
+			err = s.Close()
+		}
+		if err == nil {
+			migratedDB, err = os.ReadFile(filepath.Join(dir, "state.db"))
+		}
+		migratedErr = err
+	})
+	if migratedErr != nil {
+		t.Fatalf("migrated state.db: %v", migratedErr)
+	}
 	path := filepath.Join(t.TempDir(), "state.db")
+	if err := os.WriteFile(path, migratedDB, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	s, err := Open(context.Background(), path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	return s, path
+	return s
 }
 
 func TestMigrationsApplyAndAreIdempotent(t *testing.T) {
 	ctx := context.Background()
-	s, path := openTemp(t)
+	path := filepath.Join(t.TempDir(), "state.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	all, err := migrations()
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +97,7 @@ func TestMigrationsApplyAndAreIdempotent(t *testing.T) {
 
 func TestOwnersAndLimits(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 
 	o, err := s.CreateOwner(ctx, "acme", DefaultLimits())
 	if err != nil {
@@ -111,7 +146,7 @@ func TestOwnersAndLimits(t *testing.T) {
 
 func TestVhosts(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +225,7 @@ func TestVhosts(t *testing.T) {
 
 func TestVhostNumbersExhausted(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +246,7 @@ func TestVhostNumbersExhausted(t *testing.T) {
 
 func TestAdmins(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.AddAdmin(ctx, 1, "root-admin", []byte("secret")); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +285,7 @@ func TestAdmins(t *testing.T) {
 
 func TestAuditAndJobs(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	for _, op := range []string{"owner.create", "vhost.create", "vhost.delete"} {
 		if _, err := s.AppendAudit(ctx, `{"user_id":1}`, op, `{}`, "ok"); err != nil {
 			t.Fatal(err)
@@ -290,7 +325,7 @@ func TestAuditAndJobs(t *testing.T) {
 
 func TestCerts(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -326,7 +361,7 @@ func TestCerts(t *testing.T) {
 
 func TestVhostPHPSettings(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +393,7 @@ func TestVhostPHPSettings(t *testing.T) {
 
 func TestCreateRefusedOverDiskLimit(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -396,7 +431,7 @@ func TestCreateRefusedOverDiskLimit(t *testing.T) {
 
 func TestVhostSuspendedBy(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -436,7 +471,7 @@ func TestVhostSuspendedBy(t *testing.T) {
 
 func TestImportVhostKeepsItsNumber(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -464,7 +499,7 @@ func TestImportVhostKeepsItsNumber(t *testing.T) {
 
 func TestVhostLibrary(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -492,7 +527,7 @@ func TestVhostLibrary(t *testing.T) {
 
 func TestVhostAllowHTTP(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -526,7 +561,7 @@ func TestVhostAllowHTTP(t *testing.T) {
 
 func TestRedirectVhosts(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -590,7 +625,7 @@ func TestRedirectVhosts(t *testing.T) {
 
 func TestFindAudit(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	for _, e := range []struct{ actor, op, args, result string }{
 		{`{"caller_uid":0}`, "owner.create", `{"name":"Acme"}`, "ok"},
 		{`{"caller_uid":990,"user_id":2,"role":"admin"}`, "vhost.create", `{"primary_domain":"Shop.example.com"}`, "ok"},
@@ -664,7 +699,7 @@ func multiSiteLimits() Limits {
 
 func TestDefaultOwnerLimits(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	got, err := s.DefaultOwnerLimits(ctx)
 	if err != nil || !reflect.DeepEqual(got, DefaultLimits()) {
 		t.Fatalf("defaults before any change = %+v, %v", got, err)
@@ -691,7 +726,7 @@ func TestDefaultOwnerLimits(t *testing.T) {
 
 func TestTempNames(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	o, err := s.CreateOwner(ctx, "acme", multiSiteLimits())
 	if err != nil {
 		t.Fatal(err)

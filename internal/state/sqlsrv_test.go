@@ -8,7 +8,7 @@ import (
 
 func TestSQLSrvSetting(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if got, err := s.GetSQLSrv(ctx); err != nil || got.Enabled || got.AcceptedBy != 0 || !got.AcceptedAt.IsZero() {
 		t.Fatalf("a new server's SQL Server support = %+v, %v", got, err)
 	}

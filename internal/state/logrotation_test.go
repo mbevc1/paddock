@@ -7,7 +7,7 @@ import (
 
 func TestLogRotationDefaultsAndChanges(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	got, err := s.LogRotation(ctx)
 	if err != nil || got != (LogRotation{KeepDays: 30, RotateMB: 100}) {
 		t.Fatalf("defaults = %+v, %v", got, err)
@@ -23,7 +23,7 @@ func TestLogRotationDefaultsAndChanges(t *testing.T) {
 
 func TestLogRotationMigrationCapsTheSize(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if _, err := s.db.ExecContext(ctx, `UPDATE log_rotation SET rotate_mb = 4096`); err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ import (
 
 func TestDBSettings(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if got, err := s.DBSettings(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("a fresh store has settings: %v, %v", got, err)
 	}

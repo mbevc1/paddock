@@ -7,7 +7,7 @@ import (
 
 func TestMailRelayStartsUnsetAndChanges(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	got, err := s.MailRelay(ctx)
 	if err != nil || got != (MailRelay{Port: 587, TLS: "starttls"}) {
 		t.Fatalf("defaults = %+v, %v", got, err)
@@ -23,7 +23,7 @@ func TestMailRelayStartsUnsetAndChanges(t *testing.T) {
 
 func TestMailRelayRefusesPlainText(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.SetMailRelay(ctx, MailRelay{Host: "smtp.example.net", Port: 25, TLS: "none"}); err == nil {
 		t.Error("stored a relay without TLS")
 	}

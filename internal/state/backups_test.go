@@ -9,7 +9,7 @@ import (
 
 func TestBackupSettings(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	got, err := s.GetBackupSettings(ctx)
 	if err != nil || got != (BackupSettings{Location: "/var/backups/paddock", FloorPct: 15}) {
 		t.Fatalf("defaults = %+v, %v", got, err)
@@ -38,7 +38,7 @@ func TestBackupSettings(t *testing.T) {
 
 func TestBackupRecords(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	at := time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC)
 	start := func(folder string, plan int64, when time.Time) int64 {
 		t.Helper()
@@ -111,7 +111,7 @@ func TestBackupRecords(t *testing.T) {
 // them.
 func TestBackupItems(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	at := time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC)
 	start := func(item BackupItem, folder string) {
 		t.Helper()

@@ -9,7 +9,7 @@ import (
 
 func TestEvents(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	for _, e := range []Event{

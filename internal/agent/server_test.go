@@ -17,6 +17,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/api"
 	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/state/statetest"
 )
 
 const webUID = 990
@@ -50,11 +51,7 @@ type harness struct {
 // start serves one connection whose peer appears to have callerUID.
 func start(t *testing.T, callerUID uint32, configure func(*Server)) *harness {
 	t.Helper()
-	store, err := state.Open(context.Background(), filepath.Join(t.TempDir(), "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store := statetest.Open(t)
 
 	srv := &Server{WebUID: webUID, Registry: NewRegistry(), Store: store,
 		PeerUID: func(*net.UnixConn) (uint32, error) { return callerUID, nil }}

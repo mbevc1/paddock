@@ -10,7 +10,7 @@ import (
 
 func TestPMA(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	p, err := s.GetPMA(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestPMA(t *testing.T) {
 
 func TestPMAHostnameAndVhostDomainsExclude(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	if err := s.AddPHPVersion(ctx, "8.3"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestPMAHostnameAndVhostDomainsExclude(t *testing.T) {
 
 func TestPMAUsers(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openTemp(t)
+	s := openTemp(t)
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	for _, u := range []PMAUser{
 		{Name: "pma_a", VhostN: 1, ExpiresAt: now.Add(time.Hour)},
