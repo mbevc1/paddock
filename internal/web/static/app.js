@@ -46,6 +46,26 @@ if (navigator.clipboard) {
   });
 }
 
+// A data-check-all box ticks or clears every box of that name in its form, and shows whether
+// all, some or none are ticked. It stays hidden without script.
+document.querySelectorAll("input[data-check-all]").forEach(function (all) {
+  "use strict";
+  var boxes = all.form.querySelectorAll('input[type="checkbox"][name="' + all.getAttribute("data-check-all") + '"]');
+  var sync = function () {
+    var ticked = 0;
+    boxes.forEach(function (b) { if (b.checked) { ticked++; } });
+    all.checked = ticked > 0 && ticked === boxes.length;
+    all.indeterminate = ticked > 0 && ticked < boxes.length;
+  };
+  all.hidden = false;
+  all.addEventListener("change", function () {
+    boxes.forEach(function (b) { b.checked = all.checked; });
+    sync();
+  });
+  boxes.forEach(function (b) { b.addEventListener("change", sync); });
+  sync();
+});
+
 // Live notifications: count new ones in the header and list them on the notifications page.
 (function () {
   "use strict";

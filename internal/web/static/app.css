@@ -278,3 +278,10 @@ th { font-size: .85rem; color: var(--muted); font-weight: 600; }
 code.key { word-break: normal; overflow-wrap: normal; }
 img.qr { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: .35rem; }
 details > summary { cursor: pointer; color: var(--accent); margin: .5rem 0; }
+
+/* A collaborator's sites: a folded table of the owner's sites with a box each. */
+ul.items > li > details.sites { flex-basis: 100%; margin: 0; }
+details.sites > summary { margin: .25rem 0; }
+details.sites table.sites { margin: .25rem 0 .5rem; }
+table.sites th:first-child, table.sites td:first-child { width: 2rem; }
+table.sites label { cursor: pointer; }

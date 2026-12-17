@@ -46,11 +46,18 @@
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Make primary</button></form>
       <form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/remove" class="inline" data-confirm="Remove {{.Username}}? Their account, sessions and recovery codes are deleted. The owner's sites are not affected.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger small">Remove</button></form>{{end}}</span>
-    {{if and (not .Primary) $.Data.GrantsRead}}{{$u := .}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/sites" class="inline sites">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}"><span class="muted">Sites:</span>
-      {{range $.Data.Vhosts}}<label class="check small"><input type="checkbox" name="vhost" value="{{.ID}}"{{if $.Data.Granted $u.ID .ID}} checked{{end}}> {{.Primary}}</label>
-      {{else}}<span class="muted">the owner has none yet</span>{{end}}
-      <button type="submit" class="secondary small">Save sites</button></form>{{end}}{{end}}
+    {{if and (not .Primary) $.Data.GrantsRead}}{{$u := .}}<details class="sites">
+      <summary>Sites: {{$.Data.GrantCount $u.ID}} of {{len $.Data.Vhosts}}</summary>
+      {{if $.Data.Vhosts}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{$u.ID}}/sites">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <table class="sites">
+        <thead><tr><th><input type="checkbox" data-check-all="vhost" aria-label="Select all sites" hidden></th><th>Site</th><th>Status</th></tr></thead>
+        <tbody>{{range $.Data.Vhosts}}<tr><td><input type="checkbox" name="vhost" value="{{.ID}}" id="site-{{$u.ID}}-{{.ID}}"{{if $.Data.Granted $u.ID .ID}} checked{{end}}></td><td><label for="site-{{$u.ID}}-{{.ID}}">{{template "domain" .Primary}}</label> <code class="muted id">{{.ID}}</code></td><td>{{with .Status}}<span class="badge {{.}}">{{.}}</span>{{end}}</td></tr>
+        {{end}}</tbody>
+      </table>
+      <button type="submit" class="secondary small">Save sites</button></form>
+      {{else}}<p class="muted">The owner has no sites yet.</p>{{end}}
+    </details>{{end}}{{end}}
   </li>{{else}}<li class="muted">None.</li>{{end}}</ul>
   {{if and (not .Data.GrantsRead) (gt (len .Data.Users) 1)}}<p class="muted">Collaborators' sites could not be read from the agent, so they cannot be changed here now. Reload the page to try again.</p>{{end}}
   {{if .Can "owner.manage"}}

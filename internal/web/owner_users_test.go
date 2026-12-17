@@ -358,8 +358,10 @@ func TestAdminGrantsSitesToACollaborator(t *testing.T) {
 
 	page := admin.do("GET", "/admin/owners/3", nil).Body.String()
 	wantBody(t, page, fmt.Sprintf(`action="/admin/owners/3/users/%d/sites"`, bob.ID),
-		`<input type="checkbox" name="vhost" value="v00001"> a.example.com</label>`,
-		`<input type="checkbox" name="vhost" value="v00002" checked> b.example.com</label>`,
+		`<summary>Sites: 1 of 2</summary>`,
+		`<input type="checkbox" data-check-all="vhost" aria-label="Select all sites" hidden>`,
+		fmt.Sprintf(`<input type="checkbox" name="vhost" value="v00001" id="site-%d-v00001"></td><td><label for="site-%d-v00001">a.<wbr>example.<wbr>com</label>`, bob.ID, bob.ID),
+		fmt.Sprintf(`<input type="checkbox" name="vhost" value="v00002" id="site-%d-v00002" checked></td>`, bob.ID),
 		`bob <span class="badge" title="Reaches only the sites granted below">collaborator</span>`)
 	if strings.Contains(page, fmt.Sprintf(`/users/%d/sites`, alice.ID)) {
 		t.Error("the primary user is offered a sites form")
@@ -389,8 +391,8 @@ func TestSitesFormWhenNoCollaboratorHasSites(t *testing.T) {
 	})
 	h.agent.on("owner.grants", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.UserGrants{}, nil })
 	page := admin.do("GET", "/admin/owners/3", nil).Body.String()
-	wantBody(t, page, fmt.Sprintf(`action="/admin/owners/3/users/%d/sites"`, bob.ID),
-		`<input type="checkbox" name="vhost" value="v00001"> a.example.com</label>`)
+	wantBody(t, page, fmt.Sprintf(`action="/admin/owners/3/users/%d/sites"`, bob.ID), `<summary>Sites: 0 of 1</summary>`,
+		fmt.Sprintf(`<input type="checkbox" name="vhost" value="v00001" id="site-%d-v00001"></td>`, bob.ID))
 
 	h.agent.on("owner.grants", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return nil, api.Errorf(api.CodeInternal, "internal error")

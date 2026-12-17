@@ -369,6 +369,17 @@ type OwnerData struct {
 // Granted reports whether a collaborator has a vhost.
 func (d OwnerData) Granted(userID int64, vhostID string) bool { return d.Grants[userID][vhostID] }
 
+// GrantCount is how many of the owner's vhosts a collaborator has.
+func (d OwnerData) GrantCount(userID int64) int {
+	n := 0
+	for _, v := range d.Vhosts {
+		if d.Grants[userID][v.ID] {
+			n++
+		}
+	}
+	return n
+}
+
 // OneTimePassword is what the one-time-password partial shows: a user's password, alone in its
 // cell so that copying it picks up nothing else.
 type OneTimePassword struct {
