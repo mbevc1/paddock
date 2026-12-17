@@ -32,6 +32,8 @@ type VhostView struct {
 	Storage bool `json:"storage,omitempty"`
 	// TempName is the temporary name a site is served under instead of its domains.
 	TempName string `json:"temp_name,omitempty"`
+	// MailEnabled says the site may send mail through the gateway.
+	MailEnabled bool `json:"mail_enabled,omitempty"`
 }
 
 // DBServerCheck is what an admin needs to do to the database server: UpgradeNeeded means its
@@ -106,6 +108,8 @@ type LimitsView struct {
 	PMMaxChildren      int      `json:"pm_max_children"`
 	MaxUserConnections int      `json:"max_user_connections"`
 	MaxCronJobs        int      `json:"max_cron_jobs"`
+	MaxMailPerHour     int      `json:"max_mail_per_hour"`
+	MaxMailPerDay      int      `json:"max_mail_per_day"`
 }
 
 // VhostListArgs filter vhost.list; admins may name an owner, owners see their own.
@@ -168,7 +172,8 @@ func limitsView(l state.Limits) LimitsView {
 		php = []string{}
 	}
 	return LimitsView{l.MaxVhosts, l.DiskMB, l.MaxDatabases, l.MaxDBUsers, l.MaxAccessAccounts, php,
-		l.MemoryMaxMB, l.CPUQuotaPct, l.TasksMax, l.PMMaxChildren, l.MaxUserConnections, l.MaxCronJobs}
+		l.MemoryMaxMB, l.CPUQuotaPct, l.TasksMax, l.PMMaxChildren, l.MaxUserConnections, l.MaxCronJobs,
+		l.MaxMailPerHour, l.MaxMailPerDay}
 }
 
 func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostView, error) {
@@ -177,7 +182,7 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 		return VhostView{}, err
 	}
 	v := VhostView{ID: sv.ID, OwnerID: sv.OwnerID, PHPVersion: sv.PHPVersion, Status: sv.Status, SuspendedBy: sv.SuspendedBy,
-		Aliases: []string{}, CreatedAt: sv.CreatedAt, TempName: sv.TempName}
+		Aliases: []string{}, CreatedAt: sv.CreatedAt, TempName: sv.TempName, MailEnabled: sv.MailEnabled}
 	if r := sv.Redirect; r != nil {
 		v.Redirect = &RedirectView{URL: r.URL, Code: r.Code, KeepPath: r.KeepPath}
 		v.Storage = sv.Storage

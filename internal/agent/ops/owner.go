@@ -34,6 +34,8 @@ type LimitsArgs struct {
 	PMMaxChildren      *int      `json:"pm_max_children,omitempty"`
 	MaxUserConnections *int      `json:"max_user_connections,omitempty"`
 	MaxCronJobs        *int      `json:"max_cron_jobs,omitempty"`
+	MaxMailPerHour     *int      `json:"max_mail_per_hour,omitempty"`
+	MaxMailPerDay      *int      `json:"max_mail_per_day,omitempty"`
 }
 
 // OwnerCreateArgs are the arguments of owner.create.
@@ -129,6 +131,8 @@ func (a LimitsArgs) apply(base state.Limits) (state.Limits, error) {
 		{"max_db_users", a.MaxDBUsers, &out.MaxDBUsers, 0, maxCount},
 		{"max_access_accounts", a.MaxAccessAccounts, &out.MaxAccessAccounts, 0, maxCount},
 		{"max_cron_jobs", a.MaxCronJobs, &out.MaxCronJobs, 0, maxCount},
+		{"max_mail_per_hour", a.MaxMailPerHour, &out.MaxMailPerHour, 0, maxCount},
+		{"max_mail_per_day", a.MaxMailPerDay, &out.MaxMailPerDay, 0, maxCount},
 		{"memory_max_mb", a.MemoryMaxMB, &out.MemoryMaxMB, 1, maxMemoryMB},
 		{"cpu_quota_pct", a.CPUQuotaPct, &out.CPUQuotaPct, 1, maxCPUQuotaPct},
 		{"tasks_max", a.TasksMax, &out.TasksMax, 1, maxTasks},
