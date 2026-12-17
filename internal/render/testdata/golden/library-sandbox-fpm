@@ -4,6 +4,7 @@ Slice=paddock-owner-3.slice
 TemporaryFileSystem=/srv/www /srv/jail /run/paddock /srv/lib
 BindPaths=/srv/www/v00012 /run/paddock/fpm/v00012
 BindReadOnlyPaths=/srv/www/lib/o00003:/srv/lib/o00003
+BindReadOnlyPaths=-/run/paddock/mail
 ReadWritePaths=/srv/www/v00012 /run/paddock/fpm/v00012
 ProtectProc=invisible
 ProcSubset=pid

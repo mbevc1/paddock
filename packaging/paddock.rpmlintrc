@@ -2,8 +2,8 @@
 # takes it with -f, rpmlint 2 with -r.
 
 # §6: the agent's and the web process's state directories are private.
-addFilter(r"non-standard-dir-perm /var/lib/paddock/(agent|web) 700")
-addFilter(r"non-standard-[ug]id /var/lib/paddock/web paddock")
+addFilter(r"non-standard-dir-perm /var/lib/paddock/(agent|web|mail) 700")
+addFilter(r"non-standard-[ug]id /var/lib/paddock/(web paddock|mail paddock-mail)")
 # §14.1: one CGO_ENABLED=0 binary serves every supported EL release.
 addFilter(r"statically-linked-binary /usr/bin/paddock")
 addFilter(r"position-independent-executable-suggested /usr/bin/paddock")

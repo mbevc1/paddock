@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/mbevc1/paddock/internal/validate"
 )
@@ -27,7 +28,9 @@ type Change struct {
 	existed  bool
 	prev     []byte
 	prevMode fs.FileMode
-	changed  bool
+	// prevGID is the group Restore gives back; 0 leaves the restored file root's.
+	prevGID int
+	changed bool
 }
 
 // Changed reports whether the write altered the file.
@@ -69,10 +72,13 @@ func (w Writer) Write(f File) (*Change, error) {
 			return nil, fmt.Errorf("%w: %s is not a regular file", validate.ErrInvalid, full)
 		}
 		c.existed, c.prevMode = true, fi.Mode().Perm()
+		if f.GID != 0 {
+			c.prevGID = int(fi.Sys().(*syscall.Stat_t).Gid)
+		}
 		if c.prev, err = os.ReadFile(full); err != nil { // #nosec G304 -- full is contained in the writer root.
 			return nil, err
 		}
-		if bytes.Equal(c.prev, f.Data) && c.prevMode == f.Mode {
+		if bytes.Equal(c.prev, f.Data) && c.prevMode == f.Mode && (f.GID == 0 || c.prevGID == f.GID) {
 			return c, nil
 		}
 	case errors.Is(err, fs.ErrNotExist):
@@ -82,7 +88,7 @@ func (w Writer) Write(f File) (*Change, error) {
 	if err := os.MkdirAll(filepath.Dir(full), dirMode); err != nil {
 		return nil, err
 	}
-	if err := atomicWrite(full, f.Data, f.Mode); err != nil {
+	if err := atomicWrite(full, f.Data, f.Mode, f.GID); err != nil {
 		return nil, err
 	}
 	c.changed = true
@@ -150,7 +156,7 @@ func (c *Change) Restore() error {
 		if err := os.MkdirAll(filepath.Dir(c.path), dirMode); err != nil {
 			return err
 		}
-		if err := atomicWrite(c.path, c.prev, c.prevMode); err != nil {
+		if err := atomicWrite(c.path, c.prev, c.prevMode, c.prevGID); err != nil {
 			return err
 		}
 	} else if err := os.Remove(c.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -160,7 +166,9 @@ func (c *Change) Restore() error {
 	return syncDir(filepath.Dir(c.path))
 }
 
-func atomicWrite(path string, data []byte, mode fs.FileMode) (err error) {
+// atomicWrite gives the file group gid before it takes the place of the old one, unless gid
+// is 0.
+func atomicWrite(path string, data []byte, mode fs.FileMode, gid int) (err error) {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -174,6 +182,12 @@ func atomicWrite(path string, data []byte, mode fs.FileMode) (err error) {
 	if _, err = tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return err
+	}
+	if gid != 0 {
+		if err = tmp.Chown(-1, gid); err != nil {
+			_ = tmp.Close()
+			return err
+		}
 	}
 	if err = tmp.Chmod(mode); err != nil {
 		_ = tmp.Close()

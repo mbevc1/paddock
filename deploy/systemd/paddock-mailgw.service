@@ -1,0 +1,32 @@
+[Unit]
+Description=Paddock mail gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=paddock-mail
+Group=paddock-mail
+ExecStart=/usr/bin/paddock mailgw
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/paddock/mail /run/paddock/mail
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=256M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

@@ -70,6 +70,11 @@ type Host struct {
 	Proc func(name string) ([]byte, error)
 	// NumCPU returns the CPUs the agent may use; nil asks the Go runtime.
 	NumCPU func() int
+	// MailGID is group paddock-mail, which may read the mail gateway's configuration; 0 means
+	// the group is missing and no configuration is written.
+	MailGID int
+	// mailMu keeps two writes of the gateway's configuration from interleaving.
+	mailMu sync.Mutex
 	// Version is the agent's version, recorded in backup manifests.
 	Version string
 	// Zone is the time zone backup plans' schedules are read in; nil means the server's.

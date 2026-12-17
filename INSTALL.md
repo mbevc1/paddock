@@ -95,7 +95,7 @@ Each sign-in uses a MariaDB account with that vhost's databases only, which the 
 sudo dnf upgrade paddock
 ```
 
-The upgrade restarts `paddock-agent` and `paddock-web`, and database migrations run at start.
+The upgrade restarts `paddock-agent`, `paddock-web` and `paddock-mailgw`, and database migrations run at start.
 
 **Panel memory.** `paddock-web.service` caps the panel at `MemoryMax=768M`, with `MemoryHigh=512M` (above which the kernel reclaims its memory hard) and `TasksMax=512`. To change them, add a drop-in, which upgrades leave alone, then restart the panel and check the value:
 
@@ -204,6 +204,7 @@ Run these as root on the server:
 **Logs:**
 
 - Paddock's agent and panel: `journalctl -u paddock-agent -u paddock-web`
+- The mail gateway: `journalctl -u paddock-mailgw`
 - Front Apache: `journalctl -u httpd` and `/var/log/httpd/`
 - One vhost's Apache and PHP: `/srv/www/<vhost>/logs/`
 - phpMyAdmin's Apache and PHP: `/var/lib/paddock/phpmyadmin/logs/`

@@ -1,7 +1,7 @@
 [Unit]
 Description=Paddock agent
 After=network.target mariadb.service
-Wants=mariadb.service
+Wants=mariadb.service paddock-mailgw.service
 
 [Service]
 Type=simple

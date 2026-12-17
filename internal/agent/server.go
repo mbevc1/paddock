@@ -53,6 +53,10 @@ type Server struct {
 	// PeerUID identifies the caller; nil means SO_PEERCRED. Tests replace it because they
 	// cannot change their own UID.
 	PeerUID func(*net.UnixConn) (uint32, error)
+	// AfterChange runs once an authorized operation not marked Read has finished, failed ones
+	// included, since a failure can leave part of a change behind. A job's runs before the job
+	// is marked done, so a caller who saw it finish sees what AfterChange did.
+	AfterChange func(context.Context)
 
 	jobs sync.WaitGroup
 	// jobCtx outlives connections so jobs finish after the caller hangs up.
@@ -218,6 +222,7 @@ func (s *Server) handle(ctx context.Context, uid uint32, line []byte) (api.Respo
 			result, err = s.startJob(op, call)
 		} else {
 			result, err = op.Handler(ctx, call)
+			s.afterChange(ctx, op)
 		}
 	}
 	var file *os.File
@@ -245,6 +250,12 @@ func (s *Server) handle(ctx context.Context, uid uint32, line []byte) (api.Respo
 	}
 	resp.FD = file != nil
 	return resp, file
+}
+
+func (s *Server) afterChange(ctx context.Context, op Op) {
+	if s.AfterChange != nil && !op.Read {
+		s.AfterChange(ctx)
+	}
 }
 
 func closeFile(f *os.File) {
@@ -421,6 +432,7 @@ func (s *Server) runJob(ctx context.Context, id string, op Op, c *Call) {
 		s.logger().Error("job update failed", "job", id, "err", err)
 	}
 	result, err := op.Handler(ctx, c)
+	s.afterChange(ctx, op)
 	status, out, code, msg := state.JobSucceeded, "", "", ""
 	if apiErr := s.toAPIError(op.Name, err); apiErr != nil {
 		status, code, msg = state.JobFailed, string(apiErr.Code), apiErr.Message

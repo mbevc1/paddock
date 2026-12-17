@@ -36,10 +36,11 @@ func SandboxDropIns(v Vhost) ([]File, error) {
 	}
 	var out []File
 	for _, unit := range []string{v.HTTPDUnit(), v.FPMUnit()} {
-		data := map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": true, "Library": map[string]string(nil)}
-		// Apache only serves files and proxies PHP, so it never needs the library.
+		data := map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": true, "Library": map[string]string(nil), "Mail": false}
+		// Apache only serves files and proxies PHP, so it never needs the library or the mail
+		// gateway.
 		if unit == v.FPMUnit() {
-			data["Library"] = v.libraryData()
+			data["Library"], data["Mail"] = v.libraryData(), true
 		}
 		f, err := file("/etc/systemd/system/"+unit+".d/10-sandbox.conf", "sandbox.tmpl", data)
 		if err != nil {
@@ -58,7 +59,7 @@ func SandboxProperties(v Vhost) ([]string, error) {
 	}
 	// One-off commands such as archive extracts work on the vhost's own files only. A redirect's
 	// private space has no FPM socket directory to bind.
-	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": !v.IsRedirect(), "Library": map[string]string(nil)})
+	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": !v.IsRedirect(), "Library": map[string]string(nil), "Mail": false})
 	if err != nil {
 		return nil, err
 	}
