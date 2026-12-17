@@ -101,7 +101,8 @@ func (s *Server) recipients(ctx context.Context, e state.Event) ([]int64, error)
 			ids = append(ids, u.ID)
 		}
 	}
-	if e.OwnerID == 0 || e.Kind == state.EventApplyFailed || e.Kind == state.EventBackupFailed {
+	if e.OwnerID == 0 || e.Kind == state.EventApplyFailed || e.Kind == state.EventBackupFailed ||
+		e.Kind == state.EventMailLimit || e.Kind == state.EventMailRefused {
 		all, err := s.store.ListUsers(ctx, 0)
 		if err != nil {
 			return nil, err

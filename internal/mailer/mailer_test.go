@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"errors"
 	"math/big"
 	"net"
 	"net/textproto"
@@ -26,6 +27,8 @@ type fakeRelay struct {
 	offerStartTLS bool
 	user, pass    string
 	cert          tls.Certificate
+	// rejectRcpt refuses every recipient; failQuit answers QUIT with an error.
+	rejectRcpt, failQuit bool
 
 	mu       sync.Mutex
 	commands []string
@@ -141,6 +144,10 @@ func (f *fakeRelay) start(t *testing.T) string {
 				f.mu.Unlock()
 				_ = tp.PrintfLine("250 ok")
 			case "RCPT":
+				if f.rejectRcpt {
+					_ = tp.PrintfLine("550 5.1.1 no such user")
+					continue
+				}
 				f.mu.Lock()
 				f.to = append(f.to, arg)
 				f.mu.Unlock()
@@ -153,6 +160,10 @@ func (f *fakeRelay) start(t *testing.T) string {
 				f.mu.Unlock()
 				_ = tp.PrintfLine("250 2.0.0 queued as 42")
 			case "QUIT":
+				if f.failQuit {
+					_ = tp.PrintfLine("421 4.3.0 closing")
+					return
+				}
 				_ = tp.PrintfLine("221 bye")
 				return
 			default:
@@ -237,6 +248,45 @@ func TestSendReportsARefusedLoginWithoutThePassword(t *testing.T) {
 	}
 	if f.saw("MAIL") {
 		t.Error("sent a message after the login failed")
+	}
+}
+
+func TestRelayFailuresAreMarkedAsTheRelays(t *testing.T) {
+	cert, pool := newCert(t)
+	_, otherPool := newCert(t)
+	send := func(f *fakeRelay, pool *x509.CertPool, pass string) error {
+		return Send(context.Background(), relayTo(f.start(t), pool, "starttls", "apikey", pass), "paddock@example.com", []string{"admin@example.org"}, []byte("x\r\n"))
+	}
+	for name, err := range map[string]error{
+		"refused login":     send(&fakeRelay{offerStartTLS: true, user: "apikey", pass: "right", cert: cert}, pool, "wrong"),
+		"no STARTTLS":       send(&fakeRelay{cert: cert}, pool, "right"),
+		"untrusted cert":    send(&fakeRelay{offerStartTLS: true, user: "apikey", pass: "right", cert: cert}, otherPool, "right"),
+		"nothing listening": Send(context.Background(), relayTo("127.0.0.1:1", pool, "starttls", "", ""), "paddock@example.com", []string{"admin@example.org"}, []byte("x\r\n")),
+	} {
+		if !errors.Is(err, ErrRelay) {
+			t.Errorf("%s: %v is not marked as the relay's", name, err)
+		}
+	}
+	err := send(&fakeRelay{offerStartTLS: true, user: "apikey", pass: "right", cert: cert}, pool, "wrong")
+	var te *textproto.Error
+	if !errors.As(err, &te) || te.Code != 535 || !strings.HasPrefix(err.Error(), "relay refused the login: 535 ") {
+		t.Errorf("a refused login lost the relay's reply: %v", err)
+	}
+	if err := send(&fakeRelay{offerStartTLS: true, user: "apikey", pass: "right", cert: cert, rejectRcpt: true}, pool, "right"); err == nil || errors.Is(err, ErrRelay) {
+		t.Errorf("a refused recipient = %v, want an error about the message", err)
+	}
+}
+
+func TestSendCountsAMessageTheRelayTookAsSent(t *testing.T) {
+	cert, pool := newCert(t)
+	f := &fakeRelay{offerStartTLS: true, user: "apikey", pass: "right", cert: cert, failQuit: true}
+	if err := Send(context.Background(), relayTo(f.start(t), pool, "starttls", "apikey", "right"), "paddock@example.com", []string{"admin@example.org"}, []byte("x\r\n")); err != nil {
+		t.Errorf("a message the relay accepted = %v; sending it again would deliver it twice", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.data != "x" {
+		t.Errorf("relay got %q", f.data)
 	}
 }
 

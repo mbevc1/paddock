@@ -84,7 +84,7 @@ func (s *Server) handle(ctx context.Context, c *net.UnixConn) {
 		return
 	}
 	if uid == 0 {
-		s.answerLog(ctx, c)
+		s.answerRoot(ctx, c)
 		return
 	}
 	cfg := s.Gateway.Config()

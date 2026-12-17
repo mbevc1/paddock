@@ -1,13 +1,17 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
+	"github.com/mbevc1/paddock/internal/web/store"
 )
 
 func TestVhostMailSwitch(t *testing.T) {
@@ -80,5 +84,33 @@ func TestVhostMailSwitch(t *testing.T) {
 	wantRedirect(t, admin.do("POST", "/vhosts/v00006/mail", url.Values{"mail": {"off"}}), "/vhosts/v00006?error=")
 	if len(asked) != 3 {
 		t.Errorf("an admin acting as an owner reached the agent: %+v", asked[3:])
+	}
+}
+
+func TestMailEventsReachTheRightPeople(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	admin := h.user("root-admin", store.RoleAdmin, 0)
+	owner := h.user("alice", store.RoleOwner, 3)
+	h.user("bob", store.RoleOwner, 4)
+	for kind, want := range map[state.EventKind][]int64{
+		state.EventMailRelayFailing: {admin.ID},
+		state.EventMailGatewayDown:  {admin.ID},
+		state.EventMailLimit:        {owner.ID, admin.ID},
+		state.EventMailRefused:      {owner.ID, admin.ID},
+	} {
+		e := state.Event{Kind: kind}
+		if kind == state.EventMailLimit || kind == state.EventMailRefused {
+			e.OwnerID = 3
+		}
+		got, err := h.srv.recipients(ctx, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s reaches %v, want %v", kind, got, want)
+		}
 	}
 }

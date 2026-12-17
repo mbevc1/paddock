@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 const metaReconciledVersion = "reconciled_version"
@@ -27,6 +28,48 @@ func (s *Store) SetReconciledVersion(ctx context.Context, version string) error 
 }
 
 const metaDiskAlerts = "disk_alerts"
+
+const metaMailAlerts = "mail_alerts"
+
+// MailAlerts are the mail alerts raised and not yet cleared, so each is sent once: the relay
+// failing, the gateway unreachable, owners whose messages their limits hold, and sites with a
+// burst of refused messages.
+type MailAlerts struct {
+	Relay   bool     `json:"relay,omitempty"`
+	Gateway bool     `json:"gateway,omitempty"`
+	Owners  []int64  `json:"owners,omitempty"`
+	Sites   []string `json:"sites,omitempty"`
+}
+
+// Equal reports whether two sets of alerts are the same.
+func (a MailAlerts) Equal(b MailAlerts) bool {
+	return a.Relay == b.Relay && a.Gateway == b.Gateway && slices.Equal(a.Owners, b.Owners) && slices.Equal(a.Sites, b.Sites)
+}
+
+// MailAlerts returns the mail alerts raised and not yet cleared.
+func (s *Store) MailAlerts(ctx context.Context) (MailAlerts, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM agent_meta WHERE key = ?`, metaMailAlerts).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MailAlerts{}, nil
+	}
+	if err != nil {
+		return MailAlerts{}, err
+	}
+	var a MailAlerts
+	return a, json.Unmarshal([]byte(v), &a)
+}
+
+// SetMailAlerts records the mail alerts raised and not yet cleared.
+func (s *Store) SetMailAlerts(ctx context.Context, a MailAlerts) error {
+	v, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO agent_meta (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, metaMailAlerts, string(v))
+	return err
+}
 
 // DiskAlerts returns the alert level last reported for each disk, keyed by what it holds.
 func (s *Store) DiskAlerts(ctx context.Context) (map[string]int, error) {

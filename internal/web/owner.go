@@ -15,6 +15,7 @@ import (
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/agent/ops"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/mailgw"
 	"github.com/mbevc1/paddock/internal/mariadb"
 	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/validate"
@@ -196,7 +197,9 @@ type AdminOverview struct {
 	Owners, Admins                   int
 	PHPVersions                      []string
 	// DBServer is empty when the agent could not read it.
-	DBServer        ops.DBServerView
+	DBServer ops.DBServerView
+	// Mail is nil when the agent could not report the mail gateway.
+	Mail            *MailTile
 	DBUpgradeNeeded bool
 	// PMA is phpMyAdmin's state, nil while the window is closed or when it could not be read.
 	PMA *ops.PMAView
@@ -672,6 +675,10 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 	if d.Redirect != nil {
 		return data, true
 	}
+	var counts mailgw.SiteSummary
+	if err := s.agentCall(r, "vhost.mail.summary", ops.VhostIDArgs{VhostID: d.ID}, &counts); err == nil {
+		data.MailCounts = &counts
+	}
 	if data.MailEditable {
 		var relay ops.MailRelayView
 		if err := s.agentCall(r, "mail.relay.get", struct{}{}, &relay); err == nil {
@@ -736,6 +743,8 @@ type VhostPageData struct {
 	// NoRelay says, for that admin, that no mail relay is set, so messages would wait.
 	MailEditable bool
 	NoRelay      bool
+	// MailCounts are the site's mail in the last 24 hours; nil when they could not be read.
+	MailCounts *mailgw.SiteSummary
 	// TempDomain is the domain temporary names are made under, empty when none is set.
 	TempDomain string
 	// SSHHost is where SFTP clients connect: the panel's hostname, which names this server.
@@ -1222,6 +1231,12 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request, d Dashbo
 	}
 	if err := s.agentCall(r, "db.server.version", struct{}{}, &ov.DBServer); err != nil {
 		s.log.Warn("reading the MariaDB version failed", "err", err)
+	}
+	var mail ops.MailSummaryView
+	if err := s.agentCall(r, "mail.summary", struct{}{}, &mail); err != nil {
+		s.log.Warn("reading the mail gateway's state failed", "err", err)
+	} else {
+		ov.Mail = mailTile(mail)
 	}
 	if backups := s.backupSummary(r, 0); backups != nil {
 		ov.BackupsOK = true

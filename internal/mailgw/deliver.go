@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/textproto"
+	"sync"
 	"time"
 
 	"github.com/mbevc1/paddock/internal/mailer"
@@ -21,6 +22,9 @@ const (
 	limitWait = 5 * time.Minute
 	// batch bounds the messages one pass sends.
 	batch = 50
+	// limitReason starts the reason of a message held by its owner's limit; Summary counts
+	// those by it.
+	limitReason = "waiting: the owner's limit"
 )
 
 // Gateway sends queued messages through the relay the configuration names.
@@ -30,6 +34,24 @@ type Gateway struct {
 	Send   func(ctx context.Context, r mailer.Relay, from string, to []string, msg []byte) error
 	Now    func() time.Time
 	Log    *slog.Logger
+
+	mu    sync.Mutex
+	relay RelayState
+}
+
+// RelayState is what the gateway last saw of the relay: the last failure to reach or log in
+// to it, and the last time it took a message. The relay works again when OKAt is after ErrorAt.
+type RelayState struct {
+	Error   string    `json:"error,omitempty"`
+	ErrorAt time.Time `json:"error_at"`
+	OKAt    time.Time `json:"ok_at"`
+}
+
+// RelayState returns what the gateway last saw of the relay.
+func (g *Gateway) RelayState() RelayState {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.relay
 }
 
 func (g *Gateway) log() *slog.Logger {
@@ -70,6 +92,15 @@ func (g *Gateway) Deliver(ctx context.Context) error {
 		}
 		sendErr := g.Send(ctx, relay, q.From, q.Recipients, q.Data)
 		now = g.Now()
+		relayDown := errors.Is(sendErr, mailer.ErrRelay)
+		g.mu.Lock()
+		switch {
+		case sendErr == nil:
+			g.relay.OKAt = now
+		case relayDown:
+			g.relay.Error, g.relay.ErrorAt = sendErr.Error(), now
+		}
+		g.mu.Unlock()
 		switch {
 		case sendErr == nil:
 			err = g.Store.Sent(ctx, q.ID, now)
@@ -85,6 +116,10 @@ func (g *Gateway) Deliver(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if relayDown {
+			// The other messages would only fail the same way; they wait for the next pass.
+			return nil
+		}
 	}
 	return nil
 }
@@ -96,20 +131,23 @@ func (g *Gateway) overLimit(ctx context.Context, o Owner, now time.Time) (string
 		return "", err
 	}
 	if hour >= o.PerHour {
-		return fmt.Sprintf("waiting: the owner's limit of %d messages an hour is reached", o.PerHour), nil
+		return fmt.Sprintf(limitReason+" of %d messages an hour is reached", o.PerHour), nil
 	}
 	day, err := g.Store.SentSince(ctx, o.ID, now.Add(-24*time.Hour))
 	if err != nil {
 		return "", err
 	}
 	if day >= o.PerDay {
-		return fmt.Sprintf("waiting: the owner's limit of %d messages a day is reached", o.PerDay), nil
+		return fmt.Sprintf(limitReason+" of %d messages a day is reached", o.PerDay), nil
 	}
 	return "", nil
 }
 
 // permanent says the relay refused a message for good, with a 5xx reply.
 func permanent(err error) bool {
+	if errors.Is(err, mailer.ErrRelay) {
+		return false
+	}
 	var te *textproto.Error
 	return errors.As(err, &te) && te.Code >= 500 && te.Code < 600
 }

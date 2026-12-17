@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/smtp"
@@ -33,6 +34,19 @@ type Relay struct {
 	rootCAs  *x509.CertPool
 }
 
+// ErrRelay marks a failure to reach, secure or log in to the relay. It says nothing about the
+// message, which can be sent once the relay works again.
+var ErrRelay = errors.New("relay unavailable")
+
+// relayError keeps its message's text and lets errors.Is find ErrRelay and errors.As the
+// relay's reply.
+type relayError struct{ err error }
+
+func (e relayError) Error() string   { return e.err.Error() }
+func (e relayError) Unwrap() []error { return []error{ErrRelay, e.err} }
+
+func relayFailed(format string, a ...any) error { return relayError{fmt.Errorf(format, a...)} }
+
 // Send delivers msg from one sender to the recipients through the relay. It refuses a relay
 // that offers no STARTTLS or whose certificate does not match its host, so neither the login
 // nor the message crosses in clear.
@@ -48,41 +62,41 @@ func Send(ctx context.Context, r Relay, from string, to []string, msg []byte) er
 	d := net.Dialer{Deadline: deadline}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return fmt.Errorf("connecting to the relay: %w", err)
+		return relayFailed("connecting to the relay: %w", err)
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(deadline); err != nil {
-		return err
+		return relayError{err}
 	}
 	tlsConf := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12, RootCAs: r.rootCAs}
 	if r.TLS == "tls" {
 		tc := tls.Client(conn, tlsConf)
 		if err := tc.HandshakeContext(ctx); err != nil {
-			return fmt.Errorf("TLS with the relay: %w", err)
+			return relayFailed("TLS with the relay: %w", err)
 		}
 		conn = tc
 	}
 	c, err := smtp.NewClient(conn, r.Host)
 	if err != nil {
-		return fmt.Errorf("relay greeting: %w", err)
+		return relayFailed("relay greeting: %w", err)
 	}
 	defer c.Close()
 	if r.HeloName != "" {
 		if err := c.Hello(r.HeloName); err != nil {
-			return fmt.Errorf("relay refused EHLO: %w", err)
+			return relayFailed("relay refused EHLO: %w", err)
 		}
 	}
 	if r.TLS != "tls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("relay offers no STARTTLS")
+			return relayFailed("relay offers no STARTTLS")
 		}
 		if err := c.StartTLS(tlsConf); err != nil {
-			return fmt.Errorf("STARTTLS with the relay: %w", err)
+			return relayFailed("STARTTLS with the relay: %w", err)
 		}
 	}
 	if r.Username != "" {
 		if err := c.Auth(smtp.PlainAuth("", r.Username, r.Password, r.Host)); err != nil {
-			return fmt.Errorf("relay refused the login: %w", err)
+			return relayFailed("relay refused the login: %w", err)
 		}
 	}
 	if err := c.Mail(from); err != nil {
@@ -103,7 +117,9 @@ func Send(ctx context.Context, r Relay, from string, to []string, msg []byte) er
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("relay refused the message: %w", err)
 	}
-	return c.Quit()
+	// The relay has the message once it accepts DATA; a failed QUIT must not send it again.
+	_ = c.Quit()
+	return nil
 }
 
 // TestMessage returns a short plain-text message that tells its reader the relay works.
