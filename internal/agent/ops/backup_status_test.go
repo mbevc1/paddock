@@ -101,3 +101,10 @@ func TestBackupStatus(t *testing.T) {
 	}
 	wantCode(t, root.Call(ctx, "backup.list", nil, "", BackupListArgs{VhostID: "../x"}, nil), api.CodeInvalidArgument)
 }
+
+func TestRecordViewCarriesSize(t *testing.T) {
+	b := state.Backup{Result: state.BackupOK, BackupStats: state.BackupStats{Files: 3, Linked: 2, Bytes: 10, Size: 900}}
+	if v := recordView(b, nil); v.Size != 900 || v.Bytes != 10 {
+		t.Errorf("record = %+v", v)
+	}
+}

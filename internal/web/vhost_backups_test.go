@@ -17,8 +17,10 @@ func backupsView() ops.VhostBackupsView {
 		Plans: []ops.BackupCoverView{{Name: "nightly", Schedule: "daily at 03:00", Keep: 7, Files: true, Databases: true}},
 		Backups: []ops.VhostBackupView{
 			{Name: "20261204-030000", Plan: "nightly", FinishedAt: time.Date(2026, 12, 4, 3, 2, 0, 0, time.UTC), Files: true,
-				Databases: []string{"v00006_shop", "v00006_old"}},
+				Bytes: 5 << 20, Size: 1288 << 20, Databases: []string{"v00006_shop", "v00006_old"}},
 			{Name: "20261203-120000", FinishedAt: time.Date(2026, 12, 3, 12, 1, 0, 0, time.UTC), Databases: []string{}},
+			{Name: "20261202-120000", FinishedAt: time.Date(2026, 12, 2, 12, 1, 0, 0, time.UTC), Files: true, Bytes: 3 << 20,
+				Databases: []string{}},
 		},
 	}
 }
@@ -30,7 +32,10 @@ func TestVhostPageBackups(t *testing.T) {
 	wantBody(t, b.do("GET", "/vhosts/v00006", nil).Body.String(),
 		"Backed up by <strong>nightly</strong> (daily at 03:00, keeps 7).",
 		`<td>2026-12-04 03:02 UTC</td>`,
-		`<td>files, 2 databases</td>`,
+		`<th>Holds (size)</th>`,
+		`<td>files, 2 databases <span class="muted">(1.3 GB)</span></td>`,
+		`<td>files <span class="muted">(3.0 MB written)</span></td>`,
+		`<td><span class="muted">–</span></td>`,
 		`<td class="wide-only">by hand</td>`,
 		`<a class="button secondary small" href="/vhosts/v00006/backups/20261204-030000">Restore</a>`,
 	)

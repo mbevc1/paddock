@@ -13,6 +13,7 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/system"
 )
 
@@ -214,8 +215,10 @@ func TestVhostBackups(t *testing.T) {
 	if len(v.Plans) != 1 || v.Plans[0].Name != "nightly" || v.Plans[0].Schedule != "daily at 03:00" {
 		t.Errorf("plans = %+v", v.Plans)
 	}
+	recorded, _ := e.store.ListBackups(ctx, state.VhostItem(1))
 	if len(v.Backups) != 1 || v.Backups[0].Name != name || !v.Backups[0].Files || v.Backups[0].Plan != "" ||
-		!slices.Equal(v.Backups[0].Databases, []string{"v00001_app"}) {
+		!slices.Equal(v.Backups[0].Databases, []string{"v00001_app"}) || len(recorded) != 1 || recorded[0].Size == 0 ||
+		v.Backups[0].Size != recorded[0].Size {
 		t.Errorf("backups = %+v", v.Backups)
 	}
 	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: 999}

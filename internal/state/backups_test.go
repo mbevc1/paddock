@@ -59,7 +59,7 @@ func TestBackupRecords(t *testing.T) {
 	if _, err := s.LatestBackup(ctx, VhostItem(12), "/var/backups/paddock"); !errors.Is(err, ErrNotFound) {
 		t.Error("a running backup counts as the latest")
 	}
-	if err := s.FinishBackup(ctx, one, BackupOK, "", BackupStats{Files: 3, Linked: 1, Bytes: 42}, at.Add(time.Minute)); err != nil {
+	if err := s.FinishBackup(ctx, one, BackupOK, "", BackupStats{Files: 3, Linked: 1, Bytes: 42, Size: 1000}, at.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	two := start("v00012/20261204-030000", 0, at.Add(24*time.Hour))
@@ -91,7 +91,7 @@ func TestBackupRecords(t *testing.T) {
 
 	all, err := s.ListBackups(ctx, VhostItem(12))
 	if err != nil || len(all) != 3 || all[0].ID != three || all[1].Result != BackupFailed || all[1].Error != "disk full" ||
-		all[2].Bytes != 42 || !all[2].FinishedAt.Equal(at.Add(time.Minute)) {
+		all[2].Bytes != 42 || all[2].Size != 1000 || all[0].Size != 0 || !all[2].FinishedAt.Equal(at.Add(time.Minute)) {
 		t.Fatalf("list = %+v, %v", all, err)
 	}
 

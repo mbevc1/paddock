@@ -128,7 +128,7 @@ func writeLibraryBackup(ctx context.Context, h *Host, lib library, root *os.Root
 	if err := transfer.WriteManifest(root, dir, m); err != nil {
 		return state.BackupStats{}, err
 	}
-	return state.BackupStats{Files: snap.Files, Linked: snap.Linked, Bytes: snap.Bytes}, nil
+	return state.BackupStats{Files: snap.Files, Linked: snap.Linked, Bytes: snap.Bytes, Size: filesSize(snap.Entries)}, nil
 }
 
 // LibraryBackupArgs name a backup of an owner's library by its folder (YYYYMMDD-HHMMSS).

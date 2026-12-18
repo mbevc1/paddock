@@ -334,6 +334,7 @@ func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state
 		return state.BackupStats{}, err
 	}
 
+	size := filesSize(snap.Entries)
 	var databases []string
 	if what.Databases {
 		if databases, err = store.ListDatabases(ctx, sv.N); err != nil {
@@ -352,6 +353,7 @@ func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state
 		}
 		budget -= written
 		snap.Bytes += written
+		size += written
 	}
 
 	vs, err := store.VhostSettings(ctx, sv.N)
@@ -372,7 +374,18 @@ func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state
 	if err := transfer.WriteManifest(vroot, dir, m); err != nil {
 		return state.BackupStats{}, err
 	}
-	return state.BackupStats{Files: snap.Files, Linked: snap.Linked, Bytes: snap.Bytes}, nil
+	return state.BackupStats{Files: snap.Files, Linked: snap.Linked, Bytes: snap.Bytes, Size: size}, nil
+}
+
+// filesSize is the size of the files a snapshot lists, hard-linked ones included.
+func filesSize(entries []transfer.FileEntry) int64 {
+	var n int64
+	for _, e := range entries {
+		if e.Type == transfer.EntryFile {
+			n += e.Size
+		}
+	}
+	return n
 }
 
 // snapshotFiles streams the folders in roots from the helper started by argv, which runs as

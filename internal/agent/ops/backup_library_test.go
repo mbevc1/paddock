@@ -105,8 +105,9 @@ func TestLibraryBackup(t *testing.T) {
 	if err != nil || again.Files != 1 || again.Linked != 1 {
 		t.Errorf("second backup = %+v, %v; want its file linked", again, err)
 	}
-	if list, _ := e.store.ListBackups(ctx, state.LibraryItem(1)); len(list) != 2 {
-		t.Errorf("library backups = %+v", list)
+	autoload := int64(len("<?php // autoload"))
+	if list, _ := e.store.ListBackups(ctx, state.LibraryItem(1)); len(list) != 2 || list[0].Size != autoload || list[1].Size != autoload {
+		t.Errorf("library backups = %+v, want each of size %d", list, autoload)
 	}
 	if list, _ := e.store.ListBackups(ctx, state.ServerItem); len(list) != 0 {
 		t.Errorf("library backups count as server backups: %+v", list)

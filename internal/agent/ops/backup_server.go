@@ -255,6 +255,8 @@ func writeServerBackup(ctx context.Context, store *state.Store, h *Host, sroot *
 	if err := sroot.WriteFile(tmp, body, 0o600); err != nil {
 		return state.BackupStats{}, err
 	}
+	// A server backup copies everything, so it holds what it wrote.
+	stats.Size = stats.Bytes
 	return stats, sroot.Rename(tmp, path.Join(dir, ServerManifestName))
 }
 
