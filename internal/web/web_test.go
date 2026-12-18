@@ -1062,9 +1062,9 @@ func TestOwnerPageShowsVhostBackups(t *testing.T) {
 		t.Errorf("owner page asked for owner %d's backups", asked.OwnerID)
 	}
 	for _, want := range []string{
-		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`, `<span class="muted">by nightly</span>`,
+		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`, `<span class="badge active" title="Backed up 2026-12-05 03:00 UTC; plans: nightly">nightly</span>`,
 		`<a href="/vhosts/v00002">blog.<wbr>example.<wbr>org</a>`, `<span class="badge suspended">suspended</span>`,
-		`<span class="badge warn">no plan</span>`, `<span class="badge failed" title="disk full">failed</span>`, `<tr class="problem">`,
+		`<span class="badge warn">no plan</span>`, `<span class="badge failed" title="Failed 2026-12-05 03:00 UTC: disk full">failed</span>`, `<tr class="problem">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("owner page lacks %q", want)
@@ -1087,7 +1087,7 @@ func TestOwnerPageShowsVhostBackups(t *testing.T) {
 func backupItems() []ops.BackupItemView {
 	done := time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC)
 	return []ops.BackupItemView{
-		{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "ok", FinishedAt: done}, LastOK: done},
+		{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "ok", Plan: "nightly", FinishedAt: done}, LastOK: done},
 		{VhostID: "v00002", Plans: []string{}, Last: &ops.BackupRecordView{Result: "failed", FinishedAt: done, Error: "disk full"}},
 	}
 }
@@ -1097,14 +1097,36 @@ func TestVhostsListShowsBackups(t *testing.T) {
 	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) { return backupItems(), nil })
 	body := b.do("GET", "/vhosts", nil).Body.String()
 	for _, want := range []string{
-		`<th class="wide-only">Backups</th>`, `<span class="badge active">ok</span> <span class="wide-only">2026-12-05 03:00 UTC</span>`,
-		`<span class="narrow-only"><br><span class="badge failed" title="disk full">backup failed</span> <span class="badge warn">no plan</span></span>`,
-		`<tr class="problem">`, `<span class="badge failed" title="disk full">failed</span>`, `<span class="badge warn">no plan</span>`,
+		`<th class="wide-only">Backups</th>`, `<span class="badge active" title="Backed up 2026-12-05 03:00 UTC; plans: nightly">nightly</span>`,
+		`<span class="narrow-only"><br><span class="badge failed" title="Failed 2026-12-05 03:00 UTC: disk full">backup failed</span> <span class="badge warn">no plan</span></span>`,
+		`<span class="badge active" title="Backed up 2026-12-05 03:00 UTC; plans: nightly">backup ok</span>`,
+		`<tr class="problem">`, `<span class="badge failed" title="Failed 2026-12-05 03:00 UTC: disk full">failed</span>`, `<span class="badge warn">no plan</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhosts list lacks %q", want)
 		}
 	}
+	if strings.Contains(body, `<span class="wide-only">2026-12-05 03:00 UTC</span>`) || strings.Contains(body, "by nightly") {
+		t.Error("the backup time or plan is shown beside its pill instead of in it and on hover")
+	}
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		done := time.Date(2026, 12, 6, 9, 30, 0, 0, time.UTC)
+		return []ops.BackupItemView{{VhostID: "v00001", Plans: []string{}, Last: &ops.BackupRecordView{Result: "ok", FinishedAt: done}, LastOK: done}}, nil
+	})
+	wantBody(t, b.do("GET", "/vhosts", nil).Body.String(),
+		`<span class="badge active" title="Backed up 2026-12-06 09:30 UTC">manual</span><br><span class="badge warn">no plan</span>`)
+
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		start := time.Date(2026, 12, 18, 3, 0, 0, 0, time.UTC)
+		return []ops.BackupItemView{
+			{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "running", Plan: "nightly", StartedAt: start}},
+			{VhostID: "v00002", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "running", StartedAt: start}},
+		}, nil
+	})
+	wantBody(t, b.do("GET", "/vhosts", nil).Body.String(),
+		`<span class="badge active" title="Started 2026-12-18 03:00 UTC by nightly; plans: nightly">running</span>`,
+		`<span class="badge active" title="Started 2026-12-18 03:00 UTC by nightly; plans: nightly">backing up</span>`,
+		`<span class="badge active" title="Started 2026-12-18 03:00 UTC by hand; plans: nightly">running</span>`)
 }
 
 func TestOwnerPageHasBreadcrumbsAndAPageHead(t *testing.T) {

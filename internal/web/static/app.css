@@ -220,7 +220,7 @@ tbody tr:hover { background: var(--bg); }
 td.row-actions { text-align: right; white-space: nowrap; }
 td.row-actions .inline { margin: 0; }
 td.row-actions .inline + .inline { margin-left: .35rem; }
-td code, td.nowrap { white-space: nowrap; }
+td code, .nowrap { white-space: nowrap; }
 table.settings th { width: 55%; }
 tbody.slow-query tr:first-child td { border-bottom: 0; padding-bottom: 0; }
 td.break { overflow-wrap: anywhere; }

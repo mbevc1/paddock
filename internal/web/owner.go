@@ -386,6 +386,14 @@ type VhostList struct {
 	Next, Empty    string
 }
 
+// BackupHover is a running backup's hover text: when it started, the plan that started it,
+// empty for one started by hand, and the plans that cover the vhost.
+type BackupHover struct {
+	At       time.Time
+	Plan     string
+	Covering []string
+}
+
 // List is the page's vhosts as its table shows them.
 func (d VhostsData) List() VhostList {
 	empty := "No vhosts yet."
