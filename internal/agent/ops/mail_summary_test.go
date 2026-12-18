@@ -183,3 +183,53 @@ func TestARestartedGatewayKeepsTheRelayAlert(t *testing.T) {
 		t.Errorf("with the gateway down, alerts = %+v, %v; want the others kept, %+v", a, err, want)
 	}
 }
+
+func TestMailCountsAreScopedLikeTheVhostList(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	sv := vhostState(t, e)
+	gw := newGatewayEnv(t, e, siteOf(t, e))
+	gw.queue(t, e, 2)
+	gw.deliver(t)
+	admin := adminSession(t, e, web)
+	counts := func(a *api.Actor, args VhostListArgs) []mailgw.SiteSummary {
+		t.Helper()
+		var out []mailgw.SiteSummary
+		if err := web.Call(ctx, "vhost.mail.counts", a, "", args, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := counts(owner, VhostListArgs{}); len(got) != 1 || got[0].Site != "v00001" || got[0].Sent != 2 {
+		t.Errorf("owner = %+v", got)
+	}
+	if got := counts(admin, VhostListArgs{}); len(got) != 1 {
+		t.Errorf("admin = %+v", got)
+	}
+	if got := counts(admin, VhostListArgs{OwnerID: sv.OwnerID + 1}); len(got) != 0 {
+		t.Errorf("admin asking for another owner = %+v", got)
+	}
+	stranger := &api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: sv.OwnerID + 1}
+	if got := counts(stranger, VhostListArgs{OwnerID: sv.OwnerID}); len(got) != 0 {
+		t.Errorf("another owner = %+v", got)
+	}
+
+	sync := OwnerUsersSyncArgs{Owners: []OwnerUsersSync{{OwnerID: sv.OwnerID, Primary: 7, Users: []OwnerUserState{{ID: 7}, {ID: 8}}}}}
+	if err := web.Call(ctx, "owner.users.sync", nil, "", sync, nil); err != nil {
+		t.Fatal(err)
+	}
+	bob := &api.Actor{UserID: 8, Role: api.RoleOwner, OwnerID: sv.OwnerID}
+	if got := counts(bob, VhostListArgs{}); len(got) != 0 {
+		t.Errorf("a collaborator granted nothing = %+v", got)
+	}
+	grant := OwnerUserGrantsArgs{OwnerUserArgs: OwnerUserArgs{OwnerID: sv.OwnerID, UserID: 8, Username: "bob"}, VhostIDs: []string{"v00001"}}
+	if err := web.Call(ctx, "owner.user.grants.set", admin, "", grant, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := counts(bob, VhostListArgs{}); len(got) != 1 {
+		t.Errorf("a collaborator granted the site = %+v", got)
+	}
+
+	e.host.MailSocket = filepath.Join(t.TempDir(), "missing.sock")
+	wantCode(t, web.Call(ctx, "vhost.mail.counts", owner, "", VhostListArgs{}, nil), api.CodeApplyFailed)
+}

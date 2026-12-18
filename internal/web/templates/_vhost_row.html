@@ -55,7 +55,7 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
 {{/* A table of vhosts, called with vhostTable: the vhosts list's and an owner page's. */}}
 {{define "vhost-table"}}{{$t := .}}{{$p := .Page}}
 <table>
-  <thead><tr><th>Domain</th>{{if $t.Owner}}<th class="wide-only">Owner</th>{{end}}<th class="wide-only">PHP</th><th>Status</th><th class="wide-only">Certificate</th><th class="wide-only">Backups</th><th></th></tr></thead>
+  <thead><tr><th>Domain</th>{{if $t.Owner}}<th class="wide-only">Owner</th>{{end}}<th class="wide-only">PHP</th><th>Status</th><th class="wide-only">Certificate</th><th class="wide-only">Backups</th><th class="wide-only">Mail</th><th></th></tr></thead>
   <tbody>
   {{range $v := $t.Vhosts}}<tr{{with (index $t.Backups $v.ID).Last}}{{if eq .Result "failed"}} class="problem"{{end}}{{end}}><td><a href="/vhosts/{{$v.ID}}">{{template "domain" $v.Primary}}</a> <code class="muted id">{{$v.ID}}</code>{{with $v.TempName}} <span class="badge suspended" title="Served only at {{.}}">temporary name</span>{{end}}{{if $t.Owner}}<span class="narrow-only"><br><small>{{template "vhost-owner" (vhostOwner $t $v)}}</small></span>{{end}}</td>
     {{if $t.Owner}}<td class="wide-only">{{template "vhost-owner" (vhostOwner $t $v)}}</td>{{end}}
@@ -63,10 +63,18 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
     <td>{{template "vhost-status" $v}}{{with $t.Certs}}<span class="narrow-only"><br>{{template "cert-pill" (certCell $p $v.ID (index . $v.ID) "cert ")}}</span>{{end}}{{with $t.Backups}}<span class="narrow-only"><br>{{template "backup-badge" (index . $v.ID)}}</span>{{end}}</td>
     <td class="wide-only">{{with $t.Certs}}{{template "cert-pill" (certCell $p $v.ID (index . $v.ID) "")}}{{else}}<span class="muted">–</span>{{end}}</td>
     <td class="wide-only">{{template "backup-cell" (index $t.Backups $v.ID)}}</td>
+    <td class="wide-only">{{template "mail-cell" (vhostMailCell $t $v)}}</td>
     <td class="row-actions">{{template "vhost-actions" (vhostRow $t $v)}}</td></tr>
-  {{else}}<tr><td colspan="{{if $t.Owner}}7{{else}}6{{end}}" class="muted">{{$t.Empty}}</td></tr>{{end}}
+  {{else}}<tr><td colspan="{{if $t.Owner}}8{{else}}7{{end}}" class="muted">{{$t.Empty}}</td></tr>{{end}}
   </tbody>
 </table>{{end}}
+
+{{/* A vhost's mail: on, linked to its log, or off, with its counts for the last 24 hours;
+a dash for a redirect, which sends no mail. */}}
+{{define "mail-cell"}}{{if .Redirect}}<span class="muted">–</span>{{else}}
+  {{- if .On}}<a href="/vhosts/{{.ID}}/mail" title="Mail log">on</a>{{else}}<span class="muted">off</span>{{end}}
+  {{- with .Counts}} <small>{{.Sent}} sent</small>{{if .Failed}} <span class="badge failed">{{.Failed}} failed</span>{{end}}{{if .Queued}} <span class="badge warn">{{.Queued}} waiting</span>{{end}}{{end}}
+{{- end}}{{end}}
 
 {{define "vhost-owner"}}{{with .Name}}<a href="/admin/owners/{{$.ID}}">{{.}}</a>{{else}}<span class="muted">owner {{.ID}}</span>{{end}}{{end}}
 

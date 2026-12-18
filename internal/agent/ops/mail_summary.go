@@ -85,6 +85,46 @@ func registerMailSummary(r *agent.Registry, store *state.Store, h *Host) {
 	}})
 }
 
+// registerMailCounts adds vhost.mail.counts: each site's mail in the last 24 hours, for the
+// sites the caller sees in vhost.list.
+func registerMailCounts(r *agent.Registry, store *state.Store, h *Host) {
+	r.Register(agent.Op{Name: "vhost.mail.counts", Class: agent.ClassOwner, Collab: agent.CollabFiltered, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[VhostListArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		owner := args.OwnerID
+		if c.Actor.Role == api.RoleOwner {
+			owner = c.Actor.OwnerID
+		}
+		vhosts, err := store.ListVhosts(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		granted, err := grantFilter(ctx, store, c.Actor)
+		if err != nil {
+			return nil, err
+		}
+		visible := map[string]bool{}
+		for _, sv := range vhosts {
+			if granted == nil || granted(sv.N) {
+				visible[sv.ID] = true
+			}
+		}
+		sum, err := mailgw.QuerySummary(ctx, h.mailSocket(), mailgw.SummaryQuery{Since: h.now().Add(-mailSummaryWindow)})
+		if err != nil {
+			return nil, api.Errorf(api.CodeApplyFailed, "reading the mail counts failed: %v", err)
+		}
+		out := []mailgw.SiteSummary{}
+		for _, s := range sum.Sites {
+			if visible[s.Site] {
+				out = append(out, s)
+			}
+		}
+		return out, nil
+	}})
+}
+
 // MailAlertLoop looks for mail alerts every interval until ctx ends.
 func MailAlertLoop(ctx context.Context, store *state.Store, h *Host, interval time.Duration, log *slog.Logger) {
 	tick := time.NewTicker(interval)
