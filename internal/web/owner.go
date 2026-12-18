@@ -361,6 +361,8 @@ type VhostsData struct {
 	Backups map[string]ops.BackupItemView
 	// Certs holds each vhost's certificate by vhost ID; nil when they could not be read.
 	Certs map[string]CertPill
+	// Mail holds each site's mail counts by vhost ID; nil when they could not be read.
+	Mail map[string]*mailgw.SiteSummary
 	// DisabledOwners are the owners no one can act as, for an admin.
 	DisabledOwners map[int64]bool
 	Pager          Pager
@@ -371,11 +373,13 @@ type VhostsData struct {
 // VhostList is a table of vhosts: the vhosts list's and an owner page's. Owner adds the owner
 // column, from OwnerNames; Admin and Locked choose the row actions, which return to Next.
 type VhostList struct {
-	Vhosts        []ops.VhostView
-	Owner         bool
-	OwnerNames    map[int64]string
-	Backups       map[string]ops.BackupItemView
-	Certs         map[string]CertPill
+	Vhosts     []ops.VhostView
+	Owner      bool
+	OwnerNames map[int64]string
+	Backups    map[string]ops.BackupItemView
+	Certs      map[string]CertPill
+	// Mail holds each site's mail counts by vhost ID; nil when they could not be read.
+	Mail          map[string]*mailgw.SiteSummary
 	Admin, Locked bool
 	// DisabledOwners hides acting as those owners.
 	DisabledOwners map[int64]bool
@@ -388,7 +392,7 @@ func (d VhostsData) List() VhostList {
 	if d.Pager.Filtered() {
 		empty = "No vhosts match."
 	}
-	return VhostList{Vhosts: d.Vhosts, Owner: d.AdminView, OwnerNames: d.OwnerNames, Backups: d.Backups, Certs: d.Certs,
+	return VhostList{Vhosts: d.Vhosts, Owner: d.AdminView, OwnerNames: d.OwnerNames, Backups: d.Backups, Certs: d.Certs, Mail: d.Mail,
 		Admin: d.AdminView, Locked: d.Locked, DisabledOwners: d.DisabledOwners, Next: d.Pager.URL(d.Pager.Page), Empty: empty}
 }
 
@@ -493,7 +497,7 @@ func (s *Server) vhostsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := identityFrom(r)
 	q := r.URL.Query()
-	d := VhostsData{AdminView: id.Admin() && id.Impersonating() == 0, Backups: s.backupSummary(r, 0), Certs: s.certSummary(r, 0), Any: len(list) > 0,
+	d := VhostsData{AdminView: id.Admin() && id.Impersonating() == 0, Backups: s.backupSummary(r, 0), Certs: s.certSummary(r, 0), Mail: s.mailCounts(r, 0), Any: len(list) > 0,
 		Query: strings.TrimSpace(q.Get("q")), OwnerNames: map[int64]string{}}
 	if d.AdminView {
 		var owners []ops.OwnerView

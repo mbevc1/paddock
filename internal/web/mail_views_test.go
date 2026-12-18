@@ -90,3 +90,59 @@ func TestVhostPageMailCounts(t *testing.T) {
 		t.Error("counts are shown although the agent could not read them")
 	}
 }
+
+func TestVhostTablesHaveAMailColumn(t *testing.T) {
+	list := func(*api.Actor, string, json.RawMessage) (any, error) {
+		return []ops.VhostView{
+			{ID: "v00001", OwnerID: 3, PHPVersion: "8.3", Status: "active", Primary: "shop.example.com", MailEnabled: true},
+			{ID: "v00002", OwnerID: 3, PHPVersion: "8.3", Status: "active", Primary: "blog.example.com"},
+			{ID: "v00003", OwnerID: 3, Status: "active", Primary: "old.example.com", Redirect: &ops.RedirectView{URL: "https://shop.example.com/", Code: 301}},
+		}, nil
+	}
+	var asked []ops.VhostListArgs
+	counts := func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		var a ops.VhostListArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		asked = append(asked, a)
+		return []mailgw.SiteSummary{{Site: "v00001", OwnerID: 3, Queued: 1, Sent: 7, Failed: 2}, {Site: "v00002", OwnerID: 3, Sent: 3}}, nil
+	}
+	const (
+		header = `<th class="wide-only">Mail</th>`
+		on     = `<td class="wide-only"><a href="/vhosts/v00001/mail" title="Mail log">on</a> <small>7 sent</small> <span class="badge failed">2 failed</span> <span class="badge warn">1 waiting</span></td>`
+		off    = `<td class="wide-only"><span class="muted">off</span> <small>3 sent</small></td>`
+		none   = `<td class="wide-only"><span class="muted">–</span></td>`
+	)
+
+	h, admin := adminOverviewHarness(t)
+	h.agent.on("vhost.list", list)
+	h.agent.on("vhost.mail.counts", counts)
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
+	})
+	for _, path := range []string{"/vhosts", "/admin/owners/3"} {
+		wantBody(t, admin.do("GET", path, nil).Body.String(), header, on, off, none)
+	}
+	if len(asked) != 2 || asked[0] != (ops.VhostListArgs{}) || asked[1] != (ops.VhostListArgs{OwnerID: 3}) {
+		t.Errorf("asked the agent for %+v", asked)
+	}
+
+	h.agent.on("vhost.mail.counts", func(*api.Actor, string, json.RawMessage) (any, error) { return nil, errors.New("gateway down") })
+	body := admin.do("GET", "/vhosts", nil).Body.String()
+	wantBody(t, body, `<td class="wide-only"><a href="/vhosts/v00001/mail" title="Mail log">on</a></td>`)
+	if strings.Contains(body, "sent</small>") {
+		t.Error("counts are shown although the agent could not read them")
+	}
+	if n := strings.Count(body, `<td class="wide-only"><span class="muted">off</span></td>`); n != 1 {
+		t.Errorf("%d sites show mail off, want 1: a redirect sends no mail and shows a dash", n)
+	}
+
+	h.agent.on("vhost.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.VhostView{}, nil })
+	wantBody(t, admin.do("GET", "/admin/owners/3", nil).Body.String(), `<td colspan="7" class="muted">No vhosts yet.</td>`)
+
+	h, owner := vhostBrowser(t)
+	h.agent.on("vhost.list", list)
+	h.agent.on("vhost.mail.counts", counts)
+	wantBody(t, owner.do("GET", "/vhosts", nil).Body.String(), header, on, off, none)
+}

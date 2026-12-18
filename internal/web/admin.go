@@ -355,6 +355,8 @@ type OwnerData struct {
 	Backups map[string]ops.BackupItemView
 	// Certs holds each vhost's certificate by vhost ID; nil when they could not be read.
 	Certs map[string]CertPill
+	// Mail holds each site's mail counts by vhost ID; nil when they could not be read.
+	Mail map[string]*mailgw.SiteSummary
 	// Account is the owner's SFTP account; nil when it could not be read.
 	Account *OwnerAccountData
 	// LastLogins holds each user's most recent sign-in, by user ID.
@@ -410,6 +412,7 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 	}
 	d.Backups = s.backupSummary(r, oid)
 	d.Certs = s.certSummary(r, oid)
+	d.Mail = s.mailCounts(r, oid)
 	if a, err := s.ownerAccountData(r, oid); err != nil {
 		s.log.Warn("reading the owner's SFTP account failed", "owner", oid, "err", err)
 	} else {
@@ -1250,6 +1253,6 @@ func (s *Server) statusPage(w http.ResponseWriter, r *http.Request) {
 
 // List is the owner's vhosts as the vhosts list shows them, without the owner column.
 func (d OwnerData) List() VhostList {
-	return VhostList{Vhosts: d.Vhosts, Backups: d.Backups, Certs: d.Certs, Admin: true,
+	return VhostList{Vhosts: d.Vhosts, Backups: d.Backups, Certs: d.Certs, Mail: d.Mail, Admin: true,
 		DisabledOwners: map[int64]bool{d.Owner.ID: d.Owner.Disabled}, Next: ownerPath(d.Owner.ID), Empty: "No vhosts yet."}
 }

@@ -31,7 +31,7 @@
       <td class="wide-only">{{if .OwnerName}}<a href="/admin/owners/{{.OwnerID}}">{{.OwnerName}}</a>{{else}}<span class="muted">owner {{.OwnerID}}</span>{{end}}</td>
       <td><a class="badge{{with .CertClass}} {{.}}{{end}}" href="/vhosts/{{.ID}}/cert" title="Certificate status and log">{{.CertLabel}}</a>{{with .Cert.Error}} <span class="muted">{{.}}</span>{{end}}</td>
       {{if .Redirect}}<td colspan="2" class="muted">Redirect, no units</td><td class="wide-only"></td><td class="wide-only"></td>{{else}}<td>{{template "unit" .Backend}}</td><td>{{template "unit" .FPM}}</td><td class="wide-only">{{.PHPVersion}}</td>
-      <td class="wide-only">{{if .MailEnabled}}<a href="/vhosts/{{.ID}}/mail" title="Mail log">on</a>{{else}}<span class="muted">off</span>{{end}}{{with .Mail}} <small>{{.Sent}} sent</small>{{if .Failed}} <span class="badge failed">{{.Failed}} failed</span>{{end}}{{if .Queued}} <span class="badge warn">{{.Queued}} waiting</span>{{end}}{{end}}</td>{{end}}</tr>
+      <td class="wide-only">{{template "mail-cell" (healthMailCell .)}}</td>{{end}}</tr>
     {{end}}
     </tbody>
   </table>
