@@ -128,6 +128,9 @@ var funcs = template.FuncMap{
 		return MailCell{ID: v.ID, On: v.MailEnabled, Redirect: v.Redirect != nil, Counts: t.Mail[v.ID]}
 	},
 	"healthMailCell": func(h HealthRow) MailCell { return MailCell{ID: h.ID, On: h.MailEnabled, Counts: h.Mail} },
+	"backupHover": func(at time.Time, plan string, covering []string) BackupHover {
+		return BackupHover{At: at, Plan: plan, Covering: covering}
+	},
 	"certCell": func(p Page, id string, pill CertPill, prefix string) CertCell {
 		return CertCell{Page: p, ID: id, Pill: pill, Prefix: prefix}
 	},

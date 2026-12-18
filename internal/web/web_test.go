@@ -1115,6 +1115,18 @@ func TestVhostsListShowsBackups(t *testing.T) {
 	})
 	wantBody(t, b.do("GET", "/vhosts", nil).Body.String(),
 		`<span class="badge active" title="Backed up 2026-12-06 09:30 UTC">manual</span><br><span class="badge warn">no plan</span>`)
+
+	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
+		start := time.Date(2026, 12, 18, 3, 0, 0, 0, time.UTC)
+		return []ops.BackupItemView{
+			{VhostID: "v00001", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "running", Plan: "nightly", StartedAt: start}},
+			{VhostID: "v00002", Plans: []string{"nightly"}, Last: &ops.BackupRecordView{Result: "running", StartedAt: start}},
+		}, nil
+	})
+	wantBody(t, b.do("GET", "/vhosts", nil).Body.String(),
+		`<span class="badge active" title="Started 2026-12-18 03:00 UTC by nightly; plans: nightly">running</span>`,
+		`<span class="badge active" title="Started 2026-12-18 03:00 UTC by nightly; plans: nightly">backing up</span>`,
+		`<span class="badge active" title="Started 2026-12-18 03:00 UTC by hand; plans: nightly">running</span>`)
 }
 
 func TestOwnerPageHasBreadcrumbsAndAPageHead(t *testing.T) {
