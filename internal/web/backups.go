@@ -101,6 +101,13 @@ func (s *Server) changeBackups(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.Redirect(w, r, back, http.StatusSeeOther)
+	case "enable", "disable":
+		args := ops.BackupPlanSetArgs{Name: r.PostFormValue("plan"), Enabled: r.PostFormValue("action") == "enable"}
+		if err := s.adminCall(r, "backup.plan.set", args, nil); err != nil {
+			s.agentFailed(w, r, back, err)
+			return
+		}
+		http.Redirect(w, r, back, http.StatusSeeOther)
 	case "location":
 		s.setLocation(w, r)
 	default:

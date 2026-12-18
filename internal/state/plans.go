@@ -77,15 +77,21 @@ func (s *Store) CreateBackupPlan(ctx context.Context, p BackupPlan) (int64, erro
 	return id, err
 }
 
-// UpdateBackupPlan replaces plan p.ID's fields and targets, keeping when it last ran.
+// UpdateBackupPlan replaces plan p.ID's fields and targets, keeping when it last ran, except
+// that a disabled plan it enables is queued at p.QueuedAt, so due times missed while it was
+// off do not run.
 func (s *Store) UpdateBackupPlan(ctx context.Context, p BackupPlan) error {
 	if err := p.check(); err != nil {
 		return err
 	}
+	if p.Enabled && p.QueuedAt.IsZero() {
+		return errors.New("an enabled plan needs a queue time")
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE backup_plans SET name = ?, scope = ?, schedule = ?, keep = ?, files = ?,
-			databases = ?, server = ?, enabled = ? WHERE id = ?`, p.Name, p.Scope, p.Schedule, p.Keep, boolInt(p.Files),
-			boolInt(p.Databases), boolInt(p.Server), boolInt(p.Enabled), p.ID)
+			databases = ?, server = ?, queued_at = CASE WHEN enabled = 0 AND ? = 1 THEN ? ELSE queued_at END,
+			enabled = ? WHERE id = ?`, p.Name, p.Scope, p.Schedule, p.Keep, boolInt(p.Files), boolInt(p.Databases),
+			boolInt(p.Server), boolInt(p.Enabled), p.QueuedAt.UTC().Format(time.RFC3339Nano), boolInt(p.Enabled), p.ID)
 		if isConstraint(err) {
 			return fmt.Errorf("%w: plan %s", ErrConflict, p.Name)
 		}
