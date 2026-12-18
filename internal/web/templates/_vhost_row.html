@@ -4,9 +4,7 @@ not acting as an owner), .Locked (admin actions need an authenticator code), .Ow
 {{/* A domain that may wrap after each dot on narrow screens. */}}
 {{define "domain"}}{{range $i, $l := labels .}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}{{end}}
 
-{{/* A vhost's backups from backup.summary: its newest backup, named by the plan that made it
-or manual, with its time and the plans that cover the vhost on hover, or a dash when the status
-could not be read. */}}
+{{/* A vhost's newest backup, named by its plan or manual, or a dash when unreadable. */}}
 {{define "backup-cell"}}{{if not .VhostID}}<span class="muted">–</span>{{else}}
   {{- with .Last}}{{if eq .Result "running"}}<span class="badge active" title="{{template "backup-started" (backupHover .StartedAt .Plan $.Plans)}}">running</span>
   {{- else if eq .Result "failed"}}<span class="badge failed" title="Failed {{time .FinishedAt}}: {{.Error}}">failed</span>
@@ -15,8 +13,7 @@ could not be read. */}}
   {{- if not .Plans}}<br><span class="badge warn">no plan</span>{{end}}
 {{- end}}{{end}}
 
-{{/* A running backup's hover text: when it started, by which plan or by hand, and the plans
-that cover the vhost. */}}
+{{/* A running backup's hover text. */}}
 {{define "backup-started"}}Started {{time .At}} by {{with .Plan}}{{.}}{{else}}hand{{end}}{{with .Covering}}; plans: {{join . ", "}}{{end}}{{end}}
 
 {{/* The backup state alone, for the narrow layout's status cell. */}}
@@ -74,8 +71,7 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
   </tbody>
 </table>{{end}}
 
-{{/* A vhost's mail: an on pill linked to its mail log or an off pill linked to its mail
-setting, with its counts for the last 24 hours; a dash for a redirect, which sends no mail. */}}
+{{/* A vhost's mail pill, on linking to its log and off to its setting; redirects send none. */}}
 {{define "mail-cell"}}{{if .Redirect}}<span class="muted">–</span>{{else}}
   {{- if .On}}<a class="badge active" href="/vhosts/{{.ID}}/mail" title="Mail is on: open the mail log">on</a>{{else}}<a class="badge outline" href="/vhosts/{{.ID}}#mail" title="Mail is off: open the site's mail setting">off</a>{{end}}
   {{- with .Counts}} <small class="nowrap">{{.Sent}} sent</small>{{if .Failed}} <span class="badge failed">{{.Failed}} failed</span>{{end}}{{if .Queued}} <span class="badge warn">{{.Queued}} waiting</span>{{end}}{{end}}

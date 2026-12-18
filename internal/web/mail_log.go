@@ -11,8 +11,7 @@ import (
 
 const mailLogPageSize = 50
 
-// MailLogData is one page of a site's mail log, newest first, optionally only the messages
-// in one status.
+// MailLogData is one page of a site's mail log.
 type MailLogData struct {
 	Vhost  ops.VhostDetail
 	Status string
@@ -20,8 +19,7 @@ type MailLogData struct {
 	Rows   []MailLogRow
 }
 
-// MailLogRow is one message: Script is the PHP file that sent it, without the uid PHP
-// puts before it, and Badge and Label show its status.
+// MailLogRow is one message; Script drops the uid PHP puts before the file name.
 type MailLogRow struct {
 	mailgw.LogEntry
 	Badge, Label string

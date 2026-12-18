@@ -20,8 +20,7 @@ func registerMailSwitch(r *agent.Registry, store *state.Store) {
 		if err != nil {
 			return nil, err
 		}
-		// Sending mail is the host's to allow, not the owner's: only an admin acting as no
-		// owner, whom the server has already held to the admin gate, switches it.
+		// Mail is the host's to allow; the server has already held this admin to the admin gate.
 		if c.Actor == nil || c.Actor.Role != api.RoleAdmin {
 			return nil, api.Errorf(api.CodeForbidden, "only an admin switches a site's mail")
 		}

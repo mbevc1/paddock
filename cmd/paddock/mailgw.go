@@ -35,12 +35,11 @@ var (
 	sendmailStdin  io.Reader = os.Stdin
 )
 
-// mailgwPeerUID replaces SO_PEERCRED for the gateway when set; tests run as root set it, as
-// the gateway takes root for the agent asking for a log.
+// mailgwPeerUID, when set, replaces SO_PEERCRED: tests running as root need it, as the gateway
+// takes uid 0 for the agent.
 var mailgwPeerUID func(*net.UnixConn) (uint32, error)
 
-// argsFor returns the command line run takes: called by the name sendmail, as PHP runs it
-// through its link, the binary is paddock sendmail.
+// argsFor returns run's arguments; run as sendmail, through PHP's link, it is paddock sendmail.
 func argsFor(osArgs []string) []string {
 	if filepath.Base(osArgs[0]) == "sendmail" {
 		return append([]string{"sendmail"}, osArgs[1:]...)
@@ -48,8 +47,7 @@ func argsFor(osArgs []string) []string {
 	return osArgs[1:]
 }
 
-// runSendmail hands the message on stdin to the mail gateway. Its options are sendmail's,
-// which the gateway checks.
+// runSendmail hands the message on stdin to the mail gateway, which checks the options.
 func runSendmail(ctx context.Context, args []string, stdout, _ io.Writer) error {
 	if len(args) == 1 && wantsHelp(args) {
 		_, err := io.WriteString(stdout, "Usage: paddock sendmail [-t] [-i] [-f SENDER] < MESSAGE\n\n"+

@@ -32,10 +32,8 @@ const metaDiskAlerts = "disk_alerts"
 
 const metaMailAlerts = "mail_alerts"
 
-// MailAlerts are the mail alerts raised and not yet cleared, so each is sent once: the relay
-// failing, the gateway unreachable, owners whose messages their limits hold, and sites with a
-// burst of refused messages. GatewayDownSince is when the gateway stopped answering, zero while
-// it answers; its alert waits for it to stay down a while.
+// MailAlerts are the mail alerts raised and not yet cleared, so each is sent once.
+// GatewayDownSince is zero while the gateway answers.
 type MailAlerts struct {
 	Relay            bool      `json:"relay,omitempty"`
 	Gateway          bool      `json:"gateway,omitempty"`
