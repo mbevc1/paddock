@@ -162,7 +162,8 @@ func TestServerBackup(t *testing.T) {
 		}
 	}
 
-	if all, _ := e.store.ListBackups(ctx, state.ServerItem); len(all) != 1 || all[0].Result != state.BackupOK || all[0].Item != state.ServerItem {
+	if all, _ := e.store.ListBackups(ctx, state.ServerItem); len(all) != 1 || all[0].Result != state.BackupOK || all[0].Item != state.ServerItem ||
+		all[0].Size == 0 || all[0].Size != all[0].Bytes {
 		t.Errorf("records = %+v", all)
 	}
 	if vhost, _ := e.store.ListBackups(ctx, state.VhostItem(1)); len(vhost) != 0 {

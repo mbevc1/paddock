@@ -319,13 +319,15 @@ type BackupCoverView struct {
 }
 
 // VhostBackupView is a finished backup of a vhost: its folder name, the plan that made it
-// (empty by hand), whether it holds files, and the databases it holds dumps of.
+// (empty by hand), whether it holds files, and the databases it holds dumps of. Size is zero
+// for backups made before it was recorded.
 type VhostBackupView struct {
 	Name       string    `json:"name"`
 	Plan       string    `json:"plan,omitempty"`
 	FinishedAt time.Time `json:"finished_at"`
 	Files      bool      `json:"files"`
 	Bytes      int64     `json:"bytes"`
+	Size       int64     `json:"size,omitempty"`
 	Databases  []string  `json:"databases"`
 }
 
@@ -379,7 +381,7 @@ func vhostBackups(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 		}
 		name := path.Base(b.Folder)
 		vb := VhostBackupView{Name: name, Plan: names[b.PlanID], FinishedAt: b.FinishedAt, Files: b.Files > 0, Bytes: b.Bytes,
-			Databases: h.backupDumps(b.Location, sv.ID, name)}
+			Size: b.Size, Databases: h.backupDumps(b.Location, sv.ID, name)}
 		if b.PlanID != 0 && vb.Plan == "" {
 			vb.Plan = "a removed plan"
 		}

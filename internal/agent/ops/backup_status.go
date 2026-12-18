@@ -25,6 +25,7 @@ type BackupRecordView struct {
 	Files      int       `json:"files"`
 	Linked     int       `json:"linked"`
 	Bytes      int64     `json:"bytes"`
+	Size       int64     `json:"size,omitempty"`
 }
 
 // BackupItemView is a vhost, an owner's library when Library is set and VhostID is
@@ -149,7 +150,7 @@ func planNames(ctx context.Context, store *state.Store) (map[int64]string, error
 
 func recordView(b state.Backup, plans map[int64]string) BackupRecordView {
 	v := BackupRecordView{Location: b.Location, Folder: b.Folder, StartedAt: b.StartedAt, FinishedAt: b.FinishedAt,
-		Result: b.Result, Error: b.Error, Files: b.Files, Linked: b.Linked, Bytes: b.Bytes}
+		Result: b.Result, Error: b.Error, Files: b.Files, Linked: b.Linked, Bytes: b.Bytes, Size: b.Size}
 	if b.PlanID != 0 {
 		v.Plan = plans[b.PlanID]
 		if v.Plan == "" {

@@ -149,6 +149,21 @@ func TestBackupRun(t *testing.T) {
 	if all, _ := e.store.ListBackups(ctx, state.VhostItem(1)); len(all) != 2 || all[0].Result != state.BackupOK || all[0].Linked != 2 {
 		t.Errorf("records = %+v", all)
 	}
+	// Size counts the files, linked or copied, and the dumps; Bytes only what was copied.
+	var size int64
+	for _, f := range m.Files {
+		if f.Type == transfer.EntryFile {
+			size += f.Size
+		}
+	}
+	dumpInfo, err := os.Stat(filepath.Join(dir, "db/v00001_app.sql.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size += dumpInfo.Size()
+	if all, _ := e.store.ListBackups(ctx, state.VhostItem(1)); all[0].Size != size || all[1].Size != size || all[0].Bytes >= size {
+		t.Errorf("sizes = %d and %d, bytes %d, want %d", all[0].Size, all[1].Size, all[0].Bytes, size)
+	}
 	if kinds := eventKinds(t, e); len(kinds) != 0 {
 		t.Errorf("events = %v", kinds)
 	}

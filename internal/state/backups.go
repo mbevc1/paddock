@@ -81,15 +81,16 @@ type Backup struct {
 }
 
 // BackupStats count what a backup wrote: files including hard-linked ones, the hard-linked
-// files, and the bytes copied.
+// files, and the bytes copied. Size is what it holds, hard-linked files included.
 type BackupStats struct {
 	Files  int
 	Linked int
 	Bytes  int64
+	Size   int64
 }
 
 const backupColumns = `id, vhost_n, owner_id, plan_id, location, folder, started_at, finished_at, result, error, files,
-	linked, bytes`
+	linked, bytes, size`
 
 // itemIs selects the backups of one item.
 const itemIs = `vhost_n IS ? AND owner_id IS ?`
@@ -100,7 +101,7 @@ func scanBackup(row interface{ Scan(...any) error }) (Backup, error) {
 	var started string
 	var finished sql.NullString
 	if err := row.Scan(&b.ID, &vhost, &owner, &plan, &b.Location, &b.Folder, &started, &finished, &b.Result, &b.Error,
-		&b.Files, &b.Linked, &b.Bytes); err != nil {
+		&b.Files, &b.Linked, &b.Bytes, &b.Size); err != nil {
 		return Backup{}, err
 	}
 	b.Item, b.PlanID = BackupItem{VhostN: int(vhost.Int64), OwnerID: owner.Int64}, plan.Int64
@@ -135,7 +136,7 @@ func (s *Store) StartBackup(ctx context.Context, b Backup) (int64, error) {
 // FinishBackup records how backup id ended.
 func (s *Store) FinishBackup(ctx context.Context, id int64, result, msg string, st BackupStats, at time.Time) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE backups SET result = ?, error = ?, files = ?, linked = ?, bytes = ?,
-		finished_at = ? WHERE id = ?`, result, msg, st.Files, st.Linked, st.Bytes, at.UTC().Format(time.RFC3339Nano), id)
+		size = ?, finished_at = ? WHERE id = ?`, result, msg, st.Files, st.Linked, st.Bytes, st.Size, at.UTC().Format(time.RFC3339Nano), id)
 	return affectedOne(res, err, fmt.Sprintf("backup %d", id))
 }
 
