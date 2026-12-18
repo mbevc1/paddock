@@ -66,8 +66,8 @@ func TestBackupsPage(t *testing.T) {
 	if strings.Contains(body, `href="/vhosts/library-`) {
 		t.Error("the library links to a vhost page")
 	}
-	for _, want := range []string{`<button type="submit" name="action" value="disable" class="secondary small">Disable</button>`,
-		`<button type="submit" name="action" value="enable" class="secondary small">Enable</button>`} {
+	for _, want := range []string{`<button type="submit" name="action" value="disable" class="warn small">Disable</button>`,
+		`<button type="submit" name="action" value="enable" class="go small">Enable</button>`} {
 		if n := strings.Count(body, want); n != 1 {
 			t.Errorf("%d of %s, want one", n, want)
 		}
