@@ -69,10 +69,10 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
   </tbody>
 </table>{{end}}
 
-{{/* A vhost's mail: on, linked to its log, or off, with its counts for the last 24 hours;
-a dash for a redirect, which sends no mail. */}}
+{{/* A vhost's mail: an on or off pill linked to its mail log, with its counts for the last 24
+hours; a dash for a redirect, which sends no mail. */}}
 {{define "mail-cell"}}{{if .Redirect}}<span class="muted">–</span>{{else}}
-  {{- if .On}}<a href="/vhosts/{{.ID}}/mail" title="Mail log">on</a>{{else}}<span class="muted">off</span>{{end}}
+  {{- if .On}}<a class="badge active" href="/vhosts/{{.ID}}/mail" title="Mail is on: open the mail log">on</a>{{else}}<a class="badge outline" href="/vhosts/{{.ID}}/mail" title="Mail is off: open the mail log">off</a>{{end}}
   {{- with .Counts}} <small>{{.Sent}} sent</small>{{if .Failed}} <span class="badge failed">{{.Failed}} failed</span>{{end}}{{if .Queued}} <span class="badge warn">{{.Queued}} waiting</span>{{end}}{{end}}
 {{- end}}{{end}}
 

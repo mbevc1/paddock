@@ -67,8 +67,8 @@ func TestStatusPageMailColumn(t *testing.T) {
 	})
 	body := b.do("GET", "/admin/status", nil).Body.String()
 	wantBody(t, body, `<th class="wide-only">Mail</th>`,
-		`<td class="wide-only"><a href="/vhosts/v00001/mail" title="Mail log">on</a> <small>7 sent</small> <span class="badge failed">2 failed</span> <span class="badge warn">1 waiting</span></td>`,
-		`<td class="wide-only"><span class="muted">off</span> <small>3 sent</small></td>`,
+		`<td class="wide-only"><a class="badge active" href="/vhosts/v00001/mail" title="Mail is on: open the mail log">on</a> <small>7 sent</small> <span class="badge failed">2 failed</span> <span class="badge warn">1 waiting</span></td>`,
+		`<td class="wide-only"><a class="badge outline" href="/vhosts/v00002/mail" title="Mail is off: open the mail log">off</a> <small>3 sent</small></td>`,
 		`Redirect, no units</td><td class="wide-only"></td><td class="wide-only"></td></tr>`)
 	if strings.Contains(body, `href="/vhosts/v00003/mail"`) {
 		t.Error("a redirect has a mail cell")
@@ -110,8 +110,8 @@ func TestVhostTablesHaveAMailColumn(t *testing.T) {
 	}
 	const (
 		header = `<th class="wide-only">Mail</th>`
-		on     = `<td class="wide-only"><a href="/vhosts/v00001/mail" title="Mail log">on</a> <small>7 sent</small> <span class="badge failed">2 failed</span> <span class="badge warn">1 waiting</span></td>`
-		off    = `<td class="wide-only"><span class="muted">off</span> <small>3 sent</small></td>`
+		on     = `<td class="wide-only"><a class="badge active" href="/vhosts/v00001/mail" title="Mail is on: open the mail log">on</a> <small>7 sent</small> <span class="badge failed">2 failed</span> <span class="badge warn">1 waiting</span></td>`
+		off    = `<td class="wide-only"><a class="badge outline" href="/vhosts/v00002/mail" title="Mail is off: open the mail log">off</a> <small>3 sent</small></td>`
 		none   = `<td class="wide-only"><span class="muted">–</span></td>`
 	)
 
@@ -130,11 +130,11 @@ func TestVhostTablesHaveAMailColumn(t *testing.T) {
 
 	h.agent.on("vhost.mail.counts", func(*api.Actor, string, json.RawMessage) (any, error) { return nil, errors.New("gateway down") })
 	body := admin.do("GET", "/vhosts", nil).Body.String()
-	wantBody(t, body, `<td class="wide-only"><a href="/vhosts/v00001/mail" title="Mail log">on</a></td>`)
+	wantBody(t, body, `<td class="wide-only"><a class="badge active" href="/vhosts/v00001/mail" title="Mail is on: open the mail log">on</a></td>`)
 	if strings.Contains(body, "sent</small>") {
 		t.Error("counts are shown although the agent could not read them")
 	}
-	if n := strings.Count(body, `<td class="wide-only"><span class="muted">off</span></td>`); n != 1 {
+	if n := strings.Count(body, `title="Mail is off: open the mail log">off</a></td>`); n != 1 {
 		t.Errorf("%d sites show mail off, want 1: a redirect sends no mail and shows a dash", n)
 	}
 
