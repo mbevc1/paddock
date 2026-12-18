@@ -54,6 +54,7 @@ No vhost may use the panel's hostname, which the agent reads from `PADDOCK_HOSTN
 | Read B's temp files or IPC | `PrivateTmp`, `PrivateDevices`, `PrivateIPC` |
 | Read B's databases | MariaDB grants per vhost user |
 | Browse B over SFTP | a chroot that holds only A's files |
+| Send mail around the gateway's checks and limits | the nftables rule refusing port 25 to every vhost and owner account UID |
 | Starve B | owner slices, XFS project quotas |
 | Change library code that B also runs | the library is bound read-only into FPM pools and cron jobs that turn it on; only the owner account writes it |
 | Read another owner's library | each sandbox binds its own owner's library alone, and `/srv/www` stays hidden |

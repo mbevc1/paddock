@@ -189,11 +189,11 @@ func TestMatchesSpecification(t *testing.T) {
 		"fpm":           string(files["fpm"].Data),
 		"front-acme":    string(files["front-acme"].Data),
 		"mount-jail":    string(files["mount-jail"].Data),
+		"nftables":      string(NFTables().Data),
 	}
 	for name, path := range map[string]string{
 		"panel-http": "etc/httpd/conf.d/paddock-01-panel.conf",
 		"sshd":       "etc/ssh/sshd_config.d/50-paddock.conf",
-		"nftables":   "etc/paddock/nftables.conf",
 		"sysctl":     "etc/sysctl.d/90-paddock.conf",
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "..", "deploy", path))
