@@ -34,7 +34,7 @@
     {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code">{{end}}
     {{if $v.Enabled}}<button type="submit" name="action" value="enable" class="secondary">Apply again</button>
     <button type="submit" name="action" value="disable" class="warn">Disable</button>
-    {{else}}<button type="submit" name="action" value="enable">Enable</button>{{end}}
+    {{else}}<button type="submit" name="action" value="enable" class="go">Enable</button>{{end}}
   </form>
   {{if not $v.Enabled}}<p class="muted">Enabling downloads the newest phpMyAdmin {{if $v.Current}}only if none is installed{{else}}release and checks its signature{{end}}, then serves it at this hostname. Disabling keeps the release and the hostname.</p>{{end}}
   {{end}}

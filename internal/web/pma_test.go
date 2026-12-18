@@ -48,7 +48,7 @@ func TestPMAPageBeforeEnabling(t *testing.T) {
 		`<pre class="wrap"><code>db.panel.example.com.  CNAME  panel.example.com.</code></pre>`,
 		`(192.0.2.10)`,
 		`<input name="hostname" value="db.panel.example.com" required`,
-		`<button type="submit" name="action" value="enable">Enable</button>`,
+		`<button type="submit" name="action" value="enable" class="go">Enable</button>`,
 		`<button type="submit" name="action" value="check" class="secondary">Check now</button>`,
 	)
 	for _, unwanted := range []string{`value="update"`, `value="rollback"`, `value="disable"`} {

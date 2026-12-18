@@ -266,7 +266,7 @@ func TestDatabaseListenAddresses(t *testing.T) {
 		`<li><code>10.8.0.5</code> <span>from <code>10.8.0.0/24</code>, <code>10.9.0.0/16</code></span>`,
 		`<li class="muted"><code>10.8.0.6</code> <span>from <code>10.6.0.0/16</code></span> <span class="badge">disabled</span>`,
 		`<summary>Edit</summary>`, `name="networks" value="10.8.0.0/24, 10.9.0.0/16"`,
-		`name="action" value="listen_edit"`, `name="action" value="listen_disable"`, `name="action" value="listen_enable"`,
+		`name="action" value="listen_edit"`, `name="action" value="listen_disable" class="warn"`, `name="action" value="listen_enable" class="go"`,
 		`name="action" value="listen_remove"`, `name="action" value="listen_add">Add</button>`)
 	if strings.Contains(body, "expected 127.0.0.1") {
 		t.Error("the page flags a bind-address that matches the saved, enabled listen addresses")
