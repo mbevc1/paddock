@@ -81,6 +81,14 @@ func TestBackupPlanOps(t *testing.T) {
 	unknown.Name = "monthly"
 	wantCode(t, root.Call(ctx, "backup.plan.edit", nil, "", unknown, nil), api.CodeNotFound)
 	wantCode(t, root.Call(ctx, "backup.plan.remove", nil, "", BackupPlanNameArgs{Name: "monthly"}, nil), api.CodeNotFound)
+	wantCode(t, root.Call(ctx, "backup.plan.set", nil, "", BackupPlanSetArgs{Name: "monthly"}, nil), api.CodeNotFound)
+	wantCode(t, web.Call(ctx, "backup.plan.set", nil, "", BackupPlanSetArgs{Name: "nightly"}, nil), api.CodeInvalidArgument)
+	if err := root.Call(ctx, "backup.plan.set", nil, "", BackupPlanSetArgs{Name: "nightly"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := plans(); got[0].Enabled || !got[0].Next.IsZero() || got[0].Keep != 5 || got[0].Vhosts[0] != "v00001" {
+		t.Errorf("disabled = %+v", got)
+	}
 	wantCode(t, web.Call(ctx, "backup.plans", nil, "", struct{}{}, nil), api.CodeInvalidArgument)
 	wantCode(t, web.Call(ctx, "backup.plan.add", nil, "", nightlyArgs(), nil), api.CodeInvalidArgument)
 
@@ -190,6 +198,46 @@ func TestRunDuePlans(t *testing.T) {
 	}
 	if len(run.Backups) != 1 || run.Backups[0].VhostID != "v00001" || len(run.Failed) != 0 {
 		t.Errorf("run now = %+v", run)
+	}
+
+	// Turned back on, a plan runs from its next due time, not for nights missed while off.
+	setPlan := func(on bool) {
+		t.Helper()
+		if err := e.client(0).Call(ctx, "backup.plan.set", nil, "", BackupPlanSetArgs{Name: "nightly", Enabled: on}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.now = time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
+	setPlan(true)
+	if n := due(); n != 0 {
+		t.Errorf("a plan turned on ran %d backups for a night it was off", n)
+	}
+	e.now = time.Date(2026, 11, 26, 3, 5, 0, 0, time.UTC)
+	if n := due(); n != 1 {
+		t.Errorf("a plan turned on ran %d backups the next night", n)
+	}
+	setPlan(true)
+	e.now = time.Date(2026, 11, 27, 3, 5, 0, 0, time.UTC)
+	if n := due(); n != 1 {
+		t.Errorf("turning on a plan already on skipped a night: %d backups", n)
+	}
+	setPlan(false)
+	e.now = time.Date(2026, 11, 28, 3, 5, 0, 0, time.UTC)
+	if n := due(); n != 0 {
+		t.Errorf("a plan turned off ran %d backups", n)
+	}
+
+	// The edit form turning a plan on does the same.
+	e.now = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	if err := e.client(0).Call(ctx, "backup.plan.edit", nil, "", nightlyArgs(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := due(); n != 0 {
+		t.Errorf("a plan turned on by an edit ran %d backups for a night it was off", n)
+	}
+	e.now = time.Date(2026, 11, 29, 3, 5, 0, 0, time.UTC)
+	if n := due(); n != 1 {
+		t.Errorf("a plan turned on by an edit ran %d backups the next night", n)
 	}
 }
 

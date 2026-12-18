@@ -131,6 +131,7 @@ func TestAdminDisablesAndRemovesOneOwnerUser(t *testing.T) {
 	for _, want := range []string{user(bob, "disable"), user(bob, "remove"), user(alice, "disable")} {
 		wantBody(t, page, `action="`+want+`"`)
 	}
+	wantBody(t, page, `<button type="submit" class="warn small">Disable</button>`)
 
 	wantRedirect(t, admin.do("POST", user(bob, "disable"), url.Values{}), "/admin/owners/3?flash=")
 	if got, _ := h.store.GetUser(ctx, bob.ID); !got.UserDisabled || !got.Disabled {
@@ -140,7 +141,8 @@ func TestAdminDisablesAndRemovesOneOwnerUser(t *testing.T) {
 		t.Error("disabling bob disabled alice")
 	}
 	wantRedirect(t, bobs.do("GET", "/dashboard", nil), "/login")
-	wantBody(t, admin.do("GET", "/admin/owners/3", nil).Body.String(), `action="`+user(bob, "enable")+`"`)
+	wantBody(t, admin.do("GET", "/admin/owners/3", nil).Body.String(), `action="`+user(bob, "enable")+`"`,
+		`<button type="submit" class="go small">Enable</button>`)
 	if rec := h.browser().login("bob", ownerPassword); rec.Code == http.StatusSeeOther && rec.Header().Get("Location") == "/" {
 		t.Error("disabled bob signed in")
 	}

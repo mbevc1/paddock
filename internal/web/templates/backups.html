@@ -25,7 +25,8 @@
       <td class="wider-only">{{if .Enabled}}{{time .Next}}{{else}}<span class="muted">–</span>{{end}}</td>
       <td class="row-actions">{{if $.Can "backups.manage"}}<form method="post" action="/admin/backups" class="inline">
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="plan" value="{{.Name}}">
-        <button type="submit" name="action" value="run-plan" class="secondary small">Run now</button></form>
+        <button type="submit" name="action" value="run-plan" class="secondary small">Run now</button>
+        {{if .Enabled}}<button type="submit" name="action" value="disable" class="warn small">Disable</button>{{else}}<button type="submit" name="action" value="enable" class="go small">Enable</button>{{end}}</form>
         <form method="get" action="/admin/backups/plans/{{.Name}}" class="inline"><button type="submit" class="secondary small">Edit</button></form>
         <form method="post" action="/admin/backups" class="inline" data-confirm="Remove the plan {{.Name}}? Its backups stay until they are deleted as root.">
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="plan" value="{{.Name}}">

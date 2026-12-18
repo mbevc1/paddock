@@ -47,6 +47,12 @@ type BackupPlanNameArgs struct {
 	Name string `json:"name"`
 }
 
+// BackupPlanSetArgs turn a plan on or off for backup.plan.set.
+type BackupPlanSetArgs struct {
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+}
+
 // BackupPlanRun is what one run of a plan did for each vhost it covers.
 type BackupPlanRun struct {
 	Plan    string          `json:"plan"`
@@ -94,7 +100,19 @@ func registerBackupPlans(r *agent.Registry, store *state.Store, h *Host) {
 		if err != nil {
 			return nil, err
 		}
-		p.ID = old.ID
+		p.ID, p.QueuedAt = old.ID, h.now()
+		return nil, planErr(store.UpdateBackupPlan(ctx, p))
+	}})
+	r.Register(agent.Op{Name: "backup.plan.set", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[BackupPlanSetArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		p, err := planByName(ctx, store, args.Name)
+		if err != nil {
+			return nil, err
+		}
+		p.Enabled, p.QueuedAt = args.Enabled, h.now()
 		return nil, planErr(store.UpdateBackupPlan(ctx, p))
 	}})
 	r.Register(agent.Op{Name: "backup.plan.remove", Class: agent.ClassAdmin, Root: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {

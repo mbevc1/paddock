@@ -55,7 +55,7 @@
         <form method="post" action="/admin/database" class="inline" data-confirm="Change listen address {{.Address}}? MariaDB restarts.">
           <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.Address}}">
           {{if not $.Unlocked}}<input name="totp" class="small" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
-          {{if .Disabled}}<button type="submit" name="action" value="listen_enable" class="secondary" data-confirm="Enable listen address {{.Address}}? MariaDB restarts and its firewall rules open.">Enable</button>{{else}}<button type="submit" name="action" value="listen_disable" class="secondary" data-confirm="Disable listen address {{.Address}}? MariaDB restarts and its firewall rules close.">Disable</button>{{end}}
+          {{if .Disabled}}<button type="submit" name="action" value="listen_enable" class="go" data-confirm="Enable listen address {{.Address}}? MariaDB restarts and its firewall rules open.">Enable</button>{{else}}<button type="submit" name="action" value="listen_disable" class="warn" data-confirm="Disable listen address {{.Address}}? MariaDB restarts and its firewall rules close.">Disable</button>{{end}}
           <button type="submit" name="action" value="listen_remove" class="danger" data-confirm="Remove listen address {{.Address}}? MariaDB restarts and its firewall rules close.">Remove</button>
         </form>
       </span>

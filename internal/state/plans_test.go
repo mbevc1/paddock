@@ -106,6 +106,48 @@ func TestBackupPlans(t *testing.T) {
 	}
 }
 
+func TestEnablingAPlanQueuesItAfresh(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	p := BackupPlan{Name: "nightly", Scope: ScopeAll, Schedule: "daily at 03:00", Keep: 7, Files: true, QueuedAt: at}
+	id, err := s.CreateBackupPlan(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ID = id
+	queued := func() time.Time {
+		t.Helper()
+		got, err := s.BackupPlanByName(ctx, "nightly")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.QueuedAt
+	}
+
+	enabled := at.Add(48 * time.Hour)
+	p.Enabled, p.QueuedAt = true, enabled
+	if err := s.UpdateBackupPlan(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if got := queued(); !got.Equal(enabled) {
+		t.Errorf("enabled, queued at %v, want %v", got, enabled)
+	}
+	for _, on := range []bool{true, false} {
+		p.Enabled, p.QueuedAt = on, enabled.Add(time.Hour)
+		if err := s.UpdateBackupPlan(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if got := queued(); !got.Equal(enabled) {
+			t.Errorf("an update leaving enabled %v moved the queue time to %v", on, got)
+		}
+	}
+	p.Enabled, p.QueuedAt = true, time.Time{}
+	if err := s.UpdateBackupPlan(ctx, p); err == nil {
+		t.Error("enabled a plan with no queue time")
+	}
+}
+
 // A library belongs to its owner, so plans of all vhosts or of owners cover it, and plans of
 // chosen vhosts or without files do not.
 func TestPlanLibraries(t *testing.T) {

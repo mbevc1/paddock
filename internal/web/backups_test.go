@@ -66,6 +66,12 @@ func TestBackupsPage(t *testing.T) {
 	if strings.Contains(body, `href="/vhosts/library-`) {
 		t.Error("the library links to a vhost page")
 	}
+	for _, want := range []string{`<button type="submit" name="action" value="disable" class="warn small">Disable</button>`,
+		`<button type="submit" name="action" value="enable" class="go small">Enable</button>`} {
+		if n := strings.Count(body, want); n != 1 {
+			t.Errorf("%d of %s, want one", n, want)
+		}
+	}
 	if strings.Contains(body, `badge failed">below the floor`) || strings.Contains(body, "No backup plan is enabled") {
 		t.Error("the page warns without cause")
 	}
@@ -126,7 +132,7 @@ func planHarness(t *testing.T, plans ...ops.BackupPlanView) (*harness, *browser,
 	h, b := backupsHarness(t, ops.BackupStatusView{})
 	asked := map[string]string{}
 	h.agent.on("backup.plans", func(*api.Actor, string, json.RawMessage) (any, error) { return plans, nil })
-	for _, op := range []string{"backup.plan.add", "backup.plan.edit", "backup.plan.remove", "backup.location"} {
+	for _, op := range []string{"backup.plan.add", "backup.plan.edit", "backup.plan.remove", "backup.plan.set", "backup.location"} {
 		h.agent.on(op, func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
 			asked[op] = string(raw)
 			return nil, nil
@@ -213,6 +219,12 @@ func TestEditPlan(t *testing.T) {
 	wantRedirect(t, b.do("POST", "/admin/backups", url.Values{"action": {"remove"}, "plan": {"acme"}}), "/admin/backups")
 	if got := asked["backup.plan.remove"]; got != `{"name":"acme"}` {
 		t.Errorf("remove asked %s", got)
+	}
+	for action, want := range map[string]string{"enable": `{"name":"acme","enabled":true}`, "disable": `{"name":"acme","enabled":false}`} {
+		wantRedirect(t, b.do("POST", "/admin/backups", url.Values{"action": {action}, "plan": {"acme"}}), "/admin/backups")
+		if got := asked["backup.plan.set"]; got != want {
+			t.Errorf("%s asked %s", action, got)
+		}
 	}
 }
 

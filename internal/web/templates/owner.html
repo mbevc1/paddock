@@ -39,9 +39,9 @@
       {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" class="small" aria-label="Your authenticator code">{{end}}
       <button type="submit" class="secondary small">Reset MFA</button></form>{{end}}
       {{if .UserDisabled}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/enable" class="inline">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Enable</button></form>
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="go small">Enable</button></form>
       {{else}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/disable" class="inline" data-confirm="Disable {{.Username}}? They are signed out everywhere and cannot sign in until enabled again. The owner's other users and sites are not affected.">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Disable</button></form>{{end}}
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="warn small">Disable</button></form>{{end}}
       {{if not .Primary}}<form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/primary" class="inline" data-confirm="Make {{.Username}} the primary user? The current primary user becomes an ordinary user, who can then be removed.">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">Make primary</button></form>
       <form method="post" action="/admin/owners/{{$o.ID}}/users/{{.ID}}/remove" class="inline" data-confirm="Remove {{.Username}}? Their account, sessions and recovery codes are deleted. The owner's sites are not affected.">
