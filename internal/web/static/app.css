@@ -176,8 +176,8 @@ button.copy-icon svg { fill: none; stroke: currentColor; stroke-width: 2; stroke
 button.copy-icon .i-check, button.copy-icon.copied .i-copy { display: none; }
 button.copy-icon.copied .i-check { display: inline; }
 button.copy-icon.copied { color: var(--ok); }
-/* Paired toggles such as Suspend and Resume take one width, so the buttons beside them line up row to row. */
-button.small.warn, button.small.go { min-width: 6em; }
+/* Paired toggles such as Disable and Enable take one width, so the buttons beside them line up row to row. */
+button.warn, button.go { min-width: 6em; }
 
 /* Lists of items, each with its actions at the row's end. */
 ul.items { list-style: none; padding: 0; margin: 0 0 .75rem; border-top: 1px solid var(--line); }
