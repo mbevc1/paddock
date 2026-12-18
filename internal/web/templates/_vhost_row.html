@@ -4,12 +4,12 @@ not acting as an owner), .Locked (admin actions need an authenticator code), .Ow
 {{/* A domain that may wrap after each dot on narrow screens. */}}
 {{define "domain"}}{{range $i, $l := labels .}}{{if $i}}.<wbr>{{end}}{{$l}}{{end}}{{end}}
 
-{{/* A vhost's backups from backup.summary: its newest backup and the plans that cover it, or a
-dash when the status could not be read. */}}
+{{/* A vhost's backups from backup.summary: its newest backup, with its time on hover, and the
+plans that cover it, or a dash when the status could not be read. */}}
 {{define "backup-cell"}}{{if not .VhostID}}<span class="muted">–</span>{{else}}
   {{- with .Last}}{{if eq .Result "running"}}<span class="badge active">running</span>
-  {{- else if eq .Result "failed"}}<span class="badge failed" title="{{.Error}}">failed</span> <span class="wide-only">{{time .FinishedAt}}</span>
-  {{- else}}<span class="badge active">ok</span> <span class="wide-only">{{time .FinishedAt}}</span>{{end}}
+  {{- else if eq .Result "failed"}}<span class="badge failed" title="Failed {{time .FinishedAt}}: {{.Error}}">failed</span>
+  {{- else}}<span class="badge active" title="Backed up {{time .FinishedAt}}">ok</span>{{end}}
   {{- else}}<span class="muted">never</span>{{end}}
   {{- with .Plans}}<span class="wide-only"><br><span class="muted">by {{join . ", "}}</span></span>{{else}}<br><span class="badge warn">no plan</span>{{end}}
 {{- end}}{{end}}
@@ -17,8 +17,8 @@ dash when the status could not be read. */}}
 {{/* The backup state alone, for the narrow layout's status cell. */}}
 {{define "backup-badge"}}{{if .VhostID}}
   {{- with .Last}}{{if eq .Result "running"}}<span class="badge active">backing up</span>
-  {{- else if eq .Result "failed"}}<span class="badge failed" title="{{.Error}}">backup failed</span>
-  {{- else}}<span class="badge active">backup ok</span>{{end}}
+  {{- else if eq .Result "failed"}}<span class="badge failed" title="Failed {{time .FinishedAt}}: {{.Error}}">backup failed</span>
+  {{- else}}<span class="badge active" title="Backed up {{time .FinishedAt}}">backup ok</span>{{end}}
   {{- else}}<span class="badge">no backup</span>{{end}}
   {{- if not .Plans}} <span class="badge warn">no plan</span>{{end}}
 {{- end}}{{end}}
@@ -69,11 +69,11 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
   </tbody>
 </table>{{end}}
 
-{{/* A vhost's mail: an on or off pill linked to its mail log, with its counts for the last 24
-hours; a dash for a redirect, which sends no mail. */}}
+{{/* A vhost's mail: an on pill linked to its mail log or an off pill linked to its mail
+setting, with its counts for the last 24 hours; a dash for a redirect, which sends no mail. */}}
 {{define "mail-cell"}}{{if .Redirect}}<span class="muted">–</span>{{else}}
-  {{- if .On}}<a class="badge active" href="/vhosts/{{.ID}}/mail" title="Mail is on: open the mail log">on</a>{{else}}<a class="badge outline" href="/vhosts/{{.ID}}/mail" title="Mail is off: open the mail log">off</a>{{end}}
-  {{- with .Counts}} <small>{{.Sent}} sent</small>{{if .Failed}} <span class="badge failed">{{.Failed}} failed</span>{{end}}{{if .Queued}} <span class="badge warn">{{.Queued}} waiting</span>{{end}}{{end}}
+  {{- if .On}}<a class="badge active" href="/vhosts/{{.ID}}/mail" title="Mail is on: open the mail log">on</a>{{else}}<a class="badge outline" href="/vhosts/{{.ID}}#mail" title="Mail is off: open the site's mail setting">off</a>{{end}}
+  {{- with .Counts}} <small class="nowrap">{{.Sent}} sent</small>{{if .Failed}} <span class="badge failed">{{.Failed}} failed</span>{{end}}{{if .Queued}} <span class="badge warn">{{.Queued}} waiting</span>{{end}}{{end}}
 {{- end}}{{end}}
 
 {{define "vhost-owner"}}{{with .Name}}<a href="/admin/owners/{{$.ID}}">{{.}}</a>{{else}}<span class="muted">owner {{.ID}}</span>{{end}}{{end}}

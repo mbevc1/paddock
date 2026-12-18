@@ -34,7 +34,7 @@ func TestVhostMailSwitch(t *testing.T) {
 	h.agent.on("vhost.get", detail)
 	h.agent.on("vhost.mail.set", record)
 	body := owner.do("GET", "/vhosts/v00006", nil).Body.String()
-	wantBody(t, body, `<h3>Mail</h3>`, `PHP's <code>mail()</code> is off for this site; an admin turns it on.`)
+	wantBody(t, body, `<h3 id="mail">Mail</h3>`, `PHP's <code>mail()</code> is off for this site; an admin turns it on.`)
 	if strings.Contains(body, `action="/vhosts/v00006/mail"`) {
 		t.Error("an owner is offered the mail switch")
 	}

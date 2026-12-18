@@ -1064,7 +1064,7 @@ func TestOwnerPageShowsVhostBackups(t *testing.T) {
 	for _, want := range []string{
 		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a>`, `<span class="muted">by nightly</span>`,
 		`<a href="/vhosts/v00002">blog.<wbr>example.<wbr>org</a>`, `<span class="badge suspended">suspended</span>`,
-		`<span class="badge warn">no plan</span>`, `<span class="badge failed" title="disk full">failed</span>`, `<tr class="problem">`,
+		`<span class="badge warn">no plan</span>`, `<span class="badge failed" title="Failed 2026-12-05 03:00 UTC: disk full">failed</span>`, `<tr class="problem">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("owner page lacks %q", want)
@@ -1097,13 +1097,17 @@ func TestVhostsListShowsBackups(t *testing.T) {
 	h.agent.on("backup.summary", func(*api.Actor, string, json.RawMessage) (any, error) { return backupItems(), nil })
 	body := b.do("GET", "/vhosts", nil).Body.String()
 	for _, want := range []string{
-		`<th class="wide-only">Backups</th>`, `<span class="badge active">ok</span> <span class="wide-only">2026-12-05 03:00 UTC</span>`,
-		`<span class="narrow-only"><br><span class="badge failed" title="disk full">backup failed</span> <span class="badge warn">no plan</span></span>`,
-		`<tr class="problem">`, `<span class="badge failed" title="disk full">failed</span>`, `<span class="badge warn">no plan</span>`,
+		`<th class="wide-only">Backups</th>`, `<span class="badge active" title="Backed up 2026-12-05 03:00 UTC">ok</span>`,
+		`<span class="narrow-only"><br><span class="badge failed" title="Failed 2026-12-05 03:00 UTC: disk full">backup failed</span> <span class="badge warn">no plan</span></span>`,
+		`<span class="badge active" title="Backed up 2026-12-05 03:00 UTC">backup ok</span>`,
+		`<tr class="problem">`, `<span class="badge failed" title="Failed 2026-12-05 03:00 UTC: disk full">failed</span>`, `<span class="badge warn">no plan</span>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhosts list lacks %q", want)
 		}
+	}
+	if strings.Contains(body, `<span class="wide-only">2026-12-05 03:00 UTC</span>`) {
+		t.Error("the backup time is shown beside its pill instead of on hover")
 	}
 }
 
