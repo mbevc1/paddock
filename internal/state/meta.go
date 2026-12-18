@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 )
 
 const metaReconciledVersion = "reconciled_version"
@@ -33,17 +34,20 @@ const metaMailAlerts = "mail_alerts"
 
 // MailAlerts are the mail alerts raised and not yet cleared, so each is sent once: the relay
 // failing, the gateway unreachable, owners whose messages their limits hold, and sites with a
-// burst of refused messages.
+// burst of refused messages. GatewayDownSince is when the gateway stopped answering, zero while
+// it answers; its alert waits for it to stay down a while.
 type MailAlerts struct {
-	Relay   bool     `json:"relay,omitempty"`
-	Gateway bool     `json:"gateway,omitempty"`
-	Owners  []int64  `json:"owners,omitempty"`
-	Sites   []string `json:"sites,omitempty"`
+	Relay            bool      `json:"relay,omitempty"`
+	Gateway          bool      `json:"gateway,omitempty"`
+	GatewayDownSince time.Time `json:"gateway_down_since,omitzero"`
+	Owners           []int64   `json:"owners,omitempty"`
+	Sites            []string  `json:"sites,omitempty"`
 }
 
 // Equal reports whether two sets of alerts are the same.
 func (a MailAlerts) Equal(b MailAlerts) bool {
-	return a.Relay == b.Relay && a.Gateway == b.Gateway && slices.Equal(a.Owners, b.Owners) && slices.Equal(a.Sites, b.Sites)
+	return a.Relay == b.Relay && a.Gateway == b.Gateway && a.GatewayDownSince.Equal(b.GatewayDownSince) &&
+		slices.Equal(a.Owners, b.Owners) && slices.Equal(a.Sites, b.Sites)
 }
 
 // MailAlerts returns the mail alerts raised and not yet cleared.
