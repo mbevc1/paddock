@@ -308,7 +308,7 @@ func TestRedirectStorageReconcile(t *testing.T) {
 	if err := e.client(0).Call(ctx, "reconcile.run", nil, "", struct{}{}, &res); err != nil || res.Vhosts != 1 || len(res.Errors) != 0 {
 		t.Fatalf("reconcile.run = %+v, %v", res, err)
 	}
-	want := append(slices.Clone(wantStorageFiles), "etc/systemd/system/paddock-php83-fpm@.service")
+	want := append(slices.Clone(wantStorageFiles), "etc/systemd/system/paddock-php83-fpm@.service", "etc/paddock/nftables.conf")
 	slices.Sort(want)
 	if got := regularFiles(t, e.root); !slices.Equal(got, want) {
 		t.Errorf("files:\n got %q\nwant %q", got, want)

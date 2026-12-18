@@ -114,6 +114,10 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 		h.logger().Error("reconcile: MariaDB listen addresses", "err", err)
 		res.Errors = append(res.Errors, problem("MariaDB listen addresses", err))
 	}
+	if err := reconcileFirewall(ctx, h, &res); err != nil {
+		h.logger().Error("reconcile: firewall rules", "err", err)
+		res.Errors = append(res.Errors, problem("firewall rules", err))
+	}
 	return res, nil
 }
 

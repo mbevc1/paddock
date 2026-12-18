@@ -1,6 +1,8 @@
 [Unit]
-Description=Paddock loopback firewall rule
+Description=Paddock firewall rules
 After=firewalld.service
+# The agent writes the rules at its first reconcile and starts this unit then.
+ConditionPathExists=/etc/paddock/nftables.conf
 
 [Service]
 Type=oneshot

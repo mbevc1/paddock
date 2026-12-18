@@ -56,9 +56,9 @@ sudo bash bootstrap.sh --hostname panel.example.com --email ops@example.com --ww
 2. Adds EPEL, Remi's repository (its signing key is pinned in the script) and Paddock's repository, enables MariaDB 10.11, and installs `paddock` and `firewalld`.
 3. Checks that the ports above are free.
 4. Prepares `/srv/www` with project quotas, on the device or in the image, adds it to `/etc/fstab`, and creates `/srv/jail` for SFTP accounts.
-5. Installs host configuration: sshd, sysctl, nftables, fail2ban (jails for sshd and for panel sign-ins, which block an address from the panel for an hour after 10 failures in 10 minutes), MariaDB and front Apache settings. Files containing the line `# paddock: keep` are left alone.
-6. Starts MariaDB, opens the firewall ports, and enables `httpd`, `mariadb`, `fail2ban` and the loopback firewall rule.
-7. Runs `paddock setup`, which creates Paddock's databases and the first admin, then starts `paddock-agent` and `paddock-web`.
+5. Installs host configuration: sshd, sysctl, fail2ban (jails for sshd and for panel sign-ins, which block an address from the panel for an hour after 10 failures in 10 minutes), MariaDB and front Apache settings. Files containing the line `# paddock: keep` are left alone.
+6. Starts MariaDB, opens the firewall ports, and enables `httpd`, `mariadb`, `fail2ban` and `paddock-nft`.
+7. Runs `paddock setup`, which creates Paddock's databases and the first admin, then starts `paddock-agent` and `paddock-web`. At its first start the agent writes Paddock's firewall rules to `/etc/paddock/nftables.conf` and loads them: no site may reach another site's backend, and sites' connections to port 25 are refused, since their mail goes through the gateway.
 
 Bootstrap is safe to rerun: it changes only what differs and prints no secrets again.
 
@@ -205,6 +205,7 @@ Run these as root on the server:
 
 - Paddock's agent and panel: `journalctl -u paddock-agent -u paddock-web`
 - The mail gateway: `journalctl -u paddock-mailgw`
+- Sites trying to reach a mail server on port 25 directly: `journalctl -k -g paddock-smtp-blocked`, where `UID=` less 1000000000 is the vhost number (1000100000 for an owner account); `nft list chain inet paddock output` counts every attempt
 - Front Apache: `journalctl -u httpd` and `/var/log/httpd/`
 - One vhost's Apache and PHP: `/srv/www/<vhost>/logs/`
 - phpMyAdmin's Apache and PHP: `/var/lib/paddock/phpmyadmin/logs/`
