@@ -22,6 +22,10 @@ const (
 	// script sending spam.
 	mailBurstFailed = 10
 	mailBurstWindow = time.Hour
+	// mailGatewayGrace is how long the gateway may not answer before admins are told. An
+	// upgrade restarts it and its socket is missing for seconds, so only a gateway still down
+	// at the next check, a MailAlertInterval later, is reported.
+	mailGatewayGrace = 30 * time.Second
 	// MailAlertInterval is how often the agent looks for mail alerts.
 	MailAlertInterval = time.Minute
 )
@@ -159,8 +163,11 @@ func checkMail(ctx context.Context, store *state.Store, h *Host) error {
 	if qerr != nil {
 		// Nothing is known of the relay or the sites; their alerts stay as they were.
 		next = stored
-		next.Gateway = true
-		if !stored.Gateway {
+		if next.GatewayDownSince.IsZero() {
+			next.GatewayDownSince = h.now()
+		}
+		if !stored.Gateway && h.now().Sub(next.GatewayDownSince) >= mailGatewayGrace {
+			next.Gateway = true
 			events = append(events, state.Event{Kind: state.EventMailGatewayDown,
 				Message: "the mail gateway cannot be reached, so sites cannot send mail: " + qerr.Error()})
 		}

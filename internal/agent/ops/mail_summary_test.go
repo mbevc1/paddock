@@ -148,6 +148,8 @@ func TestMailAlertsAreRaisedOnceUntilTheyClear(t *testing.T) {
 
 	socket := e.host.MailSocket
 	e.host.MailSocket = filepath.Join(t.TempDir(), "missing.sock")
+	wantMailEvents(t, e, &since)
+	e.now = e.now.Add(mailGatewayGrace)
 	got = wantMailEvents(t, e, &since, state.EventMailGatewayDown)
 	if got[0].OwnerID != 0 {
 		t.Errorf("gateway event = %+v", got[0])
@@ -177,8 +179,11 @@ func TestARestartedGatewayKeepsTheRelayAlert(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.host.MailSocket = filepath.Join(t.TempDir(), "missing.sock")
+	down := e.now
+	wantMailEvents(t, e, &since)
+	e.now = e.now.Add(mailGatewayGrace)
 	wantMailEvents(t, e, &since, state.EventMailGatewayDown)
-	want := state.MailAlerts{Relay: true, Gateway: true, Owners: []int64{3}, Sites: []string{"v00001"}}
+	want := state.MailAlerts{Relay: true, Gateway: true, GatewayDownSince: down, Owners: []int64{3}, Sites: []string{"v00001"}}
 	if a, err := e.store.MailAlerts(ctx); err != nil || !a.Equal(want) {
 		t.Errorf("with the gateway down, alerts = %+v, %v; want the others kept, %+v", a, err, want)
 	}
@@ -232,4 +237,20 @@ func TestMailCountsAreScopedLikeTheVhostList(t *testing.T) {
 
 	e.host.MailSocket = filepath.Join(t.TempDir(), "missing.sock")
 	wantCode(t, web.Call(ctx, "vhost.mail.counts", owner, "", VhostListArgs{}, nil), api.CodeApplyFailed)
+}
+
+func TestAGatewayRestartRaisesNoAlert(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	socket := newGatewayEnv(t, e, siteOf(t, e)).socket
+	var since int64
+	e.host.MailSocket = filepath.Join(t.TempDir(), "missing.sock")
+	wantMailEvents(t, e, &since)
+	e.now = e.now.Add(mailGatewayGrace - time.Second)
+	wantMailEvents(t, e, &since)
+	e.host.MailSocket = socket
+	wantMailEvents(t, e, &since)
+	if a, err := e.store.MailAlerts(ctx); err != nil || !a.Equal(state.MailAlerts{}) {
+		t.Errorf("after a short outage, alerts = %+v, %v; want none", a, err)
+	}
 }
