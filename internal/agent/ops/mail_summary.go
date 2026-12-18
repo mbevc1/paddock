@@ -18,21 +18,17 @@ import (
 const (
 	// mailSummaryWindow is what the panel's mail counts cover.
 	mailSummaryWindow = 24 * time.Hour
-	// mailBurstFailed refused messages from one site within mailBurstWindow suggest a hacked
-	// script sending spam.
+	// mailBurstFailed refused messages from one site within mailBurstWindow suggest a hacked script.
 	mailBurstFailed = 10
 	mailBurstWindow = time.Hour
-	// mailGatewayGrace is how long the gateway may not answer before admins are told. An
-	// upgrade restarts it and its socket is missing for seconds, so only a gateway still down
-	// at the next check, a MailAlertInterval later, is reported.
+	// mailGatewayGrace lets a restarting gateway, whose socket is gone for seconds, miss one check.
 	mailGatewayGrace = 30 * time.Second
 	// MailAlertInterval is how often the agent looks for mail alerts.
 	MailAlertInterval = time.Minute
 )
 
-// MailSummaryView is the mail gateway's state for admins. Gateway says why the gateway could
-// not be asked, empty when it answered; the counts cover the last 24 hours, and Queued and
-// Held the messages waiting now.
+// MailSummaryView is the gateway's state for admins: Gateway is why it did not answer, and Sent
+// and Failed cover 24 hours.
 type MailSummaryView struct {
 	Gateway  string               `json:"gateway,omitempty"`
 	RelaySet bool                 `json:"relay_set"`
@@ -54,7 +50,7 @@ func registerMailSummary(r *agent.Registry, store *state.Store, h *Host) {
 			return nil, err
 		}
 		v := MailSummaryView{RelaySet: relay.Host != "", Sites: []mailgw.SiteSummary{}}
-		// A gateway that does not answer is part of its state, which the panel shows.
+		// An unreachable gateway is shown in the view, not returned as an error.
 		sum, qerr := mailgw.QuerySummary(ctx, h.mailSocket(), mailgw.SummaryQuery{Since: h.now().Add(-mailSummaryWindow)})
 		if qerr != nil {
 			v.Gateway = qerr.Error()
@@ -145,9 +141,8 @@ func MailAlertLoop(ctx context.Context, store *state.Store, h *Host, interval ti
 	}
 }
 
-// checkMail raises each mail alert once, when it starts, and remembers it until it clears:
-// the gateway unreachable, the relay failing, an owner's limits holding messages, and a site
-// with a burst of refused messages. The relay and gateway alerts also say when they clear.
+// checkMail raises each mail alert once and remembers it until it clears; the relay and gateway
+// alerts also announce their recovery.
 func checkMail(ctx context.Context, store *state.Store, h *Host) error {
 	stored, err := store.MailAlerts(ctx)
 	if err != nil {
@@ -240,7 +235,6 @@ func checkMail(ctx context.Context, store *state.Store, h *Host) error {
 func refusedEvent(ctx context.Context, store *state.Store, s mailgw.SiteSummary) (state.Event, error) {
 	e := state.Event{Kind: state.EventMailRefused, OwnerID: s.OwnerID,
 		Message: fmt.Sprintf("%d messages from %s were refused in the last hour; check the site for a hacked script", s.Failed, s.Site)}
-	// Only a site ID the agent can read names a vhost and its domain.
 	if n, idErr := validate.VhostID(s.Site); idErr == nil {
 		e.VhostN = n
 		domains, err := store.Domains(ctx, n)

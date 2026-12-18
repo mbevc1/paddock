@@ -7,8 +7,7 @@ import (
 	"github.com/mbevc1/paddock/internal/mailgw"
 )
 
-// MailTile is the dashboard's mail tile. Class colors it; Badge names a gateway or relay
-// problem, with Title its detail.
+// MailTile is the dashboard's mail tile; Badge names a gateway or relay problem.
 type MailTile struct {
 	ops.MailSummaryView
 	Class, Badge, Title string
@@ -27,16 +26,14 @@ func mailTile(v ops.MailSummaryView) *MailTile {
 	return t
 }
 
-// MailCell is a vhost's Mail cell in the vhost tables and on the Status page: on or off,
-// with its counts for the last 24 hours when they were read, or a dash for a redirect.
+// MailCell is a vhost's Mail cell in the vhost tables and on the Status page.
 type MailCell struct {
 	ID           string
 	On, Redirect bool
 	Counts       *mailgw.SiteSummary
 }
 
-// mailCounts returns each visible site's mail in the last 24 hours by vhost ID, for one owner
-// or every owner the caller sees; nil when the counts could not be read.
+// mailCounts returns each visible site's mail counts by vhost ID; nil when they could not be read.
 func (s *Server) mailCounts(r *http.Request, owner int64) map[string]*mailgw.SiteSummary {
 	var counts []mailgw.SiteSummary
 	if err := s.agentCall(r, "vhost.mail.counts", ops.VhostListArgs{OwnerID: owner}, &counts); err != nil {

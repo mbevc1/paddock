@@ -21,8 +21,8 @@ const (
 // mailConfigMode lets group paddock-mail read the relay password and nobody else but root.
 const mailConfigMode = 0o640
 
-// MailConfig builds the gateway's configuration from the agent's state. Every PHP site is
-// listed; one may send only while its mail is on, it is active and its owner is enabled.
+// MailConfig builds the gateway's configuration. A site may send while its mail is on, it is
+// active and its owner is enabled.
 func MailConfig(ctx context.Context, store *state.Store, heloName string) (mailgw.Config, error) {
 	c := mailgw.Config{
 		Sites:         []mailgw.Site{},
@@ -77,8 +77,8 @@ func MailConfig(ctx context.Context, store *state.Store, heloName string) (mailg
 	return c, nil
 }
 
-// WriteMailConfig writes the gateway's configuration when it differs from the file. Without
-// group paddock-mail (MailGID 0) there is no gateway to read it, so nothing is written.
+// WriteMailConfig writes the gateway's configuration when it changed, and nothing without
+// group paddock-mail.
 func (h *Host) WriteMailConfig(ctx context.Context, store *state.Store) error {
 	if h.MailGID == 0 {
 		return nil
@@ -97,8 +97,8 @@ func (h *Host) WriteMailConfig(ctx context.Context, store *state.Store) error {
 	return err
 }
 
-// MailConfigHook returns what the agent server runs after each change: it keeps the gateway's
-// configuration current and logs a failure, which the next change retries.
+// MailConfigHook keeps the gateway's configuration current after each change; the next change
+// retries a failed write.
 func (h *Host) MailConfigHook(store *state.Store, log *slog.Logger) func(context.Context) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)

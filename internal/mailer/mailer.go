@@ -38,8 +38,7 @@ type Relay struct {
 // message, which can be sent once the relay works again.
 var ErrRelay = errors.New("relay unavailable")
 
-// relayError keeps its message's text and lets errors.Is find ErrRelay and errors.As the
-// relay's reply.
+// relayError keeps its text and wraps both ErrRelay and the relay's reply.
 type relayError struct{ err error }
 
 func (e relayError) Error() string   { return e.err.Error() }

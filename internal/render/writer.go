@@ -166,8 +166,7 @@ func (c *Change) Restore() error {
 	return syncDir(filepath.Dir(c.path))
 }
 
-// atomicWrite gives the file group gid before it takes the place of the old one, unless gid
-// is 0.
+// atomicWrite sets group gid, unless 0, before the file replaces the old one.
 func atomicWrite(path string, data []byte, mode fs.FileMode, gid int) (err error) {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")

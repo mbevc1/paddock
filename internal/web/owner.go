@@ -386,8 +386,7 @@ type VhostList struct {
 	Next, Empty    string
 }
 
-// BackupHover is a running backup's hover text: when it started, the plan that started it,
-// empty for one started by hand, and the plans that cover the vhost.
+// BackupHover is a running backup's hover text; an empty Plan means it was started by hand.
 type BackupHover struct {
 	At       time.Time
 	Plan     string

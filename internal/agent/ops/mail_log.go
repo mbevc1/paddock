@@ -12,8 +12,7 @@ import (
 // maxMailLogPage bounds the messages one vhost.mail.log call returns.
 const maxMailLogPage = 200
 
-// VhostMailLogArgs are the arguments of vhost.mail.log: one page of the site's mail log,
-// newest first, optionally only the messages in one status (queued, sent or failed).
+// VhostMailLogArgs are the arguments of vhost.mail.log; Status is queued, sent, failed or empty.
 type VhostMailLogArgs struct {
 	VhostID string `json:"vhost_id"`
 	Status  string `json:"status,omitempty"`

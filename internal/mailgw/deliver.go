@@ -22,8 +22,7 @@ const (
 	limitWait = 5 * time.Minute
 	// batch bounds the messages one pass sends.
 	batch = 50
-	// limitReason starts the reason of a message held by its owner's limit; Summary counts
-	// those by it.
+	// limitReason starts the reason of a message held by its owner's limit; Summary counts it.
 	limitReason = "waiting: the owner's limit"
 )
 
@@ -39,8 +38,7 @@ type Gateway struct {
 	relay RelayState
 }
 
-// RelayState is what the gateway last saw of the relay: the last failure to reach or log in
-// to it, and the last time it took a message. The relay works again when OKAt is after ErrorAt.
+// RelayState is the relay's last failure and success; it works once OKAt is after ErrorAt.
 type RelayState struct {
 	Error   string    `json:"error,omitempty"`
 	ErrorAt time.Time `json:"error_at"`

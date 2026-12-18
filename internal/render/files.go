@@ -37,8 +37,7 @@ func SandboxDropIns(v Vhost) ([]File, error) {
 	var out []File
 	for _, unit := range []string{v.HTTPDUnit(), v.FPMUnit()} {
 		data := map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": true, "Library": map[string]string(nil), "Mail": false}
-		// Apache only serves files and proxies PHP, so it never needs the library or the mail
-		// gateway.
+		// Apache only serves files and proxies PHP: it needs neither the library nor the mail socket.
 		if unit == v.FPMUnit() {
 			data["Library"], data["Mail"] = v.libraryData(), true
 		}

@@ -53,9 +53,8 @@ type Server struct {
 	// PeerUID identifies the caller; nil means SO_PEERCRED. Tests replace it because they
 	// cannot change their own UID.
 	PeerUID func(*net.UnixConn) (uint32, error)
-	// AfterChange runs once an authorized operation not marked Read has finished, failed ones
-	// included, since a failure can leave part of a change behind. A job's runs before the job
-	// is marked done, so a caller who saw it finish sees what AfterChange did.
+	// AfterChange runs after each authorized operation not marked Read, failed ones too, as they
+	// can leave part of a change; for a job, before it is marked done.
 	AfterChange func(context.Context)
 
 	jobs sync.WaitGroup

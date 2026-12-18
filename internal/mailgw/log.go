@@ -19,8 +19,7 @@ const (
 	defaultLogPage = 50
 )
 
-// LogQuery asks for one page of a site's mail log, newest first. Status, when set, keeps
-// only the messages in it: queued, sent or failed.
+// LogQuery asks for one page of a site's mail log, newest first, optionally of one status.
 type LogQuery struct {
 	Site   string `json:"site"`
 	Status string `json:"status,omitempty"`
@@ -28,8 +27,7 @@ type LogQuery struct {
 	Limit  int    `json:"limit,omitempty"`
 }
 
-// LogEntry is one message in a site's mail log. NextTry matters while it is queued; DoneAt
-// is set once it was sent or failed, and Reason holds the last refusal or error.
+// LogEntry is one message in a site's mail log; Reason is its last refusal or error.
 type LogEntry struct {
 	ID         int64      `json:"id"`
 	QueuedAt   time.Time  `json:"queued_at"`
@@ -56,8 +54,8 @@ type SummaryQuery struct {
 	Site  string    `json:"site,omitempty"`
 }
 
-// SiteSummary counts one site's messages: those waiting now, Held of them by the owner's
-// limits, and those sent and failed since the query's time.
+// SiteSummary counts a site's waiting messages, Held of them by owner limits, and those sent
+// and failed since the query's time.
 type SiteSummary struct {
 	Site    string `json:"site"`
 	OwnerID int64  `json:"owner_id"`
@@ -67,8 +65,7 @@ type SiteSummary struct {
 	Failed  int    `json:"failed"`
 }
 
-// Summary is what the agent shows and alerts on: the counts of each site with messages, and
-// the relay's state.
+// Summary is each site's counts and the relay's state.
 type Summary struct {
 	Sites []SiteSummary `json:"sites"`
 	Relay RelayState    `json:"relay"`
@@ -136,8 +133,7 @@ func (s *Store) Log(ctx context.Context, q LogQuery) (LogPage, error) {
 	return page, rows.Err()
 }
 
-// Summary counts each site's messages, or one site's: those waiting now and those sent and
-// failed since since.
+// Summary counts each site's messages, or one site's.
 func (s *Store) Summary(ctx context.Context, q SummaryQuery) ([]SiteSummary, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT site, owner_id,
 		sum(status = 'queued'),
@@ -163,8 +159,7 @@ func (s *Store) Summary(ctx context.Context, q SummaryQuery) ([]SiteSummary, err
 	return out, rows.Err()
 }
 
-// answerRoot serves one query from root, the agent, which shows sites their mail and raises
-// alerts about it.
+// answerRoot serves one query from root, the agent.
 func (s *Server) answerRoot(ctx context.Context, c *net.UnixConn) {
 	writeLine(c, greeting{Ready: true, Log: true})
 	var req rootRequest
