@@ -17,6 +17,8 @@ const (
 	ResourceDBUsers        Resource = "DB user"
 	ResourceAccessAccounts Resource = "access account"
 	ResourceCronJobs       Resource = "cron job"
+	// ResourceCollaborators counts an owner's users besides its primary user.
+	ResourceCollaborators Resource = "collaborator"
 	// ResourcePMAUsers counts a vhost's open phpMyAdmin sign-ins, against a fixed cap.
 	ResourcePMAUsers Resource = "phpMyAdmin sign-in"
 )

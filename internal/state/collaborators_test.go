@@ -185,3 +185,35 @@ func TestGrantsGoWithTheSite(t *testing.T) {
 		t.Errorf("grants after deleting a site = %v, %v", got, err)
 	}
 }
+
+func TestCollaboratorLimit(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	if got := DefaultLimits().MaxCollaborators; got != 3 {
+		t.Errorf("default collaborator limit = %d, want 3", got)
+	}
+	l := DefaultLimits()
+	l.MaxCollaborators = 5
+	o, err := s.CreateOwner(ctx, "acme", l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetLimits(ctx, o.ID); err != nil || got.MaxCollaborators != 5 {
+		t.Errorf("stored collaborator limit = %d, %v", got.MaxCollaborators, err)
+	}
+	l.MaxCollaborators = -1
+	if err := s.SetLimits(ctx, o.ID, l); !errors.Is(err, ErrConflict) {
+		t.Errorf("a negative collaborator limit: %v, want a conflict", err)
+	}
+
+	if n, err := s.CountCollaborators(ctx, o.ID); err != nil || n != 0 {
+		t.Errorf("collaborators of a new owner = %d, %v", n, err)
+	}
+	users := []OwnerUser{{ID: 1}, {ID: 2}, {ID: 3, Disabled: true}}
+	if err := s.SyncOwnerUsers(ctx, o.ID, 1, users); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.CountCollaborators(ctx, o.ID); err != nil || n != 2 {
+		t.Errorf("collaborators = %d, %v; want the two users besides the primary, disabled ones included", n, err)
+	}
+}
