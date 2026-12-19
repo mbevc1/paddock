@@ -205,7 +205,7 @@ Run these as root on the server:
 
 - Paddock's agent and panel: `journalctl -u paddock-agent -u paddock-web`
 - The mail gateway: `journalctl -u paddock-mailgw`
-- Sites trying to reach a mail server on port 25 directly: `journalctl -k -g paddock-smtp-blocked`, where `UID=` less 1000000000 is the vhost number (1000100000 for an owner account); `nft list chain inet paddock output` counts every attempt
+- Sites trying to reach a mail server on port 25 directly: each site's Mail log page, or `journalctl -k -g paddock-smtp-blocked`, where `UID=` less 1000000000 is the vhost number (1000100000 for an owner account); `nft list chain inet paddock output` counts every attempt
 - Front Apache: `journalctl -u httpd` and `/var/log/httpd/`
 - One vhost's Apache and PHP: `/srv/www/<vhost>/logs/`
 - phpMyAdmin's Apache and PHP: `/var/lib/paddock/phpmyadmin/logs/`
