@@ -17,6 +17,8 @@ type MailLogData struct {
 	Status string
 	Pager  Pager
 	Rows   []MailLogRow
+	// Blocked is the site's refused connections to port 25; nil when they could not be read.
+	Blocked *ops.MailBlockedView
 }
 
 // MailLogRow is one message; Script drops the uid PHP puts before the file name.
@@ -34,6 +36,12 @@ func (s *Server) mailLogPage(w http.ResponseWriter, r *http.Request) {
 	if err := s.agentCall(r, "vhost.get", ops.VhostIDArgs{VhostID: r.PathValue("id")}, &d.Vhost); err != nil {
 		s.agentFailed(w, r, "/vhosts", err)
 		return
+	}
+	var blocked ops.MailBlockedView
+	if err := s.agentCall(r, "vhost.mail.blocked", ops.VhostIDArgs{VhostID: d.Vhost.ID}, &blocked); err != nil {
+		s.log.Error("reading blocked mail connections failed", "vhost", d.Vhost.ID, "err", err)
+	} else {
+		d.Blocked = &blocked
 	}
 	requested, _ := strconv.Atoi(q.Get("page"))
 	requested = max(requested, 1)
