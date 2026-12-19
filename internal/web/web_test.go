@@ -377,7 +377,15 @@ func TestLoginFailuresBackOff(t *testing.T) {
 
 func TestUnknownUserTakesAsLongAsWrongPassword(t *testing.T) {
 	h := newHarness(t)
-	h.user("alice", store.RoleOwner, 3)
+	// At production cost the hash dominates a sign-in; at the harness's it is lost in the noise.
+	h.srv.passwords = auth.Passwords
+	hash, err := auth.Passwords.Hash(ownerPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.CreateUser(context.Background(), "alice", store.RoleOwner, 3, hash); err != nil {
+		t.Fatal(err)
+	}
 	measure := func(user string) time.Duration {
 		h.srv.limiter = newLimiter(h.srv.now)
 		start := time.Now()
