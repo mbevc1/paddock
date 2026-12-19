@@ -99,6 +99,7 @@ func TestMailEventsReachTheRightPeople(t *testing.T) {
 		state.EventMailGatewayDown:  {admin.ID},
 		state.EventMailLimit:        {owner.ID, admin.ID},
 		state.EventMailRefused:      {owner.ID, admin.ID},
+		state.EventMailOwnerBlocked: {admin.ID},
 	} {
 		e := state.Event{Kind: kind}
 		if kind == state.EventMailLimit || kind == state.EventMailRefused {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/state"
 	"github.com/mbevc1/paddock/internal/system"
 )
 
@@ -91,4 +92,51 @@ func TestReadMailBlocked(t *testing.T) {
 
 	other := &api.Actor{UserID: 99, Role: api.RoleOwner, OwnerID: 999}
 	wantCode(t, web.Call(ctx, "vhost.mail.blocked", other, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeNotFound)
+}
+
+func TestOwnerAccountMailBlockedAlertsAdmins(t *testing.T) {
+	ctx := context.Background()
+	e, _, _, _ := activeVhost(t)
+	read := func(cursor string, at time.Time, uid string) {
+		t.Helper()
+		out := journalLine(cursor, at, "paddock-smtp-blocked: IN= OUT=enp1s0 SRC=192.0.2.10 DST=198.51.100.9 PROTO=TCP SPT=40312 DPT=25 UID="+uid+" GID="+uid) + "\n"
+		e.run.On("/usr/bin/journalctl", "_TRANSPORT=kernel").Return(system.Result{Stdout: []byte(out)}, nil).Times(1)
+		if err := ReadMailBlocked(ctx, e.store, e.host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alerts := func() []state.Event {
+		t.Helper()
+		events, err := e.store.ListEvents(ctx, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []state.Event
+		for _, ev := range events {
+			if ev.Kind == state.EventMailOwnerBlocked {
+				out = append(out, ev)
+			}
+		}
+		return out
+	}
+
+	read("s=b;i=1", e.now.Add(-time.Minute), "1000000001")
+	if got := alerts(); len(got) != 0 {
+		t.Errorf("a site's attempt raised %+v; its mail log shows it", got)
+	}
+	read("s=b;i=2", e.now.Add(-time.Minute), "1000100001")
+	got := alerts()
+	if len(got) != 1 || got[0].OwnerID != 0 || !strings.Contains(got[0].Message, "owner account o00001 (acme)") ||
+		!strings.Contains(got[0].Message, "port 25") {
+		t.Fatalf("alerts after an owner account's attempt = %+v; want one, for admins only", got)
+	}
+	read("s=b;i=3", e.now, "1000100001")
+	if got := alerts(); len(got) != 1 {
+		t.Errorf("a second attempt within a day raised %d alerts, want the first only", len(got))
+	}
+	e.now = e.now.Add(25 * time.Hour)
+	read("s=b;i=4", e.now, "1000100001")
+	if got := alerts(); len(got) != 2 {
+		t.Errorf("an attempt a day later raised %d alerts in all, want 2", len(got))
+	}
 }

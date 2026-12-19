@@ -34,6 +34,8 @@ const (
 	// Mail held by owner limits and bursts of refused mail, for the owner's users and admins.
 	EventMailLimit   EventKind = "mail_limit"
 	EventMailRefused EventKind = "mail_refused"
+	// An owner account, which nothing should make send mail, tried port 25; for admins.
+	EventMailOwnerBlocked EventKind = "mail_owner_blocked"
 )
 
 // Event is something the agent did or noticed that a person may need to know.
