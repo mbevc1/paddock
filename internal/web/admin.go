@@ -351,6 +351,11 @@ type OwnerData struct {
 	SFTPSecret *OneTimePassword
 	// NewUser is a user just added with a generated password, shown once.
 	NewUser *OneTimePassword
+	// NewInvite is an invitation link just made, shown once.
+	NewInvite *InviteLink
+	// Invites holds when each open invitation expires, by user ID; Now tells expired ones.
+	Invites map[int64]time.Time
+	Now     time.Time
 	// Backups holds each vhost's backup status by vhost ID; nil when it could not be read.
 	Backups map[string]ops.BackupItemView
 	// Certs holds each vhost's certificate by vhost ID; nil when they could not be read.
@@ -435,6 +440,11 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 		return d, false
 	}
 	d.Users = users
+	d.Now = s.now()
+	if d.Invites, err = s.store.Invitations(r.Context(), oid); err != nil {
+		s.serverError(w, r, err)
+		return d, false
+	}
 	var grants []ops.UserGrants
 	if err := s.adminCall(r, "owner.grants", ops.OwnerIDArgs{OwnerID: oid}, &grants); err != nil {
 		s.log.Error("reading collaborator grants failed", "owner", oid, "err", err)
@@ -516,6 +526,10 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.SetPasswordHash(ctx, u.ID, hash); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if err := s.store.DeleteInvitation(ctx, u.ID); err != nil {
 		s.serverError(w, r, err)
 		return
 	}

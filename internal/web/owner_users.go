@@ -32,6 +32,11 @@ func (s *Server) addUser(w http.ResponseWriter, r *http.Request) {
 	}
 	password := r.PostFormValue("password")
 	chosen := password != ""
+	invited := r.PostFormValue("invite") != ""
+	if invited && chosen {
+		redirectError(w, r, ownerPath(oid), "Leave the password empty to invite: the user chooses it through the link.")
+		return
+	}
 	if chosen {
 		if err := auth.CheckPasswordPolicy(password, username); err != nil {
 			redirectError(w, r, ownerPath(oid), strings.TrimPrefix(err.Error(), auth.ErrWeakPassword.Error()+": "))
@@ -61,8 +66,8 @@ func (s *Server) addUser(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	mustChange := requestReset(r)
-	audit := ops.OwnerUserCreateArgs{OwnerID: oid, Username: username, Generated: !chosen, MustChange: mustChange}
+	mustChange := requestReset(r) && !invited
+	audit := ops.OwnerUserCreateArgs{OwnerID: oid, Username: username, Generated: !chosen && !invited, MustChange: mustChange, Invited: invited}
 	if err := s.adminCall(r, "owner.user.create", audit, nil); err != nil {
 		s.agentFailed(w, r, ownerPath(oid), err)
 		return
@@ -106,6 +111,15 @@ func (s *Server) addUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Users = append(d.Users, u)
+	if invited {
+		if d.NewInvite, err = s.issueInvite(r, u, "Invitation for "+username); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		d.Invites[u.ID] = d.NewInvite.Expires
+		s.render(w, r, http.StatusOK, "owner.html", Page{Title: d.Owner.Name, Data: d, Flash: flash, Error: syncErr})
+		return
+	}
 	note := "Shown only once."
 	if mustChange {
 		note += " They choose their own password at their first sign-in."

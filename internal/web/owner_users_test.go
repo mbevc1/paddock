@@ -23,7 +23,7 @@ func ownerUsersHarness(t *testing.T, disabled bool) (*harness, *browser, map[str
 		return ops.OwnerView{ID: 3, Name: "Acme Ltd", Disabled: disabled, Limits: ops.LimitsView{MaxCollaborators: 3}}, nil
 	})
 	calls := map[string][]string{}
-	for _, op := range []string{"owner.user.create", "owner.user.remove", "owner.user.disable", "owner.user.enable", "owner.user.primary"} {
+	for _, op := range []string{"owner.user.create", "owner.user.remove", "owner.user.disable", "owner.user.enable", "owner.user.primary", "owner.user.invite"} {
 		h.agent.on(op, func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
 			calls[op] = append(calls[op], string(raw))
 			return nil, nil

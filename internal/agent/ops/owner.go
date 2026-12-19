@@ -96,6 +96,8 @@ type OwnerUserCreateArgs struct {
 	Generated bool `json:"generated"`
 	// MustChange is whether the user must choose a new password at their first sign-in.
 	MustChange bool `json:"must_change"`
+	// Invited is whether the user chooses their password through an invitation link.
+	Invited bool `json:"invited,omitempty"`
 }
 
 // OwnerMFARequireArgs are the arguments of owner.mfa.require.
@@ -317,7 +319,7 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		return nil, checkOwnerUser(ctx, store, args.OwnerUserArgs)
 	}})
-	for _, name := range []string{"owner.user.remove", "owner.user.disable", "owner.user.enable", "owner.user.primary"} {
+	for _, name := range []string{"owner.user.remove", "owner.user.disable", "owner.user.enable", "owner.user.primary", "owner.user.invite"} {
 		r.Register(agent.Op{Name: name, Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[OwnerUserArgs](c)
 			if err != nil {
