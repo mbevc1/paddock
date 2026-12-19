@@ -273,12 +273,17 @@ func (s *Server) syncOwnerUsers(ctx context.Context, oid int64) error {
 // synced finishes a change to an owner's users: it syncs them to the agent and redirects with
 // done, or with what failed, since the change itself is saved either way.
 func (s *Server) synced(w http.ResponseWriter, r *http.Request, oid int64, done string) {
+	s.syncedTo(w, r, oid, ownerPath(oid), done)
+}
+
+// syncedTo is synced, redirecting to back.
+func (s *Server) syncedTo(w http.ResponseWriter, r *http.Request, oid int64, back, done string) {
 	if err := s.syncOwnerUsers(r.Context(), oid); err != nil {
 		s.log.Error("syncing owner users to the agent failed", "owner", oid, "err", err)
-		redirectError(w, r, ownerPath(oid), done+" The agent could not be told yet, so collaborator access may lag until the panel restarts.")
+		redirectError(w, r, back, done+" The agent could not be told yet, so collaborator access may lag until the panel restarts.")
 		return
 	}
-	redirectFlash(w, r, ownerPath(oid), done)
+	redirectFlash(w, r, back, done)
 }
 
 // SyncAllOwnerUsers sends the agent every owner's users, retrying every interval until it

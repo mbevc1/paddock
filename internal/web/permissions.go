@@ -31,9 +31,12 @@ const (
 	// deleting vhosts, a vhost's SFTP account, the library, and the owner's SFTP account.
 	// Collaborators lack it.
 	PermAccount Permission = "owner.account"
+	// PermUsers covers managing the owner's collaborators, which only the owner's primary user
+	// does in person; admins do it on the owner page.
+	PermUsers Permission = "owner.users"
 )
 
-var ownerPermissions = []Permission{PermSelf, PermVhosts, PermDatabases, PermAccess, PermCerts, PermAccount}
+var ownerPermissions = []Permission{PermSelf, PermVhosts, PermDatabases, PermAccess, PermCerts, PermAccount, PermUsers}
 
 var grants = map[api.Role]map[Permission]bool{
 	api.RoleOwner: set(ownerPermissions...),

@@ -18,6 +18,7 @@
     <a href="/dashboard"{{if .Active "/dashboard"}} aria-current="page"{{end}}>Dashboard</a>
     {{if .Can "vhost.manage"}}<a href="/vhosts"{{if .Active "/vhosts"}} aria-current="page"{{end}}>Vhosts</a>{{end}}
     {{if and (.Can "owner.account") .ActsAsOwner}}<a href="/sftp"{{if .Active "/sftp"}} aria-current="page"{{end}}>SFTP</a>{{end}}
+    {{if .Can "owner.users"}}<a href="/team"{{if .Active "/team"}} aria-current="page"{{end}}>Team</a>{{end}}
     {{with .SectionHref "users"}}<a href="{{.}}"{{if $.InSection "users"}} aria-current="page"{{end}}>Users</a>{{end}}
     {{with .SectionHref "server"}}<a href="{{.}}"{{if $.InSection "server"}} aria-current="page"{{end}}>Server</a>{{end}}
     {{if .Can "audit.view"}}<a href="/admin/audit"{{if .Active "/admin/audit"}} aria-current="page"{{end}}>Audit</a>{{end}}

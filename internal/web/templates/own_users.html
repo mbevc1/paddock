@@ -1,0 +1,25 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head"><h1>Team</h1></div>
+{{with $d.NewInvite}}{{template "invite-link" .}}{{end}}
+<section>
+  <p class="muted">{{$d.Collaborators}} of {{$d.Limit}} collaborators. A collaborator reaches only the sites an admin grants them; ask an admin for more collaborators.</p>
+  <ul class="items">{{range $d.Users}}<li>{{.Username}}{{if .Primary}} <span class="badge" title="Goes only with the owner">primary</span>{{else}} <span class="badge" title="Reaches only the sites granted to them">collaborator</span>{{end}}{{$inv := index $d.Invites .ID}}{{if not $inv.IsZero}}{{if $d.Now.Before $inv}} <span class="badge warn" title="Expires {{time $inv}}">invited</span>{{else}} <span class="badge failed">invitation expired</span>{{end}}{{end}}{{if .UserDisabled}} <span class="badge failed">disabled</span>{{end}}
+    <span class="muted">{{$l := index $d.LastLogins .ID}}{{if $l.Time.IsZero}}never signed in{{else}}last sign-in {{time $l.Time}}{{end}}</span>
+    {{if and (not .Primary) ($.Can "owner.users")}}<span class="actions">{{if not $inv.IsZero}}<form method="post" action="/team/{{.ID}}/invite" class="inline" data-confirm="Make a new invitation link for {{.Username}}? The old link stops working.">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="secondary small">New link</button></form>
+      {{end}}{{if .UserDisabled}}<form method="post" action="/team/{{.ID}}/enable" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="go small">Enable</button></form>
+      {{else}}<form method="post" action="/team/{{.ID}}/disable" class="inline" data-confirm="Disable {{.Username}}? They are signed out everywhere and cannot sign in until enabled again.">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="warn small">Disable</button></form>{{end}}
+      <form method="post" action="/team/{{.ID}}/remove" class="inline" data-confirm="Remove {{.Username}}? They lose access at once, along with the SSH keys they added.">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger small">Remove</button></form></span>{{end}}
+  </li>{{end}}</ul>
+  {{if .Can "owner.users"}}<form method="post" action="/team" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input name="username" required pattern="[a-z][a-z0-9._-]{2,31}" placeholder="Username" autocomplete="off" aria-label="New collaborator's username">
+    <button type="submit">Invite</button>
+  </form>{{end}}
+  <p class="muted">The new collaborator gets a link to choose their password, shown once here for you to send them. It works once, for 72 hours. Every user of this owner is told of each change.</p>
+</section>
+{{end}}
