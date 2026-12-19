@@ -74,6 +74,9 @@ func (i *Identity) Can(p Permission) bool {
 	if p == PermAccount && i.Collaborator() {
 		return false
 	}
+	if p == PermUsers {
+		return !i.Admin() && i.User.Primary
+	}
 	return grants[api.Role(i.User.Role)][p]
 }
 
