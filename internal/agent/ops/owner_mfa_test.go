@@ -36,6 +36,8 @@ func TestOwnerUserChangesAreAuditedAdminOperations(t *testing.T) {
 		{"owner.user.disable", alice, []string{`"user_id":12`, `"username":"alice"`}},
 		{"owner.user.enable", alice, []string{`"user_id":12`, `"username":"alice"`}},
 		{"owner.user.primary", alice, []string{`"user_id":12`, `"username":"alice"`}},
+		{"owner.user.invite", alice, []string{`"user_id":12`, `"username":"alice"`}},
+		{"owner.user.create", OwnerUserCreateArgs{OwnerID: created.OwnerID, Username: "carol", Invited: true}, []string{`"username":"carol"`, `"invited":true`}},
 	} {
 		t.Run(tc.op, func(t *testing.T) {
 			if err := web.Call(ctx, tc.op, admin, "", tc.args, nil); err != nil {
