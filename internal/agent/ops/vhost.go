@@ -74,6 +74,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerTempNames(r, store, h)
 	registerLogRotation(r, store)
 	registerMailRelay(r, store, h)
+	registerMailPorts(r, store, h)
 	registerMailSwitch(r, store)
 	registerMailLog(r, store, h)
 	registerMailBlocked(r, store)

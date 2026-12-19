@@ -40,3 +40,19 @@ func TestMailBlocked(t *testing.T) {
 		t.Errorf("the other site's total = %d", total)
 	}
 }
+
+func TestSitesMailPorts(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	if on, err := s.SitesMailPorts(ctx); err != nil || !on {
+		t.Errorf("default = %v, %v; want on", on, err)
+	}
+	for _, want := range []bool{false, true, false} {
+		if err := s.SetSitesMailPorts(ctx, want); err != nil {
+			t.Fatal(err)
+		}
+		if on, err := s.SitesMailPorts(ctx); err != nil || on != want {
+			t.Errorf("after setting %v: %v, %v", want, on, err)
+		}
+	}
+}

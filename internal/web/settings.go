@@ -16,6 +16,7 @@ func (s *Server) settingsRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/settings/logs", Perm: PermSettings, Handler: s.setLogRotation})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/settings/mail", Perm: PermSettings, Handler: s.setMailRelay})
 	rt.Handle(Route{Method: "POST", Pattern: "/admin/settings/mail/test", Perm: PermSettings, Handler: s.testMailRelay})
+	rt.Handle(Route{Method: "POST", Pattern: "/admin/settings/mailports", Perm: PermSettings, Handler: s.setMailPorts})
 }
 
 // SettingsData is what the server settings page shows: the temporary domain, empty when none
@@ -26,6 +27,8 @@ type SettingsData struct {
 	TempSites   []ops.VhostView
 	LogRotation ops.LogRotationView
 	MailRelay   ops.MailRelayView
+	// MailPorts is whether sites may use outside mail services; nil when it could not be read.
+	MailPorts *ops.MailPortsView
 	// MaxKeepDays and MaxRotateMB bound the log rotation fields.
 	MaxKeepDays, MaxRotateMB int
 }
@@ -37,6 +40,12 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.adminRead(w, r, "mail.relay.get", struct{}{}, &d.MailRelay) {
 		return
+	}
+	var ports ops.MailPortsView
+	if err := s.adminCall(r, "mail.ports.get", struct{}{}, &ports); err != nil {
+		s.log.Error("reading the outside mail services setting failed", "err", err)
+	} else {
+		d.MailPorts = &ports
 	}
 	var temp ops.TempDomainView
 	if !s.adminRead(w, r, "tempdomain.get", struct{}{}, &temp) {
@@ -53,6 +62,12 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, http.StatusOK, "settings.html", Page{Title: "Settings", Data: d})
+}
+
+// setMailPorts lets sites reach outside mail services or not; the agent applies it as a job,
+// since changing the SELinux boolean takes some seconds.
+func (s *Server) setMailPorts(w http.ResponseWriter, r *http.Request) {
+	s.adminJob(w, r, "mail.ports.set", ops.MailPortsArgs{Enabled: r.PostFormValue("enabled") == "on"}, "/admin/settings")
 }
 
 func (s *Server) setTempDomain(w http.ResponseWriter, r *http.Request) {
