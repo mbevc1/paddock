@@ -118,7 +118,7 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 		h.logger().Error("reconcile: firewall rules", "err", err)
 		res.Errors = append(res.Errors, problem("firewall rules", err))
 	}
-	if err := reconcileSendmail(ctx, h, &res); err != nil {
+	if err := reconcileSendmail(ctx, store, h, &res); err != nil {
 		h.logger().Error("reconcile: SELinux mail ports", "err", err)
 		res.Errors = append(res.Errors, problem("SELinux mail ports", err))
 	}

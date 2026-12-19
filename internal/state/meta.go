@@ -97,3 +97,27 @@ func (s *Store) SetDiskAlerts(ctx context.Context, levels map[string]int) error 
 		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, metaDiskAlerts, string(v))
 	return err
 }
+
+const metaSitesMailPorts = "sites_mail_ports"
+
+// SitesMailPorts reports whether sites' PHP may reach outside mail services, on until an admin
+// turns it off.
+func (s *Store) SitesMailPorts(ctx context.Context) (bool, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM agent_meta WHERE key = ?`, metaSitesMailPorts).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return v != "off", err
+}
+
+// SetSitesMailPorts records whether sites' PHP may reach outside mail services.
+func (s *Store) SetSitesMailPorts(ctx context.Context, on bool) error {
+	v := "off"
+	if on {
+		v = "on"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO agent_meta (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, metaSitesMailPorts, v)
+	return err
+}

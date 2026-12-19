@@ -58,4 +58,18 @@
   {{end}}
   {{end}}
 </section>
+{{with $d.MailPorts}}<section>
+  <h2>Outside mail services{{if .Enabled}} <span class="badge active">on</span>{{else}} <span class="badge">off</span>{{end}}</h2>
+  <p>On, sites' PHP may connect to outside mail services on ports 465 and 587, such as a WordPress SMTP plugin signed in to Gmail or Microsoft 365; that mail skips the mail gateway's checks, limits and log. Off, sites send only with <code>mail()</code> through the gateway, and plugins using an outside service fail. Port 25 stays closed to sites either way. This applies to every site, and a change takes a few seconds.</p>
+  {{if not .SELinux}}<p class="muted">This server has no SELinux, so nothing stops sites' PHP from reaching mail ports, and the switch has no effect.</p>
+  {{else if ne .Enabled .Current}}<p class="error">SELinux's <code>httpd_can_sendmail</code> is {{if .Current}}on{{else}}off{{end}}, not as set. Change the switch to set it again, or wait for the agent's next reconcile.</p>{{end}}
+  {{if $.Can "server.settings"}}
+  <form method="post" action="/admin/settings/mailports" class="inline"{{if .Enabled}} data-confirm="Stop sites from using outside mail services? Sites whose plugins send through one fail until they use mail()."{{end}}>
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="enabled" value="{{if .Enabled}}off{{else}}on{{end}}">
+    {{if not $.Unlocked}}<input name="totp" inputmode="numeric" pattern="[0-9]{6}" placeholder="Authenticator code" autocomplete="one-time-code" aria-label="Your authenticator code">{{end}}
+    {{if .Enabled}}<button type="submit" class="warn">Turn off</button>{{else}}<button type="submit" class="go">Turn on</button>{{end}}
+  </form>
+  {{end}}
+</section>{{end}}
 {{end}}
