@@ -369,6 +369,17 @@ type OwnerData struct {
 	GrantsRead bool
 }
 
+// Collaborators counts the owner's users besides its primary user.
+func (d OwnerData) Collaborators() int {
+	n := 0
+	for _, u := range d.Users {
+		if !u.Primary {
+			n++
+		}
+	}
+	return n
+}
+
 // Granted reports whether a collaborator has a vhost.
 func (d OwnerData) Granted(userID int64, vhostID string) bool { return d.Grants[userID][vhostID] }
 
@@ -655,6 +666,7 @@ func formLimits(r *http.Request) (ops.LimitsArgs, error) {
 		"max_access_accounts": &l.MaxAccessAccounts, "memory_max_mb": &l.MemoryMaxMB, "cpu_quota_pct": &l.CPUQuotaPct,
 		"tasks_max": &l.TasksMax, "pm_max_children": &l.PMMaxChildren, "max_user_connections": &l.MaxUserConnections,
 		"max_cron_jobs": &l.MaxCronJobs, "max_mail_per_hour": &l.MaxMailPerHour, "max_mail_per_day": &l.MaxMailPerDay,
+		"max_collaborators": &l.MaxCollaborators,
 	}
 	for field, dst := range ints {
 		v := strings.TrimSpace(r.PostFormValue(field))

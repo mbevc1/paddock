@@ -23,6 +23,15 @@ type UserAccess struct {
 	Disabled bool
 }
 
+// CountCollaborators returns how many users an owner has besides its primary user, disabled
+// ones included.
+func (s *Store) CountCollaborators(ctx context.Context, ownerID int64) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM owner_users u JOIN owners o ON o.id = u.owner_id
+		WHERE u.owner_id = ? AND u.user_id IS NOT o.primary_user_id`, ownerID).Scan(&n)
+	return n, err
+}
+
 // SyncOwnerUsers replaces the agent's copy of an owner's users. A user no longer listed loses
 // their grants and the SSH keys they added.
 func (s *Store) SyncOwnerUsers(ctx context.Context, ownerID, primary int64, users []OwnerUser) error {

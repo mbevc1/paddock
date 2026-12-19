@@ -144,6 +144,8 @@ Usernames are never derived from domains.
 | `pm_max_children` | per vhost FPM pool | 10 |
 | `max_user_connections` | per DB user | 20 |
 | `max_cron_jobs` | cron jobs across all vhosts | 5 |
+| `max_mail_per_hour`, `max_mail_per_day` | messages the owner's sites send through the mail gateway | 100, 500 |
+| `max_collaborators` | users besides the owner's primary user, disabled ones included | 3 |
 
 ## 6. Filesystem layout
 
@@ -1104,7 +1106,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
 - [ ] **T2.6 Invitations.** Single-use, 72 h, link identities on first login.
 - [ ] **T2.6a Owner-managed collaborators.** The owner's primary user (§11.1) invites collaborators (T2.6), grants and takes back their vhosts, and disables, enables and removes them from the owner's Users page, as admins do on the owner page. Each change needs a fresh password and TOTP code, tells the owner's other users, and is audited. Collaborators and any other user of the owner cannot manage users.
     - Depends on: T2.6 invitations, and the collaborator grants and agent checks of T3.2's slices 1 and 2.
-    - Open: the per-owner collaborator limit (T3.2), which matters once owners add users themselves.
+    - Done (T3.2): the per-owner collaborator limit, `max_collaborators`, which owners adding users themselves must keep to as admins do.
     - Acceptance: a primary user invites a collaborator and grants one vhost; the collaborator sees only that vhost; a collaborator's attempt to manage users is refused by the agent as well as hidden by the panel; each change appears in the audit log and in the other users' notifications.
 - [ ] **T2.7 API tokens.** Scoped, hashed, expiring; step-up on creation.
 - [ ] **T2.8 Outbound notifications.** SMTP relay and webhook forwarding, password reset by email.
@@ -1197,7 +1199,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done (slice 1): every user but the primary one is a collaborator, existing extra users included. The agent keeps a copy of each owner's users (`owner_users`, `owners.primary_user_id`, synced by `owner.users.sync`) and grants (`collaborator_grants`). Each owner operation states a collaborator rule (`agent.Collab`) and the dispatcher applies it: per-vhost operations need a grant for the vhost they name, and look missing otherwise; `vhost.list`, `cert.summary` and `backup.summary` leave out vhosts not granted; owner-wide operations (vhost create and delete, the owner's SFTP account and library, owner settings, the access account's password) are refused; `job.get` shows a collaborator only their own jobs. phpMyAdmin sign-on is per vhost, so it follows the grants. On a granted vhost a collaborator adds and removes only their own SSH keys (`ssh_keys.added_by`): their keys leave `authorized_keys` while they are disabled and are deleted when they are removed or lose the vhost. A vhost export carries no collaborator keys. Until the panel first syncs an owner, its users keep full rights. Admins grant vhosts per collaborator on the owner page.
     - Done (slice 2): the panel shows collaborators only what they can use. A permission for the owner-wide pages and actions (`owner.account`: creating and deleting vhosts, a vhost's SFTP account and password, the library switch, the owner's SFTP page) is one collaborators lack, so those routes answer 404 and their controls are hidden. On a granted vhost a collaborator adds SSH keys and removes only their own; their dashboard skips the owner's limits and totals and shows their one site directly when they have one.
     - Done: a change that drops a line from a vhost's or an owner account's `authorized_keys` (a collaborator disabled, removed or losing the vhost, any key removed, or reconcile taking out a key added by hand) ends that account's SSH sessions, since sshd checks keys only at login. Every session on the account runs as its one UID, so all of them end and the others log in again.
-    - Open: a per-owner collaborator limit among the owner limits (§5), enforced by the agent once grants live in `state.db`; its default is undecided. Owners managing their own collaborators is T2.6a.
+    - Done: `max_collaborators` among the owner limits (§5), default 3 (migration 33). `owner.user.create` refuses a user beyond it with `limit_exceeded`, counting the users besides the primary one in the agent's copy, disabled ones included; lowering it leaves existing users alone. The owner page shows the count against the limit, and the owner and default limits forms and `paddock owner-defaults` set it.
 - [ ] **T3.3 Egress rules.** Per-vhost nftables `meta skuid` allowlists and mail port blocks.
     - Done under T2.8b: port 25 is refused to every vhost and owner account UID.
 - [ ] **T3.4 SELinux module for Paddock.** Confine agent and web instead of `unconfined_service_t`.

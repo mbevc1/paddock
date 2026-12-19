@@ -36,6 +36,7 @@ type LimitsArgs struct {
 	MaxCronJobs        *int      `json:"max_cron_jobs,omitempty"`
 	MaxMailPerHour     *int      `json:"max_mail_per_hour,omitempty"`
 	MaxMailPerDay      *int      `json:"max_mail_per_day,omitempty"`
+	MaxCollaborators   *int      `json:"max_collaborators,omitempty"`
 }
 
 // OwnerCreateArgs are the arguments of owner.create.
@@ -133,6 +134,7 @@ func (a LimitsArgs) apply(base state.Limits) (state.Limits, error) {
 		{"max_cron_jobs", a.MaxCronJobs, &out.MaxCronJobs, 0, maxCount},
 		{"max_mail_per_hour", a.MaxMailPerHour, &out.MaxMailPerHour, 0, maxCount},
 		{"max_mail_per_day", a.MaxMailPerDay, &out.MaxMailPerDay, 0, maxCount},
+		{"max_collaborators", a.MaxCollaborators, &out.MaxCollaborators, 0, maxCount},
 		{"memory_max_mb", a.MemoryMaxMB, &out.MemoryMaxMB, 1, maxMemoryMB},
 		{"cpu_quota_pct", a.CPUQuotaPct, &out.CPUQuotaPct, 1, maxCPUQuotaPct},
 		{"tasks_max", a.TasksMax, &out.TasksMax, 1, maxTasks},
@@ -335,8 +337,21 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		if err := validate.Username(args.Username); err != nil {
 			return nil, api.Errorf(api.CodeInvalidArgument, "%v", err)
 		}
-		_, err = store.GetOwner(ctx, args.OwnerID)
-		return nil, err
+		if _, err := store.GetOwner(ctx, args.OwnerID); err != nil {
+			return nil, err
+		}
+		limits, err := store.GetLimits(ctx, args.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		n, err := store.CountCollaborators(ctx, args.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		if n >= limits.MaxCollaborators {
+			return nil, &state.LimitError{Resource: state.ResourceCollaborators, Limit: limits.MaxCollaborators}
+		}
+		return nil, nil
 	}})
 	r.Register(agent.Op{Name: "owner.mfa.require", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerMFARequireArgs](c)

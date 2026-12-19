@@ -15,7 +15,7 @@ func TestOwnerDefaultArg(t *testing.T) {
 		name, value string
 		ok          bool
 	}{
-		{"max_vhosts", "3", true}, {"disk_mb", "5120", true}, {"max_mail_per_hour", "40", true}, {"max_mail_per_day", "0", true}, {"php_versions", "8.3,8.4", true}, {"php_versions", "all", true},
+		{"max_vhosts", "3", true}, {"disk_mb", "5120", true}, {"max_mail_per_hour", "40", true}, {"max_mail_per_day", "0", true}, {"max_collaborators", "5", true}, {"php_versions", "8.3,8.4", true}, {"php_versions", "all", true},
 		{"max_vhosts", "x", false}, {"max_vhosts", "-1", false}, {"bogus", "1", false}, {"php_versions", "", false},
 	} {
 		_, err := ownerDefaultArg(tc.name, tc.value)
@@ -35,7 +35,8 @@ func TestOwnerDefaultArg(t *testing.T) {
 
 func TestOwnerDefaultsCommand(t *testing.T) {
 	view := ops.LimitsView{MaxVhosts: 1, DiskMB: 10240, MaxDatabases: 1, MaxDBUsers: 1, MaxAccessAccounts: 1, MemoryMaxMB: 2048,
-		CPUQuotaPct: 200, TasksMax: 512, PMMaxChildren: 10, MaxUserConnections: 20, MaxCronJobs: 5, MaxMailPerHour: 100, MaxMailPerDay: 500}
+		CPUQuotaPct: 200, TasksMax: 512, PMMaxChildren: 10, MaxUserConnections: 20, MaxCronJobs: 5, MaxMailPerHour: 100, MaxMailPerDay: 500,
+		MaxCollaborators: 3}
 	var sent ops.LimitsArgs
 	socket := serveOps(t,
 		agent.Op{Name: "owner.defaults.get", Class: agent.ClassAdmin, Root: true, Handler: func(context.Context, *agent.Call) (any, error) { return view, nil }},
@@ -50,7 +51,8 @@ func TestOwnerDefaultsCommand(t *testing.T) {
 	)
 	code, out, errOut := runCLI(t, "owner-defaults", "-socket", socket)
 	if code != 0 || !strings.Contains(out, "max_vhosts            1\n") || !strings.Contains(out, "php_versions          all installed\n") ||
-		!strings.Contains(out, "max_mail_per_hour     100\n") || !strings.Contains(out, "max_mail_per_day      500\n") {
+		!strings.Contains(out, "max_mail_per_hour     100\n") || !strings.Contains(out, "max_mail_per_day      500\n") ||
+		!strings.Contains(out, "max_collaborators     3\n") {
 		t.Errorf("listing: code %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	code, out, errOut = runCLI(t, "owner-defaults", "set", "max_vhosts", "3", "-socket", socket)

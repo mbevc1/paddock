@@ -193,3 +193,64 @@ func TestCollaboratorSeesOnlyTheirJobs(t *testing.T) {
 		t.Errorf("the primary user cannot see their own job: %v", err)
 	}
 }
+
+func TestOwnerUserCreateKeepsToTheCollaboratorLimit(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	web := e.client(webUID)
+	admin := adminSession(t, e, web)
+	one := 1
+	var created OwnerCreated
+	if err := web.Call(ctx, "owner.create", admin, "", OwnerCreateArgs{Name: "Acme Ltd", Limits: LimitsArgs{MaxCollaborators: &one}}, &created); err != nil {
+		t.Fatal(err)
+	}
+	id := created.OwnerID
+	create := func(name string) error {
+		t.Helper()
+		return web.Call(ctx, "owner.user.create", admin, "", OwnerUserCreateArgs{OwnerID: id, Username: name}, nil)
+	}
+	sync := func(ids ...int64) {
+		t.Helper()
+		users := make([]state.OwnerUser, len(ids))
+		for i, uid := range ids {
+			users[i] = state.OwnerUser{ID: uid}
+		}
+		if err := e.store.SyncOwnerUsers(ctx, id, ids[0], users); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sync(10)
+	if err := create("bob"); err != nil {
+		t.Errorf("a first collaborator within the limit: %v", err)
+	}
+	sync(10, 11)
+	err := create("carol")
+	wantCode(t, err, api.CodeLimitExceeded)
+	if err == nil || !strings.Contains(err.Error(), "collaborator limit reached (1)") {
+		t.Errorf("refusal = %v", err)
+	}
+
+	l, err := e.store.GetLimits(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.MaxCollaborators = 2
+	if err := e.store.SetLimits(ctx, id, l); err != nil {
+		t.Fatal(err)
+	}
+	if err := create("carol"); err != nil {
+		t.Errorf("a collaborator after the limit was raised: %v", err)
+	}
+
+	var view OwnerView
+	if err := web.Call(ctx, "owner.get", admin, "", OwnerIDArgs{OwnerID: id}, &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Limits.MaxCollaborators != 2 {
+		t.Errorf("owner.get collaborator limit = %d, want 2", view.Limits.MaxCollaborators)
+	}
+	for _, bad := range []int{-1, maxCount + 1} {
+		wantCode(t, web.Call(ctx, "owner.limits.set", admin, "", OwnerLimitsArgs{OwnerID: id, Limits: LimitsArgs{MaxCollaborators: &bad}}, nil), api.CodeInvalidArgument)
+	}
+}

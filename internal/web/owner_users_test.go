@@ -20,7 +20,7 @@ func ownerUsersHarness(t *testing.T, disabled bool) (*harness, *browser, map[str
 	t.Helper()
 	h, admin := adminOverviewHarness(t)
 	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
-		return ops.OwnerView{ID: 3, Name: "Acme Ltd", Disabled: disabled}, nil
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd", Disabled: disabled, Limits: ops.LimitsView{MaxCollaborators: 3}}, nil
 	})
 	calls := map[string][]string{}
 	for _, op := range []string{"owner.user.create", "owner.user.remove", "owner.user.disable", "owner.user.enable", "owner.user.primary"} {
@@ -131,7 +131,8 @@ func TestAdminDisablesAndRemovesOneOwnerUser(t *testing.T) {
 	for _, want := range []string{user(bob, "disable"), user(bob, "remove"), user(alice, "disable")} {
 		wantBody(t, page, `action="`+want+`"`)
 	}
-	wantBody(t, page, `<button type="submit" class="warn small">Disable</button>`)
+	wantBody(t, page, `<button type="submit" class="warn small">Disable</button>`,
+		`<p class="muted">1 of 3 collaborators, the limit set under <a href="#limits">Limits</a>.</p>`, `<h2 id="limits">Limits</h2>`)
 
 	wantRedirect(t, admin.do("POST", user(bob, "disable"), url.Values{}), "/admin/owners/3?flash=")
 	if got, _ := h.store.GetUser(ctx, bob.ID); !got.UserDisabled || !got.Disabled {
