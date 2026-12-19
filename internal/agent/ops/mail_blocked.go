@@ -143,7 +143,43 @@ func ReadMailBlocked(ctx context.Context, store *state.Store, h *Host) error {
 	if cursor == after && len(rows) == 0 {
 		return nil
 	}
-	return store.AddMailBlocked(ctx, rows, cursor, h.now().AddDate(0, 0, -mailBlockedDays))
+	if err := store.AddMailBlocked(ctx, rows, cursor, h.now().AddDate(0, 0, -mailBlockedDays)); err != nil {
+		return err
+	}
+	return alertOwnerAccounts(ctx, store, h, rows)
+}
+
+// alertOwnerAccounts tells admins, once a day per account, about an owner account's attempt.
+// Its SFTP-only login cannot open such a connection, so one means its SSH settings were widened
+// or something runs as it that should not.
+func alertOwnerAccounts(ctx context.Context, store *state.Store, h *Host, rows []state.MailBlocked) error {
+	done := map[int]bool{}
+	for _, r := range rows {
+		if r.UID <= validate.OwnerUIDBase || done[r.UID] {
+			continue
+		}
+		done[r.UID] = true
+		id := int64(r.UID - validate.OwnerUIDBase)
+		account, _, err := validate.OwnerAccount(id)
+		if err != nil {
+			continue
+		}
+		if o, err := store.GetOwner(ctx, id); err == nil {
+			account += " (" + o.Name + ")"
+		}
+		msg := "owner account " + account + " tried to reach a mail server on port 25 directly, and the firewall refused it. " +
+			"An SFTP-only account cannot do this, so check its SSH settings and what runs as it."
+		seen, err := store.EventRecorded(ctx, state.EventMailOwnerBlocked, msg, h.now().Add(-24*time.Hour))
+		if err != nil {
+			return err
+		}
+		if !seen {
+			if _, err := store.AppendEvent(ctx, state.Event{Time: h.now(), Kind: state.EventMailOwnerBlocked, Message: msg}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // readKernelBlocked runs journalctl for the firewall's lines after cursor, or the newest ones
