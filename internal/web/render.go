@@ -126,9 +126,11 @@ var funcs = template.FuncMap{
 		return VhostOwnerCell{ID: v.OwnerID, Name: t.OwnerNames[v.OwnerID]}
 	},
 	"vhostMailCell": func(t VhostTable, v ops.VhostView) MailCell {
-		return MailCell{ID: v.ID, On: v.MailEnabled, Redirect: v.Redirect != nil, Counts: t.Mail[v.ID]}
+		return MailCell{ID: v.ID, On: v.MailEnabled, External: v.ExternalMail, Redirect: v.Redirect != nil, Counts: t.Mail[v.ID]}
 	},
-	"healthMailCell": func(h HealthRow) MailCell { return MailCell{ID: h.ID, On: h.MailEnabled, Counts: h.Mail} },
+	"healthMailCell": func(h HealthRow) MailCell {
+		return MailCell{ID: h.ID, On: h.MailEnabled, External: h.ExternalMail, Counts: h.Mail}
+	},
 	"backupHover": func(at time.Time, plan string, covering []string) BackupHover {
 		return BackupHover{At: at, Plan: plan, Covering: covering}
 	},

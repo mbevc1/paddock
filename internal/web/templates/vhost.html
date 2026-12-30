@@ -122,7 +122,8 @@
   </form>{{end}}</div>
   {{if and $p.Data.MailEditable $p.Data.NoRelay}}<p class="muted">No mail relay is set, so messages wait until one is set on the <a href="/admin/settings">Settings page</a>.</p>{{end}}
   {{if $v.DirectMailBlocked}}<p>The firewall refuses this site's own connections to outside mail services (ports 465 and 587){{if not $p.Data.MailEditable}}; an admin blocked them{{end}}.</p>
-  {{else if $p.Data.MailEditable}}<p class="muted">The site may also connect to outside mail services itself (ports 465 and 587) while the <a href="/admin/settings">Settings page</a> allows sites to.</p>{{end}}
+  {{else if not $v.ExternalMail}}<p>Sites on this server cannot connect to outside mail services themselves{{if $p.Data.MailEditable}}; the <a href="/admin/settings">Settings page</a> has the switch{{end}}.</p>
+  {{else if $p.Data.MailEditable}}<p class="muted">The site may also connect to outside mail services itself (ports 465 and 587).</p>{{end}}
   {{if and $p.Data.MailEditable ($p.Can "server.settings")}}
   <form method="post" action="/vhosts/{{$v.ID}}/mail/direct" class="inline"{{if not $v.DirectMailBlocked}} data-confirm="Block {{$v.Primary}} from outside mail services? Plugins that send through one fail; mail() is not affected."{{end}}>
     <input type="hidden" name="csrf" value="{{$p.CSRF}}">

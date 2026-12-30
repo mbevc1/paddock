@@ -89,9 +89,9 @@ func TestVhostMailSwitch(t *testing.T) {
 }
 
 func TestVhostDirectMailSwitch(t *testing.T) {
-	blocked := false
+	blocked, external := false, true
 	detail := func(*api.Actor, string, json.RawMessage) (any, error) {
-		return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com", DirectMailBlocked: blocked},
+		return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com", DirectMailBlocked: blocked, ExternalMail: external && !blocked},
 			Databases: []string{}, DBUsers: []ops.DBUserView{}}, nil
 	}
 	var asked []ops.VhostDirectMailArgs
@@ -111,7 +111,13 @@ func TestVhostDirectMailSwitch(t *testing.T) {
 	if body := owner.do("GET", "/vhosts/v00006", nil).Body.String(); strings.Contains(body, form) || strings.Contains(body, refused) {
 		t.Error("an owner is offered the switch, or told of a block that is not there")
 	}
-	blocked = true
+	const serverOff = "Sites on this server cannot connect to outside mail services themselves"
+	if strings.Contains(owner.do("GET", "/vhosts/v00006", nil).Body.String(), serverOff) {
+		t.Error("the page says outside mail is off for the server while it is on")
+	}
+	external = false
+	wantBody(t, owner.do("GET", "/vhosts/v00006", nil).Body.String(), serverOff+".</p>")
+	external, blocked = true, true
 	wantBody(t, owner.do("GET", "/vhosts/v00006", nil).Body.String(), refused+"; an admin blocked them.")
 	owner.do("POST", "/vhosts/v00006/mail/direct", url.Values{"direct": {"allow"}})
 	if len(asked) != 0 {
@@ -128,6 +134,8 @@ func TestVhostDirectMailSwitch(t *testing.T) {
 	wantBody(t, admin.do("GET", "/vhosts/v00006", nil).Body.String(), form, `name="direct" value="block" class="secondary danger small">Block outside mail</button>`)
 	blocked = true
 	wantBody(t, admin.do("GET", "/vhosts/v00006", nil).Body.String(), refused+".", `name="direct" value="allow" class="secondary small">Allow outside mail</button>`)
+	external, blocked = false, false
+	wantBody(t, admin.do("GET", "/vhosts/v00006", nil).Body.String(), serverOff+`; the <a href="/admin/settings">Settings page</a> has the switch.</p>`)
 	for _, v := range []string{"block", "allow"} {
 		wantRedirect(t, admin.do("POST", "/vhosts/v00006/mail/direct", url.Values{"direct": {v}}), "/vhosts/v00006?flash=")
 	}

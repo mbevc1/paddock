@@ -83,6 +83,30 @@ func TestOnlyAnAdminBlocksASitesDirectMail(t *testing.T) {
 	check("allowed again", false)
 }
 
+func TestExternalMailFollowsTheBlockAndTheServerSetting(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	admin := adminSession(t, e, web)
+	for _, tt := range []struct{ blocked, server, want bool }{
+		{false, true, true}, {true, true, false}, {false, false, false}, {true, false, false},
+	} {
+		if err := e.store.SetVhostDirectMailBlocked(ctx, 1, tt.blocked); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.store.SetSitesMailPorts(ctx, tt.server); err != nil {
+			t.Fatal(err)
+		}
+		var list []VhostView
+		if err := web.Call(ctx, "vhost.list", owner, "", VhostListArgs{}, &list); err != nil || len(list) != 1 || list[0].ExternalMail != tt.want {
+			t.Errorf("%+v: vhost.list = %+v, %v", tt, list, err)
+		}
+		var health []VhostHealth
+		if err := web.Call(ctx, "server.health", admin, "", struct{}{}, &health); err != nil || len(health) != 1 || health[0].ExternalMail != tt.want {
+			t.Errorf("%+v: server.health = %+v, %v", tt, health, err)
+		}
+	}
+}
+
 func TestARedirectHasNoMailSwitch(t *testing.T) {
 	ctx := context.Background()
 	e, web, _, _, _ := redirectVhost(t)
