@@ -287,4 +287,5 @@ ul.items > li > details.sites { flex-basis: 100%; margin: 0; }
 details.sites > summary { margin: .25rem 0; }
 details.sites table.sites { margin: .25rem 0 .5rem; }
 table.sites th:first-child, table.sites td:first-child { width: 2rem; }
-table.sites label { cursor: pointer; }
+/* Inline, not the form label's grid, which stacks the parts of a domain and its ID. */
+table.sites label { display: inline; font-size: inherit; color: var(--fg); cursor: pointer; }
