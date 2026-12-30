@@ -118,7 +118,7 @@ func (s *Server) Serve(ctx context.Context, l *net.UnixListener) error {
 	var conns sync.WaitGroup
 	defer func() {
 		conns.Wait()
-		s.jobs.Wait()
+		s.WaitJobs()
 	}()
 	for {
 		conn, err := l.AcceptUnix()
@@ -131,6 +131,9 @@ func (s *Server) Serve(ctx context.Context, l *net.UnixListener) error {
 		conns.Go(func() { s.ServeConn(ctx, conn) })
 	}
 }
+
+// WaitJobs waits for running jobs to finish. Call it once no connection can start another.
+func (s *Server) WaitJobs() { s.jobs.Wait() }
 
 // ServeConn answers requests on one connection until it closes or ctx ends.
 func (s *Server) ServeConn(ctx context.Context, conn *net.UnixConn) {
