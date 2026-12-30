@@ -30,7 +30,9 @@ func mailTile(v ops.MailSummaryView) *MailTile {
 type MailCell struct {
 	ID           string
 	On, Redirect bool
-	Counts       *mailgw.SiteSummary
+	// External says the site may connect to outside mail services itself.
+	External bool
+	Counts   *mailgw.SiteSummary
 }
 
 // mailCounts returns each visible site's mail counts by vhost ID; nil when they could not be read.

@@ -36,6 +36,9 @@ type VhostView struct {
 	MailEnabled bool `json:"mail_enabled,omitempty"`
 	// DirectMailBlocked says the firewall refuses the site's own connections to mail services.
 	DirectMailBlocked bool `json:"direct_mail_blocked,omitempty"`
+	// ExternalMail says the site may connect to outside mail services itself: neither the
+	// server-wide setting nor a block on the site stops it.
+	ExternalMail bool `json:"external_mail,omitempty"`
 }
 
 // DBServerCheck is what an admin needs to do to the database server: UpgradeNeeded means its
@@ -189,6 +192,10 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 	if r := sv.Redirect; r != nil {
 		v.Redirect = &RedirectView{URL: r.URL, Code: r.Code, KeepPath: r.KeepPath}
 		v.Storage = sv.Storage
+	} else if !sv.DirectMailBlocked {
+		if v.ExternalMail, err = store.SitesMailPorts(ctx); err != nil {
+			return VhostView{}, err
+		}
 	}
 	for _, d := range domains {
 		if d.Primary {
