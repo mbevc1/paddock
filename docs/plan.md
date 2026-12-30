@@ -411,7 +411,7 @@ For every vhost user: `systemctl mask user@<uid>.service`, and a `user-<uid>.sli
 
 ### 7.6 Firewall and kernel
 
-`/etc/paddock/nftables.conf`, which the agent writes at each reconcile (so at its first start after an upgrade too), checks with `nft -c -f`, and loads with `systemctl reload-or-restart paddock-nft.service` (oneshot, `After=firewalld.service`, skipped until the file exists), putting the previous file back if either step fails. Sites and owner accounts send mail only through the gateway's socket, so their connections to port 25 are refused, and logged with the UID that tried at most six times a minute:
+`/etc/paddock/nftables.conf`, which the agent writes at each reconcile (so at its first start after an upgrade too), checks with `nft -c -f`, and loads with `systemctl reload-or-restart paddock-nft.service` (oneshot, `After=firewalld.service`, skipped until the file exists), putting the previous file back if either step fails. Sites and owner accounts send mail only through the gateway's socket, so their connections to port 25 are refused, and logged with the UID that tried at most six times a minute. The connections sites open to outside mail services on 465 and 587 are counted per UID and port in the set `mail_out`; loading the rules resets it:
 
 ```
 # Written by the Paddock agent; edits here are overwritten.
@@ -421,12 +421,20 @@ table inet paddock
 delete table inet paddock
 
 table inet paddock {
+    set mail_out {
+        typeof meta skuid . tcp dport
+        size 65535
+        flags dynamic
+        counter
+    }
     chain output {
         type filter hook output priority 0; policy accept;
         ip daddr 127.64.0.0/16 tcp dport 81 meta skuid != "apache" reject
         ip daddr 127.0.0.1 tcp dport 81 meta skuid != "root" reject
         meta skuid { 1000000001-1000065535, 1000100001-1000199999 } tcp dport 25 limit rate 6/minute burst 10 packets log prefix "paddock-smtp-blocked: " flags skuid
         meta skuid { 1000000001-1000065535, 1000100001-1000199999 } tcp dport 25 counter reject with tcp reset
+        # Counts each connection once, when it is answered; the mark tells it is counted.
+        meta skuid 1000000001-1000065535 tcp dport { 465, 587 } ct state established ct mark and 0x40000000 == 0 ct mark set ct mark or 0x40000000 add @mail_out { meta skuid . tcp dport }
     }
 }
 ```
@@ -1136,6 +1144,7 @@ Throwaway shell scripts in `poc/`, run as root on a disposable AlmaLinux 9.4+ VM
     - Done: fixes found on the way. A relay that cannot be reached, secured or logged in to (`mailer.ErrRelay`) no longer fails messages as if they were refused: they wait, and the pass stops at the first such error. A failed QUIT after the relay accepted a message no longer sends it again.
     - Done: slice 4, the port block. The agent writes Paddock's firewall rules at each reconcile, so at its first start after an upgrade, checks them with `nft -c` and loads them through `paddock-nft.service`, which bootstrap no longer installs; it puts the previous file back if either step fails. Every vhost and owner account UID is refused on port 25 with a TCP reset, counted, and logged as `paddock-smtp-blocked:` with the UID at most six times a minute. Ports 465 and 587 stay open to the firewall, so a site may use an outside mail service with its own login; SELinux kept them shut to PHP in `httpd_t` until the agent turned on `httpd_can_sendmail` (below); per-site egress rules are T3.3.
     - Checked on the VM (0.51.0): the agent loaded the rules at its first start after the upgrade, with no bootstrap rerun; a vhost user's connection to a mail server on port 25 was refused at once and logged with its UID and counted, while root still reached the server, so the provider does not block port 25 and the rule is what stops sites. A name with IPv6 addresses also fails over IPv6, which has no route on that server.
+    - Done: the site's Mail log page counts the connections its code opened to outside mail servers itself on 465 and 587, today (UTC) and in the last 30 days. Only connections can be counted: they are encrypted, and one can carry many messages. The firewall counts a connection once, when it is answered, since a refused or unanswered one retries, and marks it in conntrack (bit `0x40000000`). Every minute the agent reads the set with `nft -j` and adds what each counter grew by to `mail_direct` (migration 35); a counter lower than at the last read was reset when the rules were loaded, so a reload loses at most the minute before and the minute after it. `vhost.mail.direct` serves a site's counts to its owner and the collaborators granted it.
     - Done: the site's Mail log page shows its blocked direct connections in their own section above the messages: when, to which mail server, and on which port, newest 20 of those kept. Every minute the agent reads the firewall's new `paddock-smtp-blocked` kernel log lines (`journalctl _TRANSPORT=kernel --grep` from a stored cursor, the newest 1000 when there is none or it cannot be sought to) and stores those of vhost and owner account UIDs in `mail_blocked` (migration 34) for 30 days, a line read twice stored once; `vhost.mail.blocked` serves a site's to its owner and the collaborators granted it. The page says the firewall logs at most six a minute, so there may have been more. An owner account's attempt, which its SFTP-only login cannot make, raises a `mail_owner_blocked` event for admins only, once a day per account; the Status page and dashboard do not show attempts yet.
     - Done: sites may reach outside mail services. RHEL leaves `httpd_can_sendmail` off, so SELinux denied PHP (`httpd_t`) every connection to `smtp_port_t` (25, 465, 587), and only the gateway could send, which a site's PHPMailer showed on the VM as "Permission denied" to port 587. An admin switch on the Settings page, Outside mail services, on by default, decides it: the agent stores it and sets the boolean to match at each reconcile and on a change (`mail.ports.set`, a job), with `setsebool -P` only when the two differ; Paddock's firewall still refuses 25 either way. This lets any site send around the gateway's limits and log through an outside service with its own login; to revisit with per-site egress rules (T3.3).
 - [ ] **T2.9 Package signing.** Signing key held outside GitHub or in a protected `release` environment with required reviewers; `rpmsign --addsign` for RPMs, detached signature for `repodata/repomd.xml` and `SHA256SUMS`; public key `RPM-GPG-KEY-paddock` on Pages with its fingerprint in `README.md` and pinned in `bootstrap.sh`; repo file switched to `gpgcheck=1`, `repo_gpgcheck=1`. Existing servers switch when `bootstrap.sh` is rerun.

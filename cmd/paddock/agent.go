@@ -86,6 +86,7 @@ func runAgent(ctx context.Context, args []string, _, stderr io.Writer) error {
 	go ops.LogRotateLoop(ctx, store, host, ops.LogRotateInterval, log)
 	go ops.MailAlertLoop(ctx, store, host, ops.MailAlertInterval, log)
 	go ops.MailBlockedLoop(ctx, store, host, ops.MailBlockedInterval, log)
+	go ops.MailDirectLoop(ctx, store, host, ops.MailDirectInterval, log)
 
 	l, err := agent.Listen(*socket, gid)
 	if err != nil {

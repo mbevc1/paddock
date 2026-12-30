@@ -19,6 +19,9 @@ type MailLogData struct {
 	Rows   []MailLogRow
 	// Blocked is the site's refused connections to port 25; nil when they could not be read.
 	Blocked *ops.MailBlockedView
+	// Direct is the site's own connections to outside mail servers; nil when they could not be
+	// read.
+	Direct *ops.MailDirectView
 }
 
 // MailLogRow is one message; Script drops the uid PHP puts before the file name.
@@ -42,6 +45,12 @@ func (s *Server) mailLogPage(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("reading blocked mail connections failed", "vhost", d.Vhost.ID, "err", err)
 	} else {
 		d.Blocked = &blocked
+	}
+	var direct ops.MailDirectView
+	if err := s.agentCall(r, "vhost.mail.direct", ops.VhostIDArgs{VhostID: d.Vhost.ID}, &direct); err != nil {
+		s.log.Error("reading direct mail connections failed", "vhost", d.Vhost.ID, "err", err)
+	} else {
+		d.Direct = &direct
 	}
 	requested, _ := strconv.Atoi(q.Get("page"))
 	requested = max(requested, 1)
