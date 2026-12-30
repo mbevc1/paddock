@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
@@ -14,7 +15,13 @@ type VhostMailArgs struct {
 	Enabled bool   `json:"enabled"`
 }
 
-func registerMailSwitch(r *agent.Registry, store *state.Store) {
+// VhostDirectMailArgs are the arguments of vhost.mail.direct.set.
+type VhostDirectMailArgs struct {
+	VhostID string `json:"vhost_id"`
+	Blocked bool   `json:"blocked"`
+}
+
+func registerMailSwitch(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "vhost.mail.set", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[VhostMailArgs](c)
 		if err != nil {
@@ -29,5 +36,27 @@ func registerMailSwitch(r *agent.Registry, store *state.Store) {
 			return nil, err
 		}
 		return VhostResult{VhostID: sv.ID}, store.SetVhostMail(ctx, sv.N, args.Enabled)
+	}})
+	r.Register(agent.Op{Name: "vhost.mail.direct.set", Class: agent.ClassOwner, Collab: agent.CollabSite, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[VhostDirectMailArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		if c.Actor == nil || c.Actor.Role != api.RoleAdmin {
+			return nil, api.Errorf(api.CodeForbidden, "only an admin blocks a site's direct mail")
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		sv, err := loadSite(ctx, store, c.Actor, args.VhostID)
+		if err != nil {
+			return nil, err
+		}
+		if err := store.SetVhostDirectMailBlocked(ctx, sv.N, args.Blocked); err != nil {
+			return nil, err
+		}
+		if err := reconcileFirewall(ctx, store, h, &ReconcileResult{}); err != nil {
+			return nil, errors.Join(err, store.SetVhostDirectMailBlocked(ctx, sv.N, sv.DirectMailBlocked))
+		}
+		return VhostResult{VhostID: sv.ID}, nil
 	}})
 }

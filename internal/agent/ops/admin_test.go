@@ -106,6 +106,7 @@ func (e *env) client(uid uint32) *agent.Client {
 		cancel()
 		_ = client.Close()
 		<-done
+		srv.WaitJobs()
 	})
 	return agent.NewClient(client)
 }

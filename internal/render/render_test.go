@@ -189,7 +189,7 @@ func TestMatchesSpecification(t *testing.T) {
 		"fpm":           string(files["fpm"].Data),
 		"front-acme":    string(files["front-acme"].Data),
 		"mount-jail":    string(files["mount-jail"].Data),
-		"nftables":      string(NFTables().Data),
+		"nftables":      string(NFTables([]int{6, 22}).Data),
 	}
 	for name, path := range map[string]string{
 		"panel-http": "etc/httpd/conf.d/paddock-01-panel.conf",

@@ -60,6 +60,7 @@ func (s *Server) ownerRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/storage/off", Perm: PermAccount, StepUp: true, Handler: s.setStorage(false)})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/https-redirect", Perm: PermVhosts, Handler: s.setHTTPSRedirect})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/mail", Perm: PermSettings, Handler: s.setVhostMail})
+	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/mail/direct", Perm: PermSettings, Handler: s.setVhostDirectMail})
 	rt.Handle(Route{Method: "GET", Pattern: "/vhosts/{id}/mail", Perm: PermVhosts, Handler: s.mailLogPage})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/delete", Perm: PermAccount, StepUp: true, Handler: s.deleteVhost})
 	rt.Handle(Route{Method: "POST", Pattern: "/vhosts/{id}/disable", Perm: PermVhosts, Handler: s.disableVhost})
@@ -928,6 +929,31 @@ func (s *Server) setVhostMail(w http.ResponseWriter, r *http.Request) {
 	flash := "Mail is off: the site's mail() fails, and messages it queued are not sent."
 	if on {
 		flash = "Mail is on: the site's mail() sends through the relay."
+	}
+	redirectFlash(w, r, vhostPath(r), flash)
+}
+
+func (s *Server) setVhostDirectMail(w http.ResponseWriter, r *http.Request) {
+	if !phpLimitsEditable(identityFrom(r)) {
+		redirectError(w, r, vhostPath(r), "Only an admin blocks a site's connections to outside mail services.")
+		return
+	}
+	var blocked bool
+	switch r.PostFormValue("direct") {
+	case "block":
+		blocked = true
+	case "allow":
+	default:
+		redirectError(w, r, vhostPath(r), "Choose whether to block or allow outside mail services.")
+		return
+	}
+	if err := s.adminCall(r, "vhost.mail.direct.set", ops.VhostDirectMailArgs{VhostID: r.PathValue("id"), Blocked: blocked}, nil); err != nil {
+		s.agentFailed(w, r, vhostPath(r), err)
+		return
+	}
+	flash := "The firewall no longer blocks the site's connections to outside mail services."
+	if blocked {
+		flash = "Blocked: the firewall refuses the site's connections to outside mail services."
 	}
 	redirectFlash(w, r, vhostPath(r), flash)
 }

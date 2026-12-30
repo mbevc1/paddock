@@ -69,9 +69,11 @@ func (a *inProcessAgent) serve(call func(*agent.Client) error) error {
 		return c
 	}
 	server, client := conn(fds[0]).(*net.UnixConn), conn(fds[1])
+	srv := a.srv()
+	a.t.Cleanup(srv.WaitJobs)
 	done := make(chan struct{})
 	go func() {
-		a.srv().ServeConn(context.Background(), server)
+		srv.ServeConn(context.Background(), server)
 		close(done)
 	}()
 	defer func() {

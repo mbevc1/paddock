@@ -8,7 +8,7 @@
 <p class="muted">Messages this site's PHP sent with <code>mail()</code>, newest first. Sent and failed messages are kept for 30 days.{{if not $v.MailEnabled}} Mail is off for this site, so new messages are refused.{{end}}</p>
 {{with $d.Blocked}}{{if .Total}}<section>
   <h2>Blocked direct connections</h2>
-  <p class="muted">This site's code tried to reach a mail server on port 25 directly instead of using <code>mail()</code>, and the firewall refused it: {{.Total}} in the last {{.Days}} days{{if gt .Total (len .Attempts)}}, the newest {{len .Attempts}} below{{end}}. The firewall logs at most six such attempts a minute across the server, so there may have been more.</p>
+  <p class="muted">This site's code tried to reach a mail server directly instead of using <code>mail()</code>, and the firewall refused it: {{.Total}} in the last {{.Days}} days{{if gt .Total (len .Attempts)}}, the newest {{len .Attempts}} below{{end}}. The firewall logs at most six such attempts a minute across the server, so there may have been more.</p>
   <table>
     <thead><tr><th>When</th><th>Mail server</th><th>Port</th></tr></thead>
     <tbody>{{range .Attempts}}<tr><td class="nowrap">{{time .At}}</td><td><code>{{.Address}}</code></td><td>{{.Port}}</td></tr>{{end}}</tbody>

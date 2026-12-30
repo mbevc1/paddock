@@ -2,9 +2,13 @@ package ops
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mbevc1/paddock/internal/api"
+	"github.com/mbevc1/paddock/internal/render"
 )
 
 func TestOnlyAnAdminSwitchesASitesMail(t *testing.T) {
@@ -41,11 +45,50 @@ func TestOnlyAnAdminSwitchesASitesMail(t *testing.T) {
 	}
 }
 
+func TestOnlyAnAdminBlocksASitesDirectMail(t *testing.T) {
+	ctx := context.Background()
+	e, web, owner, _ := activeVhost(t)
+	block := VhostDirectMailArgs{VhostID: "v00001", Blocked: true}
+	wantCode(t, web.Call(ctx, "vhost.mail.direct.set", owner, "", block, nil), api.CodeForbidden)
+	admin := adminSession(t, e, web)
+	check := func(step string, blocked bool) {
+		t.Helper()
+		var d VhostDetail
+		if err := web.Call(ctx, "vhost.get", owner, "", VhostIDArgs{VhostID: "v00001"}, &d); err != nil || d.DirectMailBlocked != blocked {
+			t.Errorf("%s: direct_mail_blocked = %v, %v; want %v", step, d.DirectMailBlocked, err, blocked)
+		}
+		rules, _ := os.ReadFile(filepath.Join(e.root, render.NFTablesPath))
+		if got := strings.Contains(string(rules), "meta skuid { 1000000001 } tcp dport { 465, 587 } jump"); got != blocked {
+			t.Errorf("%s: the firewall refuses the site: %v, want %v", step, got, blocked)
+		}
+	}
+	reload := "/usr/bin/systemctl reload-or-restart paddock-nft.service"
+	mark := len(e.run.Calls())
+	if err := web.Call(ctx, "vhost.mail.direct.set", admin, "", block, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("blocked", true)
+	if calls := e.run.Calls()[mark:]; len(calls) == 0 || strings.Join(calls[len(calls)-1].Argv, " ") != reload {
+		t.Error("the rules were not loaded")
+	}
+
+	e.run.On("/usr/sbin/nft", "-c").Fail("syntax error").Times(1)
+	if err := web.Call(ctx, "vhost.mail.direct.set", admin, "", VhostDirectMailArgs{VhostID: "v00001"}, nil); err == nil {
+		t.Error("rules that fail their check raised no error")
+	}
+	check("after a failed change", true)
+	if err := web.Call(ctx, "vhost.mail.direct.set", admin, "", VhostDirectMailArgs{VhostID: "v00001"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("allowed again", false)
+}
+
 func TestARedirectHasNoMailSwitch(t *testing.T) {
 	ctx := context.Background()
 	e, web, _, _, _ := redirectVhost(t)
 	admin := adminSession(t, e, web)
 	wantCode(t, web.Call(ctx, "vhost.mail.set", admin, "", VhostMailArgs{VhostID: "v00001", Enabled: true}, nil), api.CodeConflict)
+	wantCode(t, web.Call(ctx, "vhost.mail.direct.set", admin, "", VhostDirectMailArgs{VhostID: "v00001", Blocked: true}, nil), api.CodeConflict)
 }
 
 func TestOwnerMailLimitsThroughTheAgent(t *testing.T) {
