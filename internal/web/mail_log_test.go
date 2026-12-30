@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -83,5 +84,35 @@ func TestVhostMailLogShowsBlockedConnections(t *testing.T) {
 	})
 	if rec := owner.do("GET", "/vhosts/v00006/mail", nil); rec.Code != 200 || strings.Contains(rec.Body.String(), "Blocked direct connections") {
 		t.Errorf("an unreadable list broke the page: %d", rec.Code)
+	}
+}
+
+func TestVhostMailLogShowsDirectConnections(t *testing.T) {
+	h, owner := vhostBrowser(t)
+	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com"}}, nil
+	})
+	h.agent.on("vhost.mail.log", func(*api.Actor, string, json.RawMessage) (any, error) { return mailgw.LogPage{}, nil })
+	view := ops.MailDirectView{Ports: []ops.MailDirectPort{}, Days: 30}
+	h.agent.on("vhost.mail.direct", func(*api.Actor, string, json.RawMessage) (any, error) { return view, nil })
+	const heading = "<h2>Direct connections</h2>"
+	page := func() string {
+		t.Helper()
+		rec := owner.do("GET", "/vhosts/v00006/mail", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("mail log = %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	if strings.Contains(page(), heading) {
+		t.Error("the section shows with no direct connections")
+	}
+	view.Ports = []ops.MailDirectPort{{Port: 465, Today: 0, Total: 4}, {Port: 587, Today: 12, Total: 340}}
+	wantBody(t, page(), heading, "<th>Last 30 days</th>", "<tr><td>465</td><td>0</td><td>4</td></tr>", "<tr><td>587</td><td>12</td><td>340</td></tr>")
+	h.agent.on("vhost.mail.direct", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return nil, api.Errorf(api.CodeApplyFailed, "state.db busy")
+	})
+	if strings.Contains(page(), heading) {
+		t.Error("the section shows counts that could not be read")
 	}
 }

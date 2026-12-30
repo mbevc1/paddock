@@ -14,6 +14,14 @@
     <tbody>{{range .Attempts}}<tr><td class="nowrap">{{time .At}}</td><td><code>{{.Address}}</code></td><td>{{.Port}}</td></tr>{{end}}</tbody>
   </table>
 </section>{{end}}{{end}}
+{{with $d.Direct}}{{if .Ports}}<section>
+  <h2>Direct connections</h2>
+  <p class="muted">Connections this site's code opened to outside mail servers itself, past <code>mail()</code>. They are encrypted, so what was sent is not known, and one connection can carry many messages.</p>
+  <table>
+    <thead><tr><th>Port</th><th>Today (UTC)</th><th>Last {{.Days}} days</th></tr></thead>
+    <tbody>{{range .Ports}}<tr><td>{{.Port}}</td><td>{{.Today}}</td><td>{{.Total}}</td></tr>{{end}}</tbody>
+  </table>
+</section>{{end}}{{end}}
 <form method="get" action="/vhosts/{{$v.ID}}/mail" class="grid list-filter" role="search" data-filter>
   <label>Status <select name="status"><option value="">Any</option><option value="queued"{{if eq $d.Status "queued"}} selected{{end}}>Waiting</option><option value="sent"{{if eq $d.Status "sent"}} selected{{end}}>Sent</option><option value="failed"{{if eq $d.Status "failed"}} selected{{end}}>Failed</option></select></label>
   <div class="buttons"><button type="submit">Find</button>{{if $d.Pager.Filtered}} <a class="button secondary" href="/vhosts/{{$v.ID}}/mail">Clear</a>{{end}}</div>
