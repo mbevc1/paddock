@@ -126,16 +126,7 @@ func RegisterCollaborators(r *agent.Registry, store *state.Store, h *Host) {
 		if err := checkOwnerID(args.OwnerID); err != nil {
 			return nil, err
 		}
-		grants, err := store.OwnerGrants(ctx, args.OwnerID)
-		if err != nil {
-			return nil, err
-		}
-		out := []UserGrants{}
-		for user, ids := range grants {
-			out = append(out, UserGrants{UserID: user, VhostIDs: ids})
-		}
-		slices.SortFunc(out, func(a, b UserGrants) int { return cmp.Compare(a.UserID, b.UserID) })
-		return out, nil
+		return ownerGrants(ctx, store, args.OwnerID)
 	}})
 	r.Register(agent.Op{Name: "owner.user.grants.set", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerUserGrantsArgs](c)
@@ -145,32 +136,59 @@ func RegisterCollaborators(r *agent.Registry, store *state.Store, h *Host) {
 		if err := checkOwnerUser(ctx, store, args.OwnerUserArgs); err != nil {
 			return nil, err
 		}
-		ns := make([]int, 0, len(args.VhostIDs))
-		for _, id := range args.VhostIDs {
-			n, err := validate.VhostID(id)
-			if err != nil {
-				return nil, invalidArg(err)
-			}
-			ns = append(ns, n)
-		}
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		revoked, err := store.SetGrants(ctx, args.OwnerID, args.UserID, ns)
-		switch {
-		case errors.Is(err, state.ErrNotFound):
-			return nil, api.Errorf(api.CodeNotFound, "%v", err)
-		case errors.Is(err, state.ErrConflict):
-			return nil, api.Errorf(api.CodeConflict, "%v", err)
-		case err != nil:
-			return nil, err
-		}
-		for _, n := range revoked {
-			if err := rewriteVhostKeys(ctx, store, h, n); err != nil {
-				return nil, err
-			}
-		}
-		return nil, nil
+		_, err = setGrants(ctx, store, h, args.OwnerID, args.UserID, args.VhostIDs)
+		return nil, err
 	}})
+}
+
+// setGrants replaces the vhosts a collaborator reaches, rewrites the SSH keys of those taken
+// away, and reports whether anything changed.
+func setGrants(ctx context.Context, store *state.Store, h *Host, ownerID, userID int64, vhostIDs []string) (bool, error) {
+	ns := make([]int, 0, len(vhostIDs))
+	for _, id := range vhostIDs {
+		n, err := validate.VhostID(id)
+		if err != nil {
+			return false, invalidArg(err)
+		}
+		ns = append(ns, n)
+	}
+	slices.Sort(ns)
+	ns = slices.Compact(ns)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	old, err := store.GrantedVhosts(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	revoked, err := store.SetGrants(ctx, ownerID, userID, ns)
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return false, api.Errorf(api.CodeNotFound, "%v", err)
+	case errors.Is(err, state.ErrConflict):
+		return false, api.Errorf(api.CodeConflict, "%v", err)
+	case err != nil:
+		return false, err
+	}
+	for _, n := range revoked {
+		if err := rewriteVhostKeys(ctx, store, h, n); err != nil {
+			return false, err
+		}
+	}
+	return !slices.Equal(old, ns), nil
+}
+
+// ownerGrants returns the vhosts granted to each of an owner's collaborators, by user ID.
+func ownerGrants(ctx context.Context, store *state.Store, ownerID int64) ([]UserGrants, error) {
+	grants, err := store.OwnerGrants(ctx, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	out := []UserGrants{}
+	for user, ids := range grants {
+		out = append(out, UserGrants{UserID: user, VhostIDs: ids})
+	}
+	slices.SortFunc(out, func(a, b UserGrants) int { return cmp.Compare(a.UserID, b.UserID) })
+	return out, nil
 }
 
 // rewriteOwnerKeys renders the authorized_keys file of each of the owner's vhosts with an
