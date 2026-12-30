@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/mbevc1/paddock/internal/render"
+	"github.com/mbevc1/paddock/internal/state"
 )
 
 const (
@@ -13,9 +14,13 @@ const (
 )
 
 // reconcileFirewall writes Paddock's firewall rules and loads them when they changed. Rules
-// that fail nft's check or fail to load are put back as they were.
-func reconcileFirewall(ctx context.Context, h *Host, res *ReconcileResult) error {
-	change, err := h.Files.Write(render.NFTables())
+// that fail nft's check or fail to load are put back as they were. The caller holds h.mu.
+func reconcileFirewall(ctx context.Context, store *state.Store, h *Host, res *ReconcileResult) error {
+	noMail, err := store.DirectMailBlockedVhosts(ctx)
+	if err != nil {
+		return err
+	}
+	change, err := h.Files.Write(render.NFTables(noMail))
 	if err != nil || !change.Changed() {
 		return err
 	}

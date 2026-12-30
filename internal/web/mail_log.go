@@ -17,7 +17,7 @@ type MailLogData struct {
 	Status string
 	Pager  Pager
 	Rows   []MailLogRow
-	// Blocked is the site's refused connections to port 25; nil when they could not be read.
+	// Blocked is the site's refused connections to mail servers; nil when they could not be read.
 	Blocked *ops.MailBlockedView
 	// Direct is the site's own connections to outside mail servers; nil when they could not be
 	// read.

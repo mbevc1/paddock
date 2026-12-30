@@ -58,6 +58,8 @@ type Vhost struct {
 	TempName string
 	// MailEnabled lets a site send mail through the gateway; only an admin turns it on.
 	MailEnabled bool
+	// DirectMailBlocked has the firewall refuse a site's own connections to mail services.
+	DirectMailBlocked bool
 }
 
 // Redirect is where a redirect vhost sends its visitors.
@@ -238,7 +240,8 @@ func (s *Store) Domains(ctx context.Context, n int) ([]Domain, error) {
 }
 
 const vhostColumns = `n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s,
-	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http, storage, temp_name, mail_enabled`
+	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http, storage, temp_name, mail_enabled,
+	direct_mail_blocked`
 
 func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var v Vhost
@@ -248,7 +251,8 @@ func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var keepPath bool
 	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &php, &v.Status, &created,
 		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library,
-		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP, &v.Storage, &tempName, &v.MailEnabled); err != nil {
+		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP, &v.Storage, &tempName, &v.MailEnabled,
+		&v.DirectMailBlocked); err != nil {
 		return Vhost{}, err
 	}
 	v.PHPVersion, v.SuspendedBy, v.TempName = php.String, suspendedBy.String, tempName.String
@@ -358,6 +362,31 @@ func (s *Store) SetVhostAllowHTTP(ctx context.Context, n int, on bool) error {
 func (s *Store) SetVhostMail(ctx context.Context, n int, on bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET mail_enabled = ? WHERE n = ? AND kind = 'site'`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("site %d", n))
+}
+
+// SetVhostDirectMailBlocked records whether the firewall refuses a site's own connections to
+// mail services.
+func (s *Store) SetVhostDirectMailBlocked(ctx context.Context, n int, on bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET direct_mail_blocked = ? WHERE n = ? AND kind = 'site'`, on, n)
+	return affectedOne(res, err, fmt.Sprintf("site %d", n))
+}
+
+// DirectMailBlockedVhosts returns the numbers of the sites whose direct mail is blocked, in order.
+func (s *Store) DirectMailBlockedVhosts(ctx context.Context) ([]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT n FROM vhosts WHERE direct_mail_blocked = 1 ORDER BY n`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
 }
 
 // SetVhostTempName sets a site's temporary name, or clears it when name is empty. A name

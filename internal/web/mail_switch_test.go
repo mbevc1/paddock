@@ -88,6 +88,64 @@ func TestVhostMailSwitch(t *testing.T) {
 	}
 }
 
+func TestVhostDirectMailSwitch(t *testing.T) {
+	blocked := false
+	detail := func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com", DirectMailBlocked: blocked},
+			Databases: []string{}, DBUsers: []ops.DBUserView{}}, nil
+	}
+	var asked []ops.VhostDirectMailArgs
+	record := func(_ *api.Actor, _ string, raw json.RawMessage) (any, error) {
+		var a ops.VhostDirectMailArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		asked = append(asked, a)
+		return ops.VhostResult{VhostID: a.VhostID}, nil
+	}
+	const form, refused = `action="/vhosts/v00006/mail/direct"`, "The firewall refuses this site's own connections to outside mail services (ports 465 and 587)"
+
+	h, owner := vhostBrowser(t)
+	h.agent.on("vhost.get", detail)
+	h.agent.on("vhost.mail.direct.set", record)
+	if body := owner.do("GET", "/vhosts/v00006", nil).Body.String(); strings.Contains(body, form) || strings.Contains(body, refused) {
+		t.Error("an owner is offered the switch, or told of a block that is not there")
+	}
+	blocked = true
+	wantBody(t, owner.do("GET", "/vhosts/v00006", nil).Body.String(), refused+"; an admin blocked them.")
+	owner.do("POST", "/vhosts/v00006/mail/direct", url.Values{"direct": {"allow"}})
+	if len(asked) != 0 {
+		t.Fatalf("an owner's request reached the agent: %+v", asked)
+	}
+
+	blocked = false
+	h, admin := adminOverviewHarness(t)
+	h.agent.on("vhost.get", detail)
+	h.agent.on("vhost.mail.direct.set", record)
+	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
+	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
+	h.agent.on("mail.relay.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.MailRelayView{}, nil })
+	wantBody(t, admin.do("GET", "/vhosts/v00006", nil).Body.String(), form, `name="direct" value="block" class="secondary danger small">Block outside mail</button>`)
+	blocked = true
+	wantBody(t, admin.do("GET", "/vhosts/v00006", nil).Body.String(), refused+".", `name="direct" value="allow" class="secondary small">Allow outside mail</button>`)
+	for _, v := range []string{"block", "allow"} {
+		wantRedirect(t, admin.do("POST", "/vhosts/v00006/mail/direct", url.Values{"direct": {v}}), "/vhosts/v00006?flash=")
+	}
+	wantRedirect(t, admin.do("POST", "/vhosts/v00006/mail/direct", url.Values{}), "/vhosts/v00006?error=")
+	if want := []ops.VhostDirectMailArgs{{VhostID: "v00006", Blocked: true}, {VhostID: "v00006"}}; !slices.Equal(asked, want) {
+		t.Errorf("the agent got %+v, want %+v", asked, want)
+	}
+
+	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) {
+		return ops.OwnerView{ID: 3, Name: "Acme Ltd"}, nil
+	})
+	wantRedirect(t, admin.do("POST", "/admin/owners/3/impersonate", url.Values{"next": {"/vhosts/v00006"}}), "/vhosts/v00006?")
+	wantRedirect(t, admin.do("POST", "/vhosts/v00006/mail/direct", url.Values{"direct": {"allow"}}), "/vhosts/v00006?error=")
+	if len(asked) != 2 {
+		t.Errorf("an admin acting as an owner reached the agent: %+v", asked[2:])
+	}
+}
+
 func TestMailEventsReachTheRightPeople(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

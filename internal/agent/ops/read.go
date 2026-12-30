@@ -34,6 +34,8 @@ type VhostView struct {
 	TempName string `json:"temp_name,omitempty"`
 	// MailEnabled says the site may send mail through the gateway.
 	MailEnabled bool `json:"mail_enabled,omitempty"`
+	// DirectMailBlocked says the firewall refuses the site's own connections to mail services.
+	DirectMailBlocked bool `json:"direct_mail_blocked,omitempty"`
 }
 
 // DBServerCheck is what an admin needs to do to the database server: UpgradeNeeded means its
@@ -183,7 +185,7 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 		return VhostView{}, err
 	}
 	v := VhostView{ID: sv.ID, OwnerID: sv.OwnerID, PHPVersion: sv.PHPVersion, Status: sv.Status, SuspendedBy: sv.SuspendedBy,
-		Aliases: []string{}, CreatedAt: sv.CreatedAt, TempName: sv.TempName, MailEnabled: sv.MailEnabled}
+		Aliases: []string{}, CreatedAt: sv.CreatedAt, TempName: sv.TempName, MailEnabled: sv.MailEnabled, DirectMailBlocked: sv.DirectMailBlocked}
 	if r := sv.Redirect; r != nil {
 		v.Redirect = &RedirectView{URL: r.URL, Code: r.Code, KeepPath: r.KeepPath}
 		v.Storage = sv.Storage

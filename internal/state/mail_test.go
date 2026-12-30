@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -26,12 +27,33 @@ func TestSiteMailIsOffUntilSwitchedOn(t *testing.T) {
 	if got, err := s.GetVhost(ctx, v.N); err != nil || !got.MailEnabled {
 		t.Errorf("after switching on: MailEnabled = %v, %v", got.MailEnabled, err)
 	}
+	blocked := func(want ...int) {
+		t.Helper()
+		if got, err := s.DirectMailBlockedVhosts(ctx); err != nil || !slices.Equal(got, want) {
+			t.Errorf("sites with direct mail blocked = %v, %v; want %v", got, err, want)
+		}
+	}
+	blocked()
+	if err := s.SetVhostDirectMailBlocked(ctx, v.N, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetVhost(ctx, v.N); err != nil || !got.DirectMailBlocked || !got.MailEnabled {
+		t.Errorf("after blocking direct mail: %+v, %v; mail() stays on", got, err)
+	}
+	blocked(v.N)
+	if err := s.SetVhostDirectMailBlocked(ctx, v.N, false); err != nil {
+		t.Fatal(err)
+	}
+	blocked()
 	r, err := s.CreateRedirectVhost(ctx, o.ID, Redirect{URL: "https://a.example.com/", Code: 301}, "b.example.com", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetVhostMail(ctx, r.N, true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("mail on a redirect: %v, want not found", err)
+	}
+	if err := s.SetVhostDirectMailBlocked(ctx, r.N, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("blocking a redirect's direct mail: %v, want not found", err)
 	}
 }
 
