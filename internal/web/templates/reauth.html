@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$d := .Data}}
 <h1>Confirm it is you</h1>
-<p>{{if $d.CodeOnly}}This action needs a code from your authenticator.{{else if $d.TOTP}}This action needs a code from your authenticator, or your password.{{else}}This action needs your password again.{{end}}{{if $d.Action}} It then goes ahead.{{end}}</p>
+<p>{{if $d.CodeOnly}}This action needs a code from your authenticator.{{else if $d.TOTP}}This action needs a code from your authenticator, or your password.{{else}}This action needs your password again.{{end}}{{if $d.Action}} It then goes ahead.{{else if $d.TooLarge}} Your form was too large to keep, so submit it again afterwards.{{end}}</p>
 <form method="post" action="/reauth" class="stack">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="next" value="{{$d.Next}}">

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -78,6 +79,37 @@ func TestStepUpRepeatsTheInterruptedRequest(t *testing.T) {
 	}
 }
 
+// A form repeated without its fields could mean something else, such as no sites ticked.
+func TestStepUpNeverRepeatsPartOfAForm(t *testing.T) {
+	h, b := vhostBrowser(t)
+	h.now = h.now.Add(stepUpWindow + time.Minute)
+	b.header = http.Header{"Referer": {"https://panel.example.com:8443/vhosts/v00006"}}
+	files := func(n int) url.Values {
+		v := url.Values{}
+		for i := range n {
+			v.Add("file", fmt.Sprintf("site-%d.zip", i))
+		}
+		return v
+	}
+	body := b.do("POST", "/vhosts/v00006/files/delete", files(300)).Body.String()
+	if got := hiddenFields(t, body, "/reauth"); len(got["carry.file"]) != 300 || got.Get("action") != "/vhosts/v00006/files/delete" {
+		t.Errorf("the confirm page carries %d of 300 fields to %q", len(got["carry.file"]), got.Get("action"))
+	}
+
+	body = b.do("POST", "/vhosts/v00006/files/delete", files(maxCarriedFields+1)).Body.String()
+	got := hiddenFields(t, body, "/reauth")
+	if got.Get("action") != "" || len(got["carry.file"]) != 0 || got.Get("next") != "/vhosts/v00006" {
+		t.Errorf("the confirm page repeats a form it could not carry: %v", got)
+	}
+	wantBody(t, body, "too large to keep")
+
+	got = url.Values{"action": {"/vhosts/v00006/files/delete"}, "next": {"/vhosts/v00006"}, "password": {ownerPassword}}
+	for i := range maxCarriedFields + 1 {
+		got.Add("carry.file", fmt.Sprintf("site-%d.zip", i))
+	}
+	wantRedirect(t, b.do("POST", "/reauth", got), "/vhosts/v00006")
+}
+
 func TestStepUpLeavesPasswordsBehind(t *testing.T) {
 	h := newHarness(t)
 	h.user("alice", "owner", 3)
@@ -94,7 +126,7 @@ func TestStepUpLeavesPasswordsBehind(t *testing.T) {
 	if confirm.Get("action") != "" || confirm.Get("next") != "/security" {
 		t.Errorf("the confirm page repeats a secret form: %v", confirm)
 	}
-	if fields := formFields(url.Values{"admin_password": {"x"}, "csrf": {"y"}, "totp": {"123456"}, "file": {"a.zip"}},
+	if fields, _ := formFields(url.Values{"admin_password": {"x"}, "csrf": {"y"}, "totp": {"123456"}, "file": {"a.zip"}},
 		func(k string) (string, bool) { return k, true }); len(fields) != 1 || fields[0].Name != "file" {
 		t.Errorf("carried %v", fields)
 	}

@@ -13,7 +13,7 @@ const carryPrefix = "carry."
 
 // Bounds on the form a check carries; a larger one is not carried, and the user submits it again.
 const (
-	maxCarriedFields = 64
+	maxCarriedFields = 1024
 	maxCarriedBytes  = 64 << 10
 )
 
@@ -26,6 +26,8 @@ type StepUpData struct {
 	Next   string
 	Action string
 	Fields []FormField
+	// TooLarge is whether the interrupted form was too large to carry.
+	TooLarge bool
 	// TOTP offers a code from the user's authenticator in place of the password.
 	TOTP bool
 	// CodeOnly asks an admin for the code alone: an admin's authenticator is enough.
@@ -39,9 +41,9 @@ func carriedField(name string) bool {
 	return name != csrfField && name != "totp" && !strings.Contains(lower, "password")
 }
 
-// formFields returns the fields of form that the confirm page carries, or nil when there are
+// formFields returns the fields of form that the confirm page carries, and false when there are
 // too many or they are too large.
-func formFields(form map[string][]string, name func(string) (string, bool)) []FormField {
+func formFields(form map[string][]string, name func(string) (string, bool)) ([]FormField, bool) {
 	var out []FormField
 	size := 0
 	keys := make([]string, 0, len(form))
@@ -60,9 +62,20 @@ func formFields(form map[string][]string, name func(string) (string, bool)) []Fo
 		}
 	}
 	if len(out) > maxCarriedFields || size > maxCarriedBytes {
-		return nil
+		return nil, false
 	}
-	return out
+	return out, true
+}
+
+// carry makes the page repeat a request to action with the fields of form, or nothing at all
+// when it cannot carry them: a form without its fields could ask for something else.
+func (d *StepUpData) carry(action string, form map[string][]string, name func(string) (string, bool)) {
+	fields, ok := formFields(form, name)
+	if !ok {
+		d.TooLarge = true
+		return
+	}
+	d.Action, d.Fields = action, fields
 }
 
 func hasTOTP(u store.User) bool { return u.Role == store.RoleAdmin || u.TOTPSecret != nil }
@@ -74,8 +87,7 @@ func (s *Server) askStepUp(w http.ResponseWriter, r *http.Request, secret bool) 
 	u := identityFrom(r).User
 	d := StepUpData{Next: localReferer(r), TOTP: hasTOTP(u), CodeOnly: u.Role == store.RoleAdmin}
 	if !secret {
-		d.Action = safeNext(r.URL.Path)
-		d.Fields = formFields(r.PostForm, func(k string) (string, bool) { return k, true })
+		d.carry(safeNext(r.URL.Path), r.PostForm, func(k string) (string, bool) { return k, true })
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, r, http.StatusOK, "reauth.html", Page{Title: "Confirm it is you", Data: d})
@@ -85,8 +97,7 @@ func (s *Server) askStepUp(w http.ResponseWriter, r *http.Request, secret bool) 
 func stepUpFromForm(r *http.Request, u store.User) StepUpData {
 	d := StepUpData{Next: safeNext(r.PostFormValue("next")), TOTP: hasTOTP(u), CodeOnly: u.Role == store.RoleAdmin}
 	if a := r.PostFormValue("action"); a != "" && safeNext(a) == a {
-		d.Action = a
-		d.Fields = formFields(r.PostForm, func(k string) (string, bool) { return strings.CutPrefix(k, carryPrefix) })
+		d.carry(a, r.PostForm, func(k string) (string, bool) { return strings.CutPrefix(k, carryPrefix) })
 	}
 	return d
 }
