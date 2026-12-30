@@ -410,7 +410,7 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 
 	registerOwnerAccounts(r, store, h)
 	registerOwnerLibraries(r, store, h)
-	registerOwnerUsers(r, store)
+	registerOwnerUsers(r, store, h)
 
 	r.Register(agent.Op{Name: "owner.limits.set", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerLimitsArgs](c)

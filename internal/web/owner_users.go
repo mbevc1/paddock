@@ -324,6 +324,55 @@ func (s *Server) syncAll(ctx context.Context) error {
 	return s.agent.Call(ctx, "owner.users.sync", nil, "", args, nil)
 }
 
+// siteGrants holds the vhost IDs granted to each collaborator, by user ID.
+type siteGrants map[int64]map[string]bool
+
+func newSiteGrants(grants []ops.UserGrants) siteGrants {
+	g := siteGrants{}
+	for _, u := range grants {
+		g[u.UserID] = map[string]bool{}
+		for _, id := range u.VhostIDs {
+			g[u.UserID][id] = true
+		}
+	}
+	return g
+}
+
+// UserSites is the form that sets which of an owner's vhosts a collaborator reaches.
+type UserSites struct {
+	Action, CSRF string
+	UserID       int64
+	Vhosts       []ops.VhostView
+	Granted      map[string]bool
+}
+
+func userSites(p Page, action string, userID int64, vhosts []ops.VhostView, grants siteGrants) UserSites {
+	return UserSites{Action: action, CSRF: p.CSRF(), UserID: userID, Vhosts: vhosts, Granted: grants[userID]}
+}
+
+// Count is how many of the owner's vhosts the collaborator reaches.
+func (u UserSites) Count() int {
+	n := 0
+	for _, v := range u.Vhosts {
+		if u.Granted[v.ID] {
+			n++
+		}
+	}
+	return n
+}
+
+// tickedSites reads the vhost IDs ticked in a UserSites form; on failure it has answered.
+func tickedSites(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return nil, false
+	}
+	if ids := r.PostForm["vhost"]; ids != nil {
+		return ids, true
+	}
+	return []string{}, true
+}
+
 // setUserSites grants a collaborator the owner's vhosts ticked on the owner page.
 func (s *Server) setUserSites(w http.ResponseWriter, r *http.Request) {
 	oid, u, ok := s.ownerUser(w, r)
@@ -334,13 +383,9 @@ func (s *Server) setUserSites(w http.ResponseWriter, r *http.Request) {
 		redirectError(w, r, ownerPath(oid), u.Username+" is the primary user, who has every site.")
 		return
 	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
+	ids, ok := tickedSites(w, r)
+	if !ok {
 		return
-	}
-	ids := r.PostForm["vhost"]
-	if ids == nil {
-		ids = []string{}
 	}
 	args := ops.OwnerUserGrantsArgs{OwnerUserArgs: ops.OwnerUserArgs{OwnerID: oid, UserID: u.ID, Username: u.Username}, VhostIDs: ids}
 	if err := s.adminCall(r, "owner.user.grants.set", args, nil); err != nil {

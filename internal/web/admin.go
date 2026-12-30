@@ -370,7 +370,7 @@ type OwnerData struct {
 	MFARequired bool
 	// Grants holds the vhost IDs granted to each collaborator, by user ID. GrantsRead is false
 	// when they could not be read, so the page offers no sites form it cannot fill in.
-	Grants     map[int64]map[string]bool
+	Grants     siteGrants
 	GrantsRead bool
 }
 
@@ -379,20 +379,6 @@ func (d OwnerData) Collaborators() int {
 	n := 0
 	for _, u := range d.Users {
 		if !u.Primary {
-			n++
-		}
-	}
-	return n
-}
-
-// Granted reports whether a collaborator has a vhost.
-func (d OwnerData) Granted(userID int64, vhostID string) bool { return d.Grants[userID][vhostID] }
-
-// GrantCount is how many of the owner's vhosts a collaborator has.
-func (d OwnerData) GrantCount(userID int64) int {
-	n := 0
-	for _, v := range d.Vhosts {
-		if d.Grants[userID][v.ID] {
 			n++
 		}
 	}
@@ -450,13 +436,7 @@ func (s *Server) ownerData(w http.ResponseWriter, r *http.Request, oid int64) (O
 		s.log.Error("reading collaborator grants failed", "owner", oid, "err", err)
 	} else {
 		d.GrantsRead = true
-		d.Grants = map[int64]map[string]bool{}
-		for _, g := range grants {
-			d.Grants[g.UserID] = map[string]bool{}
-			for _, id := range g.VhostIDs {
-				d.Grants[g.UserID][id] = true
-			}
-		}
+		d.Grants = newSiteGrants(grants)
 	}
 	d.MFARequired = len(users) > 0
 	for _, u := range users {

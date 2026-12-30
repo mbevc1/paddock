@@ -24,6 +24,11 @@ type OwnUsersData struct {
 	Now                  time.Time
 	LastLogins           map[int64]store.LoginRecord
 	NewInvite            *InviteLink
+	Vhosts               []ops.VhostView
+	// GrantsRead is false when the collaborators' sites could not be read, so the page offers
+	// no form it cannot fill in.
+	Grants     siteGrants
+	GrantsRead bool
 }
 
 func (s *Server) ownUsersRoutes(rt *Router) {
@@ -33,6 +38,7 @@ func (s *Server) ownUsersRoutes(rt *Router) {
 	rt.Handle(Route{Method: "POST", Pattern: "/team/{uid}/disable", Perm: PermUsers, StepUp: true, Handler: s.ownDisable})
 	rt.Handle(Route{Method: "POST", Pattern: "/team/{uid}/enable", Perm: PermUsers, StepUp: true, Handler: s.ownEnable})
 	rt.Handle(Route{Method: "POST", Pattern: "/team/{uid}/remove", Perm: PermUsers, StepUp: true, Handler: s.ownRemove})
+	rt.Handle(Route{Method: "POST", Pattern: "/team/{uid}/sites", Perm: PermUsers, StepUp: true, Handler: s.ownSites})
 }
 
 // ownUsersData reads the caller's owner's users; on failure it has answered the request.
@@ -63,6 +69,16 @@ func (s *Server) ownUsersData(w http.ResponseWriter, r *http.Request) (OwnUsersD
 	if d.LastLogins, err = s.store.LastLogins(ctx); err != nil {
 		s.serverError(w, r, err)
 		return d, false
+	}
+	if err := s.agentCall(r, "vhost.list", ops.VhostListArgs{}, &d.Vhosts); err != nil {
+		s.agentFailed(w, r, "/dashboard", err)
+		return d, false
+	}
+	var grants []ops.UserGrants
+	if err := s.agentCall(r, "owner.users.grants", struct{}{}, &grants); err != nil {
+		s.log.Error("reading collaborator grants failed", "owner", oid, "err", err)
+	} else {
+		d.Grants, d.GrantsRead = newSiteGrants(grants), true
 	}
 	return d, true
 }
@@ -136,7 +152,7 @@ func (s *Server) ownInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("collaborator invited by the primary user", "user", id.User.Username, "owner", oid, "collaborator", username)
-	s.renderOwnUsers(w, r, link, "Invited "+username+".")
+	s.renderOwnUsers(w, r, link, "Invited "+username+". They reach no sites until you choose some below.")
 }
 
 // renderOwnUsers syncs the owner's users to the agent and shows the page with a new link.
@@ -238,6 +254,24 @@ func (s *Server) ownSetDisabled(w http.ResponseWriter, r *http.Request, disabled
 		}
 	}
 	s.syncedTo(w, r, u.OwnerID, usersPath, done)
+}
+
+// ownSites sets the sites a collaborator reaches to the ones ticked.
+func (s *Server) ownSites(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.ownCollaborator(w, r)
+	if !ok {
+		return
+	}
+	ids, ok := tickedSites(w, r)
+	if !ok {
+		return
+	}
+	args := ops.OwnUserSitesArgs{OwnUserArgs: ops.OwnUserArgs{UserID: u.ID, Username: u.Username, By: identityFrom(r).User.Username}, VhostIDs: ids}
+	if err := s.agentCall(r, "owner.users.sites", args, nil); err != nil {
+		s.agentFailed(w, r, usersPath, err)
+		return
+	}
+	redirectFlash(w, r, usersPath, "Sites saved for "+u.Username+".")
 }
 
 // ownRemove deletes a collaborator with their sessions, recovery codes and invitation.

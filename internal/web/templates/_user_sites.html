@@ -1,0 +1,12 @@
+{{define "user-sites"}}{{$s := .}}<details class="sites">
+      <summary>Sites: {{.Count}} of {{len .Vhosts}}</summary>
+      {{if .Vhosts}}<form method="post" action="{{.Action}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <table class="sites">
+        <thead><tr><th><input type="checkbox" data-check-all="vhost" aria-label="Select all sites" hidden></th><th>Site</th><th>Status</th></tr></thead>
+        <tbody>{{range .Vhosts}}<tr><td><input type="checkbox" name="vhost" value="{{.ID}}" id="site-{{$s.UserID}}-{{.ID}}"{{if index $s.Granted .ID}} checked{{end}}></td><td><label for="site-{{$s.UserID}}-{{.ID}}">{{template "domain" .Primary}}</label> <code class="muted id">{{.ID}}</code></td><td>{{with .Status}}<span class="badge {{.}}">{{.}}</span>{{end}}</td></tr>
+        {{end}}</tbody>
+      </table>
+      <button type="submit" class="secondary small">Save sites</button></form>
+      {{else}}<p class="muted">The owner has no sites yet.</p>{{end}}
+    </details>{{end}}

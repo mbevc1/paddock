@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -168,6 +169,124 @@ func TestCollaboratorReachesOnlyGrantedVhosts(t *testing.T) {
 	acting := &api.Actor{UserID: 1, Role: api.RoleOwner, OwnerID: o.OwnerID, ImpersonatedBy: 1}
 	if err := web.Call(ctx, "owner.get", acting, "", OwnerIDArgs{OwnerID: o.OwnerID}, &OwnerView{}); err != nil {
 		t.Errorf("an admin acting as the owner: %v", err)
+	}
+}
+
+// The owner's primary user grants and takes back the owner's vhosts as an admin does.
+func TestPrimaryUserGrantsSites(t *testing.T) {
+	ctx := context.Background()
+	e, web, primary, _ := activeVhost(t)
+	o, err := e.store.GetVhost(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := e.store.CreateOwner(ctx, "Other", state.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := e.store.CreateVhost(ctx, other.ID, "8.3", "other.example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	primaryKey := newSSHKey(t, "primary")
+	if v := runJob(t, web, "access.create", primary, AccessCreateArgs{VhostID: "v00001", Keys: []string{primaryKey}}); v.Status != state.JobSucceeded {
+		t.Fatalf("access.create: %+v", v)
+	}
+	sync := OwnerUsersSyncArgs{Owners: []OwnerUsersSync{{OwnerID: o.OwnerID, Primary: 7, Users: []OwnerUserState{{ID: 7}, {ID: 8}}}}}
+	if err := web.Call(ctx, "owner.users.sync", nil, "", sync, nil); err != nil {
+		t.Fatal(err)
+	}
+	bob := &api.Actor{UserID: 8, Role: api.RoleOwner, OwnerID: o.OwnerID}
+	sites := func(ids ...string) OwnUserSitesArgs {
+		return OwnUserSitesArgs{OwnUserArgs: OwnUserArgs{UserID: 8, Username: "bob", By: "alice"}, VhostIDs: ids}
+	}
+	notices := func() int {
+		t.Helper()
+		events, err := e.store.ListEvents(ctx, 0, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, ev := range events {
+			if ev.Kind == state.EventOwnerUsers && ev.OwnerID == o.OwnerID && ev.Message == "alice changed which sites bob reaches" {
+				n++
+			}
+		}
+		return n
+	}
+	reads := func(want ...string) {
+		t.Helper()
+		var grants []UserGrants
+		if err := web.Call(ctx, "owner.users.grants", primary, "", struct{}{}, &grants); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, g := range grants {
+			if g.UserID != 8 {
+				t.Errorf("grants of user %d", g.UserID)
+			}
+			got = append(got, g.VhostIDs...)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("owner.users.grants = %v, want %v", got, want)
+		}
+	}
+
+	reads()
+	if err := web.Call(ctx, "owner.users.sites", primary, "", sites("v00001"), nil); err != nil {
+		t.Fatal(err)
+	}
+	reads("v00001")
+	if err := web.Call(ctx, "vhost.get", bob, "", VhostIDArgs{VhostID: "v00001"}, &VhostDetail{}); err != nil {
+		t.Errorf("the collaborator cannot read the granted vhost: %v", err)
+	}
+	if n := notices(); n != 1 {
+		t.Errorf("%d notices after a grant, want 1", n)
+	}
+	if err := web.Call(ctx, "owner.users.sites", primary, "", sites("v00001", "v00001"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := notices(); n != 1 {
+		t.Errorf("%d notices after saving the same sites, want 1", n)
+	}
+
+	// Nobody but the primary user in person, and only the owner's own vhosts and collaborators.
+	for _, who := range []*api.Actor{bob, {UserID: 7, Role: api.RoleOwner, OwnerID: o.OwnerID, ImpersonatedBy: 1}, adminSession(t, e, web)} {
+		if err := web.Call(ctx, "owner.users.sites", who, "", sites(), nil); err == nil {
+			t.Errorf("%+v changed a collaborator's sites", who)
+		}
+		if err := web.Call(ctx, "owner.users.grants", who, "", struct{}{}, nil); err == nil {
+			t.Errorf("%+v read the collaborators' sites", who)
+		}
+	}
+	wantCode(t, web.Call(ctx, "owner.users.sites", primary, "", sites(fmt.Sprintf("v%05d", foreign.N)), nil), api.CodeNotFound)
+	wantCode(t, web.Call(ctx, "owner.users.sites", primary, "", sites("v1; id"), nil), api.CodeInvalidArgument)
+	self := OwnUserSitesArgs{OwnUserArgs: OwnUserArgs{UserID: 7, Username: "alice", By: "alice"}, VhostIDs: []string{}}
+	wantCode(t, web.Call(ctx, "owner.users.sites", primary, "", self, nil), api.CodeNotFound)
+	reads("v00001")
+
+	bobKey := newSSHKey(t, "bob")
+	if err := web.Call(ctx, "access.key.add", bob, "", AccessKeyArgs{Account: "v00001", PublicKey: bobKey}, nil); err != nil {
+		t.Fatal(err)
+	}
+	mark := len(e.run.Calls())
+	if err := web.Call(ctx, "owner.users.sites", primary, "", sites(), nil); err != nil {
+		t.Fatal(err)
+	}
+	reads()
+	if got := authorizedKeys(t, e); strings.Contains(got, bobKey) || !strings.Contains(got, primaryKey) {
+		t.Errorf("authorized_keys after taking the vhost back = %q", got)
+	}
+	if !slices.Contains(e.run.Commands()[mark:], "/usr/bin/pkill --uid 1000000001 --exact sshd|sshd-session") {
+		t.Error("taking the vhost back left the collaborator's SSH sessions open")
+	}
+	wantCode(t, web.Call(ctx, "vhost.get", bob, "", VhostIDArgs{VhostID: "v00001"}, nil), api.CodeNotFound)
+	if n := notices(); n != 2 {
+		t.Errorf("%d notices after taking the vhost back, want 2", n)
+	}
+	entries, err := e.store.ListAudit(ctx, 0, 0, 50)
+	if err != nil || !slices.ContainsFunc(entries, func(a state.AuditEntry) bool { return a.Op == "owner.users.sites" && a.Result == "ok" }) {
+		t.Errorf("no audit entry for the change: %v", err)
 	}
 }
 

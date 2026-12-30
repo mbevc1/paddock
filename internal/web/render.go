@@ -113,6 +113,7 @@ var funcs = template.FuncMap{
 	"vhostRow": func(t VhostTable, v ops.VhostView) VhostRow {
 		return VhostRow{Page: t.Page, V: v, Admin: t.Admin, Locked: t.Locked, OwnerDisabled: t.DisabledOwners[v.OwnerID], Next: t.Next}
 	},
+	"userSites":    userSites,
 	"vhostTable":   func(p Page, l VhostList) VhostTable { return VhostTable{Page: p, VhostList: l} },
 	"limitsInputs": func(l ops.LimitsView, php []string) LimitsInputs { return LimitsInputs{Limits: l, PHPVersions: php} },
 	"oneTimePassword": func(title, user, password, note string) OneTimePassword {

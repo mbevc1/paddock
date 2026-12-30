@@ -23,11 +23,18 @@ type OwnUserArgs struct {
 	By       string `json:"by"`
 }
 
+// OwnUserSitesArgs are the arguments of owner.users.sites: all the vhosts the collaborator is
+// to reach.
+type OwnUserSitesArgs struct {
+	OwnUserArgs
+	VhostIDs []string `json:"vhost_ids"`
+}
+
 // registerOwnerUsers adds the operations with which an owner's primary user manages the
 // owner's collaborators. The users live in the panel's web.db, which the panel changes after
 // the agent allows the change; the agent checks the caller, records the change in the audit
 // log, and tells the owner's users.
-func registerOwnerUsers(r *agent.Registry, store *state.Store) {
+func registerOwnerUsers(r *agent.Registry, store *state.Store, h *Host) {
 	r.Register(agent.Op{Name: "owner.users.invite", Class: agent.ClassOwner, Collab: agent.CollabNo, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnInviteArgs](c)
 		if err != nil {
@@ -66,11 +73,49 @@ func registerOwnerUsers(r *agent.Registry, store *state.Store) {
 			return nil, tellOwnerUsers(ctx, store, ownerID, args.By+" "+verb+" "+args.Username)
 		}})
 	}
+	r.Register(agent.Op{Name: "owner.users.grants", Class: agent.ClassOwner, Collab: agent.CollabNo, Read: true, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		ownerID, err := primaryOwner(ctx, store, c.Actor)
+		if err != nil {
+			return nil, err
+		}
+		return ownerGrants(ctx, store, ownerID)
+	}})
+	r.Register(agent.Op{Name: "owner.users.sites", Class: agent.ClassOwner, Collab: agent.CollabNo, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
+		args, err := agent.DecodeArgs[OwnUserSitesArgs](c)
+		if err != nil {
+			return nil, err
+		}
+		ownerID, err := primaryCaller(ctx, store, c.Actor, args.By)
+		if err != nil {
+			return nil, err
+		}
+		if err := ownCollaborator(ctx, store, ownerID, args.OwnUserArgs); err != nil {
+			return nil, err
+		}
+		changed, err := setGrants(ctx, store, h, ownerID, args.UserID, args.VhostIDs)
+		if err != nil || !changed {
+			return nil, err
+		}
+		// Other collaborators read this too, so it names no sites.
+		return nil, tellOwnerUsers(ctx, store, ownerID, args.By+" changed which sites "+args.Username+" reaches")
+	}})
 }
 
-// primaryCaller returns the owner whose enabled primary user is calling, in person: an admin
-// acting as the owner manages its users on the owner page instead.
+// primaryCaller is primaryOwner for a change, which names the caller in the notice.
 func primaryCaller(ctx context.Context, store *state.Store, a *api.Actor, by string) (int64, error) {
+	ownerID, err := primaryOwner(ctx, store, a)
+	if err != nil {
+		return 0, err
+	}
+	if err := validate.Username(by); err != nil {
+		return 0, api.Errorf(api.CodeInvalidArgument, "%v", err)
+	}
+	return ownerID, nil
+}
+
+// primaryOwner returns the owner whose enabled primary user is calling, in person: an admin
+// acting as the owner manages its users on the owner page instead.
+func primaryOwner(ctx context.Context, store *state.Store, a *api.Actor) (int64, error) {
 	refused := api.Errorf(api.CodeForbidden, "only the owner's primary user manages its users")
 	if a == nil || a.Role != api.RoleOwner || a.ImpersonatedBy != 0 {
 		return 0, refused
@@ -81,9 +126,6 @@ func primaryCaller(ctx context.Context, store *state.Store, a *api.Actor, by str
 	}
 	if !acc.Known || !acc.Primary || acc.Disabled {
 		return 0, refused
-	}
-	if err := validate.Username(by); err != nil {
-		return 0, api.Errorf(api.CodeInvalidArgument, "%v", err)
 	}
 	return a.OwnerID, nil
 }
