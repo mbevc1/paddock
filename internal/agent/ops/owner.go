@@ -171,6 +171,23 @@ func checkOwnerID(id int64) error {
 	return nil
 }
 
+// collaboratorRoom fails with *state.LimitError when the owner has all the collaborators its
+// limit allows.
+func collaboratorRoom(ctx context.Context, store *state.Store, ownerID int64) error {
+	limits, err := store.GetLimits(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+	n, err := store.CountCollaborators(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+	if n >= limits.MaxCollaborators {
+		return &state.LimitError{Resource: state.ResourceCollaborators, Limit: limits.MaxCollaborators}
+	}
+	return nil
+}
+
 func checkOwnerUser(ctx context.Context, store *state.Store, a OwnerUserArgs) error {
 	if err := checkOwnerID(a.OwnerID); err != nil {
 		return err
@@ -342,18 +359,7 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 		if _, err := store.GetOwner(ctx, args.OwnerID); err != nil {
 			return nil, err
 		}
-		limits, err := store.GetLimits(ctx, args.OwnerID)
-		if err != nil {
-			return nil, err
-		}
-		n, err := store.CountCollaborators(ctx, args.OwnerID)
-		if err != nil {
-			return nil, err
-		}
-		if n >= limits.MaxCollaborators {
-			return nil, &state.LimitError{Resource: state.ResourceCollaborators, Limit: limits.MaxCollaborators}
-		}
-		return nil, nil
+		return nil, collaboratorRoom(ctx, store, args.OwnerID)
 	}})
 	r.Register(agent.Op{Name: "owner.mfa.require", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerMFARequireArgs](c)
@@ -404,6 +410,7 @@ func RegisterOwners(r *agent.Registry, store *state.Store, h *Host) {
 
 	registerOwnerAccounts(r, store, h)
 	registerOwnerLibraries(r, store, h)
+	registerOwnerUsers(r, store)
 
 	r.Register(agent.Op{Name: "owner.limits.set", Class: agent.ClassAdmin, Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 		args, err := agent.DecodeArgs[OwnerLimitsArgs](c)
