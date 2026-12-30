@@ -79,7 +79,8 @@ Never break these. If a task seems to require breaking one, stop and ask.
 - Commit as the git user configured in the repository. Never set or change the author.
 - Never add `Co-Authored-By` lines, "Generated with" footers, session links, or any other attribution.
 - Follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`, for example `feat(agent): add vhost directory creation`. Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`; the scope names the area changed (`agent`, `web`, `render`, `bootstrap`, `deps`, ...). Mark a breaking change with `!` after the scope and a `BREAKING CHANGE:` footer.
-- Summary in the imperative and lowercase, with the whole subject under 72 characters. The body explains why and names the plan task it advances (`Task T1.4`, no colon: Dependabot capitalizes its commit summaries when every recent commit has a colon followed by a capital letter).
+- Summary in the imperative and lowercase, with the whole subject under 72 characters. The body explains why and names the plan task it advances (`Task T1.4`, no colon; see the Dependabot rule below).
+- Dependabot copies the capitalization of its own latest non-merge commit among the last 100 on `main`. If its pull request says "Bump", lowercase the title and squash merge with a lowercase subject: a merge commit keeps "Bump" on `main` and the next pull request copies it. With no such commit to copy, it capitalizes when every recent conventional commit has a colon followed by a capital letter, so write `Task T1.4`, not `Task: T1.4`.
 - One task per commit where practical.
 
 ## Commands
