@@ -49,12 +49,12 @@ func TestDatabasePagePages(t *testing.T) {
 	}
 	_, b := databaseHarness(t, st, []string{})
 	body := b.do("GET", "/admin/database?page=2", nil).Body.String()
-	if !strings.Contains(body, `<a href="/vhosts/v00051">`) || strings.Contains(body, `<a href="/vhosts/v00050">`) || strings.Contains(body, `<a href="/vhosts/v00101">`) {
+	if !strings.Contains(body, `<a href="/vhosts/v00051?tab=databases">`) || strings.Contains(body, `<a href="/vhosts/v00050?tab=databases">`) || strings.Contains(body, `<a href="/vhosts/v00101?tab=databases">`) {
 		t.Error("page 2 does not hold vhosts 51 to 100")
 	}
 	wantBody(t, body, `<section class="flush" id="vhosts">`, `<nav class="pager" aria-label="Vhost pages">`,
 		`<a class="step" href="/admin/database?page=3#vhosts" rel="next" title="Next">`, `<form method="get" action="/admin/database#vhosts" class="inline page-jump">`)
-	if strings.Contains(b.do("GET", "/admin/database?page=9", nil).Body.String(), `<a href="/vhosts/v00001">`) {
+	if strings.Contains(b.do("GET", "/admin/database?page=9", nil).Body.String(), `<a href="/vhosts/v00001?tab=databases">`) {
 		t.Error("a page past the end does not show the last page")
 	}
 }
@@ -107,7 +107,7 @@ func TestDatabasePageFinds(t *testing.T) {
 	}}
 	_, b := databaseHarness(t, st, []string{})
 	body := b.do("GET", "/admin/database?q=fox", nil).Body.String()
-	if !strings.Contains(body, `<a href="/vhosts/v00002">`) || strings.Contains(body, `<a href="/vhosts/v00001">`) {
+	if !strings.Contains(body, `<a href="/vhosts/v00002?tab=databases">`) || strings.Contains(body, `<a href="/vhosts/v00001?tab=databases">`) {
 		t.Error("the database page's search does not find only Blue Fox's vhost")
 	}
 	wantBody(t, body, `<form method="get" action="/admin/database#vhosts" class="grid list-filter" role="search" data-filter>`,
@@ -160,7 +160,7 @@ func TestDatabasePageFiltersByOwner(t *testing.T) {
 	}}
 	_, b := databaseHarness(t, st, []string{})
 	body := b.do("GET", "/admin/database?owner=4", nil).Body.String()
-	if !strings.Contains(body, `<a href="/vhosts/v00002">`) || strings.Contains(body, `<a href="/vhosts/v00001">`) {
+	if !strings.Contains(body, `<a href="/vhosts/v00002?tab=databases">`) || strings.Contains(body, `<a href="/vhosts/v00001?tab=databases">`) {
 		t.Error("the database page's owner filter does not show only Blue Fox's vhost")
 	}
 	wantBody(t, body, `<option value="4" selected>Blue Fox</option>`, `<option value="3">Acme Ltd</option>`,

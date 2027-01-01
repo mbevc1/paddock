@@ -52,12 +52,12 @@ func TestPHPPageTurnsSQLSrvOn(t *testing.T) {
 
 func TestVhostPageShowsSQLSrv(t *testing.T) {
 	h, b := vhostBrowser(t)
-	if strings.Contains(b.do("GET", "/vhosts/v00006", nil).Body.String(), "pdo_sqlsrv") {
+	if strings.Contains(allTabs(b, "/vhosts/v00006"), "pdo_sqlsrv") {
 		t.Error("a vhost without SQL Server support mentions it")
 	}
 	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com"},
 			Databases: []string{}, DBUsers: []ops.DBUserView{}, SQLSrv: true}, nil
 	})
-	wantBody(t, b.do("GET", "/vhosts/v00006", nil).Body.String(), "<p>SQL Server: PHP 8.4 here has <code>sqlsrv</code> and <code>pdo_sqlsrv</code>")
+	wantBody(t, allTabs(b, "/vhosts/v00006"), "<p>SQL Server: PHP 8.4 here has <code>sqlsrv</code> and <code>pdo_sqlsrv</code>")
 }

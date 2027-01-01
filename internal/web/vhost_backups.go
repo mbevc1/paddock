@@ -24,7 +24,7 @@ type BackupRestoreData struct {
 }
 
 func backupPath(r *http.Request) string {
-	return vhostPath(r) + "/backups/" + url.PathEscape(r.PathValue("backup"))
+	return vhostTabPath(r.PathValue("id"), tabOverview) + "/backups/" + url.PathEscape(r.PathValue("backup"))
 }
 
 func (s *Server) backupRestorePage(w http.ResponseWriter, r *http.Request) {
@@ -65,5 +65,5 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) {
-	s.startJob(w, r, "backup.download", ops.BackupDownloadArgs{VhostID: r.PathValue("id"), Backup: r.PathValue("backup")}, backupPath(r), vhostPath(r))
+	s.startJob(w, r, "backup.download", ops.BackupDownloadArgs{VhostID: r.PathValue("id"), Backup: r.PathValue("backup")}, backupPath(r), vhostTabPath(r.PathValue("id"), tabFiles))
 }

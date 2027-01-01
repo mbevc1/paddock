@@ -37,7 +37,7 @@ func TestCronSection(t *testing.T) {
 		{ID: 2, Schedule: "daily at 03:30", Script: "artisan", Args: []string{"schedule:run", "--quiet"}, Enabled: false, LastRun: last, LastResult: "exit-code", ExitStatus: 255},
 	}
 	h.agent.on("cron.list", func(*api.Actor, string, json.RawMessage) (any, error) { return jobs, nil })
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	for _, want := range []string{
 		`<h2>Cron jobs</h2>`,
 		`<code>public/wp-cron.php</code>`,
@@ -156,7 +156,7 @@ func TestCronEdit(t *testing.T) {
 	h, b := vhostBrowser(t)
 	jobs := []ops.CronJobView{{ID: 2, Schedule: "weekly on Sun at 23:05", Script: "artisan", Args: []string{"schedule:run", "--quiet"}, Enabled: false}}
 	h.agent.on("cron.list", func(*api.Actor, string, json.RawMessage) (any, error) { return jobs, nil })
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `<a class="button secondary small" href="/vhosts/v00006/cron/2/edit">Edit</a>`) {
+	if body := allTabs(b, "/vhosts/v00006"); !strings.Contains(body, `<a class="button secondary small" href="/vhosts/v00006/cron/2/edit">Edit</a>`) {
 		t.Error("the vhost page offers no Edit")
 	}
 
@@ -170,7 +170,7 @@ func TestCronEdit(t *testing.T) {
 		`<input name="at" type="time" value="23:05">`,
 		`<option selected>Sun</option>`,
 		`The job keeps its log and stays paused.`,
-		`<div class="buttons"><button type="submit">Save</button> <a class="button secondary" href="/vhosts/v00006">Back</a></div>`,
+		`<div class="buttons"><button type="submit">Save</button> <a class="button secondary" href="/vhosts/v00006?tab=php">Back</a></div>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("edit page lacks %q", want)

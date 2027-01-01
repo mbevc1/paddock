@@ -46,7 +46,7 @@ func TestVhostSFTPPasswordIsGenerated(t *testing.T) {
 func TestSFTPPasswordIsTypedOrGenerated(t *testing.T) {
 	h, b := vhostBrowser(t)
 	sent := recordPassword(h, "access.password", nil)
-	wantRedirect(t, b.do("POST", "/vhosts/v00006/access/password", url.Values{"password": {"a long enough password"}}), "/vhosts/v00006?flash=")
+	wantRedirect(t, b.do("POST", "/vhosts/v00006/access/password", url.Values{"password": {"a long enough password"}}), "/vhosts/v00006?tab=files&flash=")
 	if *sent != "a long enough password" {
 		t.Errorf("typed password sent as %q", *sent)
 	}
@@ -86,7 +86,7 @@ func TestVhostSFTPAccountWithAGeneratedPassword(t *testing.T) {
 	if shown := shownPassword(t, body, "v00006"); shown != *sent || len(shown) != 20 {
 		t.Errorf("shown %q, sent %q", shown, *sent)
 	}
-	poll := `hx-get="/jobs/` + generatedJob + `?next=/vhosts/v00006&keep=1"`
+	poll := `hx-get="/jobs/` + generatedJob + `?next=/vhosts/v00006?tab=files&keep=1"`
 	wantBody(t, body, poll, `<h1 id="job-title">Working</h1>`)
 	if strings.Count(body, "<h1") != 1 {
 		t.Error("the job page has more than one heading")
@@ -94,11 +94,11 @@ func TestVhostSFTPAccountWithAGeneratedPassword(t *testing.T) {
 
 	status = state.JobSucceeded
 	b.header = http.Header{"Hx-Request": {"true"}}
-	rec = b.do("GET", "/jobs/"+generatedJob+"?next=%2Fvhosts%2Fv00006&keep=1", nil)
+	rec = b.do("GET", "/jobs/"+generatedJob+"?next=/vhosts/v00006?tab=files&keep=1", nil)
 	if rec.Header().Get("HX-Redirect") != "" {
 		t.Errorf("the job page moved on: %q", rec.Header().Get("HX-Redirect"))
 	}
-	wantBody(t, rec.Body.String(), `<a class="button" href="/vhosts/v00006">Continue</a>`, `<h1 id="job-title" hx-swap-oob="true">Done</h1>`)
+	wantBody(t, rec.Body.String(), `<a class="button" href="/vhosts/v00006?tab=files">Continue</a>`, `<h1 id="job-title" hx-swap-oob="true">Done</h1>`)
 	b.header = nil
 	if rec := b.do("GET", "/jobs/"+generatedJob+"?next=%2Fvhosts%2Fv00006", nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("a job page without keep = %d, want a redirect", rec.Code)

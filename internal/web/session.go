@@ -409,6 +409,10 @@ func localReferer(r *http.Request) string {
 	if err != nil || u.Path == "" {
 		return "/"
 	}
+	// Only the tab: a message in the rest of the query would show again.
+	if tab := u.Query().Get("tab"); tab != "" {
+		return safeNext(u.Path + "?tab=" + url.QueryEscape(tab))
+	}
 	return safeNext(u.Path)
 }
 

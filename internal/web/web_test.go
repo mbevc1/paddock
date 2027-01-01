@@ -916,7 +916,7 @@ func TestVhostPageShowsHowToConnect(t *testing.T) {
 	})
 	b := h.browser()
 	b.login("alice", ownerPassword)
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	for _, want := range []string{"sftp v00006@panel.example.com", "scp -r", "v00006@panel.example.com:shop.example.com/public/", "The site is the <code>shop.example.com/</code> folder", "ssh-ed25519", "SHA256:abc123"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("vhost page lacks %q", want)
@@ -1009,7 +1009,7 @@ func TestOwnerDashboardVhostsTileLinksToVhosts(t *testing.T) {
 func vhostPage(t *testing.T) string {
 	t.Helper()
 	_, b := vhostBrowser(t)
-	return b.do("GET", "/vhosts/v00006", nil).Body.String()
+	return allTabs(b, "/vhosts/v00006")
 }
 
 func vhostBrowser(t *testing.T) (*harness, *browser) {
@@ -1306,7 +1306,7 @@ func TestNewPasswordPageKeepsTheConnectionDetails(t *testing.T) {
 	if got := shownPassword(t, body, "v00006"); got != "s3cret-once" {
 		t.Errorf("shown password %q", got)
 	}
-	for _, want := range []string{"s3cret-once", "sftp v00006@panel.example.com", "mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop"} {
+	for _, want := range []string{"s3cret-once", "user <code>v00006</code>", "mysql:unix_socket=/var/lib/mysql/mysql.sock;dbname=v00006_shop"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("new password page lacks %q", want)
 		}
@@ -1634,7 +1634,7 @@ func TestPagesShowTheMariaDBVersion(t *testing.T) {
 	h.agent.on("db.server.version", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.DBServerView{Product: "MariaDB", Version: "10.11.10"}, nil
 	})
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `<h2 class="with-badge">Databases <span class="badge server">MariaDB 10.11.10</span></h2>`) {
+	if body := allTabs(b, "/vhosts/v00006"); !strings.Contains(body, `<h2 class="with-badge">Databases <span class="badge server">MariaDB 10.11.10</span></h2>`) {
 		t.Error("vhost page does not show the MariaDB version")
 	}
 
@@ -1667,7 +1667,7 @@ func TestVhostPageImportsAndExportsDatabases(t *testing.T) {
 	h.agent.on("db.info", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return map[string]ops.DatabaseInfo{"v00006_shop": {SizeBytes: 48 << 10, Tables: 12, Collation: "utf8mb4_unicode_ci", MyISAM: 2, UTF8MB3: 1}}, nil
 	})
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	for _, want := range []string{
 		`action="/vhosts/v00006/databases/shop/export"`,
 		`<h3>Import and export</h3>`,
@@ -1733,7 +1733,7 @@ func TestVhostLogsPage(t *testing.T) {
 		}
 		return ops.VhostLog{Lines: []string{`[error] <script>alert(1)</script>`, "PHP Warning: x"}, Truncated: true}, nil
 	})
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `<a class="button secondary" href="/vhosts/v00006/logs">Logs</a>`) {
+	if body := allTabs(b, "/vhosts/v00006"); !strings.Contains(body, `<a href="/vhosts/v00006/logs">Logs</a>`) {
 		t.Error("vhost page does not link to its logs")
 	}
 	body := b.do("GET", "/vhosts/v00006/logs?log=php&lines=500", nil).Body.String()
@@ -1741,7 +1741,7 @@ func TestVhostLogsPage(t *testing.T) {
 		t.Errorf("asked the agent for %+v", asked)
 	}
 	for _, want := range []string{
-		`<a href="/vhosts">Vhosts</a> <a href="/vhosts/v00006">shop.example.com</a> <span aria-current="page">Logs</span>`,
+		siteTabs("Logs"),
 		`<a href="/vhosts/v00006/logs?log=php&amp;lines=500" aria-current="page">PHP errors</a>`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`,
 		"Showing the last 2 lines.",
@@ -1777,14 +1777,14 @@ func TestVhostPHPSettingsForm(t *testing.T) {
 	h, b := vhostBrowser(t)
 	h.agent.on("vhost.get", detail)
 	h.agent.on("vhost.php.settings", settings)
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	wantBody(t, body, `action="/vhosts/v00006/php"`,
 		`<tr><th>Memory limit</th><td>256 MB</td></tr>`, `<tr><th>Upload size</th><td>32 MB</td></tr>`, `<tr><th>Max execution time</th><td>60 s</td></tr>`,
 		"Only an admin changes these.")
 	if strings.Contains(body, `action="/vhosts/v00006/php/settings"`) {
 		t.Error("an owner is offered the PHP limits form")
 	}
-	wantRedirect(t, b.do("POST", "/vhosts/v00006/php/settings", url.Values{"memory_limit_mb": {"512"}, "upload_max_mb": {"64"}, "max_execution_s": {"120"}}), "/vhosts/v00006?error=")
+	wantRedirect(t, b.do("POST", "/vhosts/v00006/php/settings", url.Values{"memory_limit_mb": {"512"}, "upload_max_mb": {"64"}, "max_execution_s": {"120"}}), "/vhosts/v00006?tab=php&error=")
 	if asked != (ops.VhostPHPSettingsArgs{}) {
 		t.Errorf("an owner's change reached the agent: %+v", asked)
 	}
@@ -1795,7 +1795,7 @@ func TestVhostPHPSettingsForm(t *testing.T) {
 	h.agent.on("vhost.php.settings", settings)
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
 	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
-	body = admin.do("GET", "/vhosts/v00006", nil).Body.String()
+	body = allTabs(admin, "/vhosts/v00006")
 	wantBody(t, body, `action="/vhosts/v00006/php/settings"`,
 		`<input name="memory_limit_mb" type="number" min="32" max="2048" value="256" required>`,
 		`<input name="upload_max_mb" type="number" min="1" max="512" value="32" required>`,
@@ -1819,11 +1819,11 @@ func TestVhostPageSwitchesBackToLetsEncrypt(t *testing.T) {
 	}
 	const form = `action="/vhosts/v00006/cert/acme"`
 	h.agent.on("vhost.get", detail("acme"))
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); strings.Contains(body, form) {
+	if body := allTabs(b, "/vhosts/v00006"); strings.Contains(body, form) {
 		t.Error("a vhost already on Let's Encrypt offers to switch to it")
 	}
 	h.agent.on("vhost.get", detail("upload"))
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	if !strings.Contains(body, form) || !strings.Contains(body, `data-confirm="Switch shop.example.com to Let's Encrypt?`) {
 		t.Errorf("an uploaded certificate has no way back to Let's Encrypt:\n%s", body)
 	}
@@ -1848,7 +1848,7 @@ func TestOwnerDisablesAndEnablesFromTheVhostPage(t *testing.T) {
 			return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: state.VhostStatus(status),
 				SuspendedBy: by, Primary: "shop.example.com"}}, nil
 		})
-		return b.do("GET", "/vhosts/v00006", nil).Body.String()
+		return allTabs(b, "/vhosts/v00006")
 	}
 	if body := page("active", ""); !strings.Contains(body, `action="/vhosts/v00006/disable" class="inline" data-confirm="Disable shop.example.com?`) {
 		t.Error("an active vhost offers no Disable")
@@ -2208,7 +2208,7 @@ func TestRetiredPHPIsOfferedOnlyToVhostsOnIt(t *testing.T) {
 	h, b := vhostBrowser(t)
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4", "8.5"}, nil })
 	h.agent.on("owner.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.OwnerView{ID: 3}, nil })
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	for _, want := range []string{
 		`<p class="banner">PHP 8.4 got its last security fixes on 2028-12-31 and is retired.`,
 		`<select name="php"><option value="8.4" selected>8.4 (retired)</option><option>8.5</option></select>`,
@@ -2222,7 +2222,7 @@ func TestRetiredPHPIsOfferedOnlyToVhostsOnIt(t *testing.T) {
 	}
 
 	retireBy(t, "2026-11-30")
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); strings.Contains(body, "retired") {
+	if body := allTabs(b, "/vhosts/v00006"); strings.Contains(body, "retired") {
 		t.Error("the vhost page mentions retirement with nothing retired")
 	}
 }
@@ -2232,7 +2232,7 @@ func TestVhostPageFiles(t *testing.T) {
 	h.agent.on("files.archives.list", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return []ops.DumpFile{{Name: "site.zip", Size: 5 << 20, ModTime: h.now}}, nil
 	})
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	for _, want := range []string{
 		`<h2>Files</h2>`,
 		`over SFTP into <code>shop.example.com/transfer/</code>`,
@@ -2301,7 +2301,7 @@ func TestCertificatePage(t *testing.T) {
 		return ops.CertLogView{Lines: []string{"[md:error] AH10056: processing shop.example.com: <script>"}}, nil
 	})
 
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	if want := `Let's Encrypt <a class="badge failed" href="/vhosts/v00006/cert" title="Certificate status and log">error</a> <span class="muted">DNS problem: NXDOMAIN looking up A for shop.example.com</span>`; !strings.Contains(body, want) {
 		t.Errorf("vhost page lacks %q", want)
 	}
@@ -2329,14 +2329,14 @@ func TestCertificatePage(t *testing.T) {
 
 func TestSuspendedVhostOffersNoCertificateChanges(t *testing.T) {
 	h, b := vhostBrowser(t)
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `action="/vhosts/v00006/cert"`) {
+	if body := allTabs(b, "/vhosts/v00006"); !strings.Contains(body, `action="/vhosts/v00006/cert"`) {
 		t.Fatal("an active vhost's page lacks the certificate upload")
 	}
 	for by, word := range map[string]string{"owner": "disabled", "admin": "suspended"} {
 		h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 			return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "suspended", SuspendedBy: by, Primary: "shop.example.com"}}, nil
 		})
-		body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+		body := allTabs(b, "/vhosts/v00006")
 		if strings.Contains(body, `action="/vhosts/v00006/cert"`) || strings.Contains(body, `action="/vhosts/v00006/cert/acme"`) {
 			t.Errorf("a vhost suspended by %s offers certificate changes", by)
 		}
@@ -2348,7 +2348,7 @@ func TestSuspendedVhostOffersNoCertificateChanges(t *testing.T) {
 
 func TestVhostPageChangesTheSFTPPassword(t *testing.T) {
 	h, b := vhostBrowser(t)
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	if !strings.Contains(body, `<form method="post" action="/vhosts/v00006/access/password" class="inline">`) ||
 		!strings.Contains(body, `<label>New password (generated if empty) <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>`) {
 		t.Fatal("the vhost page lacks the SFTP password form")

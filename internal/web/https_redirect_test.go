@@ -17,7 +17,7 @@ func TestVhostPageShowsHTTPSRedirect(t *testing.T) {
 			return ops.VhostDetail{VhostView: ops.VhostView{ID: "v00006", OwnerID: 3, PHPVersion: "8.4", Status: "active", Primary: "shop.example.com"},
 				Databases: []string{}, DBUsers: []ops.DBUserView{}, HTTPSRedirect: on}, nil
 		})
-		return b.do("GET", "/vhosts/v00006", nil).Body.String()
+		return allTabs(b, "/vhosts/v00006")
 	}
 	form := `<form method="post" action="/vhosts/v00006/https-redirect" class="inline">`
 	if body := detail(true); !strings.Contains(body, form) || !strings.Contains(body, `<input type="checkbox" name="enabled" checked> HTTPS redirect</label>`) {
@@ -28,7 +28,7 @@ func TestVhostPageShowsHTTPSRedirect(t *testing.T) {
 	}
 
 	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) { return redirectDetail(), nil })
-	if body := b.do("GET", "/vhosts/v00001", nil).Body.String(); strings.Contains(body, "https-redirect") {
+	if body := allTabs(b, "/vhosts/v00001"); strings.Contains(body, "https-redirect") {
 		t.Error("a redirect vhost offers the HTTPS redirect")
 	}
 }

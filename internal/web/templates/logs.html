@@ -1,8 +1,8 @@
 {{define "content"}}
 {{$d := .Data}}{{$v := $d.Vhost}}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <span aria-current="page">Logs</span></nav>
+{{template "vhost-head" .}}
 <div class="page-head">
-  <h1>Logs</h1>
+  <h2>Logs</h2>
   <div class="actions"><button type="button" class="secondary" data-follow-toggle aria-pressed="false" hidden>Follow</button>
     <a class="button secondary" href="/vhosts/{{$v.ID}}/logs?log={{$d.Log}}&amp;lines={{$d.Lines}}">Refresh</a></div>
 </div>

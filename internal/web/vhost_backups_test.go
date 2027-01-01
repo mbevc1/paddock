@@ -29,7 +29,7 @@ func TestVhostPageBackups(t *testing.T) {
 	h, b := vhostBrowser(t)
 	view := backupsView()
 	h.agent.on("backup.vhost", func(*api.Actor, string, json.RawMessage) (any, error) { return view, nil })
-	wantBody(t, b.do("GET", "/vhosts/v00006", nil).Body.String(),
+	wantBody(t, allTabs(b, "/vhosts/v00006"),
 		"Backed up by <strong>nightly</strong> (daily at 03:00, keeps 7).",
 		`<td>2026-12-04 03:02 UTC</td>`,
 		`<th>Holds (size)</th>`,
@@ -40,7 +40,7 @@ func TestVhostPageBackups(t *testing.T) {
 		`<a class="button secondary small" href="/vhosts/v00006/backups/20261204-030000">Restore</a>`,
 	)
 	view = ops.VhostBackupsView{Plans: []ops.BackupCoverView{}, Backups: []ops.VhostBackupView{}}
-	wantBody(t, b.do("GET", "/vhosts/v00006", nil).Body.String(), "No backup plan covers this vhost; ask an admin to add one.", "No backups yet.")
+	wantBody(t, allTabs(b, "/vhosts/v00006"), "No backup plan covers this vhost; ask an admin to add one.", "No backups yet.")
 }
 
 func TestBackupRestorePage(t *testing.T) {
@@ -54,7 +54,7 @@ func TestBackupRestorePage(t *testing.T) {
 		`<select name="database"><option>v00006_shop</option></select>`,
 		"It also holds v00006_old, which the vhost no longer has",
 		`action="/vhosts/v00006/backups/20261204-030000/download"`,
-		`<a class="button secondary" href="/vhosts/v00006">Back</a>`,
+		`<a class="button secondary" href="/vhosts/v00006?tab=backups">Back</a>`,
 	)
 	wantBody(t, b.do("GET", "/vhosts/v00006/backups/20261203-120000", nil).Body.String(),
 		"This backup holds no files.", "This backup holds no dump of a database the vhost has now.")
@@ -76,13 +76,14 @@ func TestRestoreBackupActions(t *testing.T) {
 	for _, tc := range []struct {
 		path string
 		form url.Values
+		tab  string
 	}{
-		{page + "/restore", url.Values{"what": {"files"}, "files": {"all"}}},
-		{page + "/restore", url.Values{"what": {"database"}, "database": {"v00006_shop"}}},
-		{page + "/download", url.Values{}},
+		{page + "/restore", url.Values{"what": {"files"}, "files": {"all"}}, "backups"},
+		{page + "/restore", url.Values{"what": {"database"}, "database": {"v00006_shop"}}, "backups"},
+		{page + "/download", url.Values{}, "files"},
 	} {
 		rec := b.do("POST", tc.path, tc.form)
-		if got := rec.Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next=%2Fvhosts%2Fv00006" {
+		if got := rec.Header().Get("Location"); got != "/jobs/0123456789abcdef0123456789abcdef?next=%2Fvhosts%2Fv00006%3Ftab%3D"+tc.tab {
 			t.Errorf("%s %v went to %q", tc.path, tc.form, got)
 		}
 	}

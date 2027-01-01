@@ -177,17 +177,17 @@ func TestVhostPageSetsTheLibrary(t *testing.T) {
 		})
 	}
 	detail(ops.VhostLibraryView{})
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); !strings.Contains(body, `creating the library on the <a href="/sftp">SFTP page</a>`) ||
+	if body := allTabs(b, "/vhosts/v00006"); !strings.Contains(body, `creating the library on the <a href="/sftp">SFTP page</a>`) ||
 		strings.Contains(body, `action="/vhosts/v00006/library"`) {
 		t.Error("a vhost whose owner has no library does not point to the SFTP page")
 	}
 	detail(ops.VhostLibraryView{Available: true, Path: "/srv/lib/o00003"})
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	if !strings.Contains(body, `<input type="hidden" name="enabled" value="on">`) || !strings.Contains(body, "<code>/srv/lib/o00003/</code>") {
 		t.Error("the vhost page does not offer to turn the library on")
 	}
 	detail(ops.VhostLibraryView{Available: true, Enabled: true, Path: "/srv/lib/o00003"})
-	body = b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body = allTabs(b, "/vhosts/v00006")
 	if !strings.Contains(body, `<input type="hidden" name="enabled" value="off">`) ||
 		!strings.Contains(body, "require '/srv/lib/o00003/vendor/autoload.php';") {
 		t.Error("the vhost page does not show the library in use")

@@ -82,7 +82,7 @@ func TestRedirectVhostPage(t *testing.T) {
 	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) { return redirectDetail(), nil })
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
 	h.agent.on("cert.status", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.CertStatus{Source: "acme"}, nil })
-	body := b.do("GET", "/vhosts/v00001", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00001")
 	for _, want := range []string{
 		`<code>v00001</code> · Redirect 302 · `, `<h2>Redirect</h2>`,
 		`<a href="https://new.example.com/sale?a=1&amp;b=2" rel="noopener noreferrer">https://new.example.com/sale?a=1&amp;b=2</a> with status 302, whatever path they asked for.`,
@@ -151,7 +151,7 @@ func TestRedirectPrivateSpaceOff(t *testing.T) {
 	h, b := redirectHarness(t)
 	h.agent.on("vhost.get", func(*api.Actor, string, json.RawMessage) (any, error) { return storageDetail(false), nil })
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
-	body := b.do("GET", "/vhosts/v00001", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00001")
 	for _, want := range []string{`<h2>Private space</h2>`, `<p>Off. Turn it on`, `<form method="post" action="/vhosts/v00001/storage/on" class="inline">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("redirect page lacks %q", want)
@@ -174,7 +174,7 @@ func TestRedirectPrivateSpaceOn(t *testing.T) {
 	h.agent.on("backup.vhost", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.VhostBackupsView{Plans: []ops.BackupCoverView{}, Backups: []ops.VhostBackupView{{Name: "20261117-120000", Files: true}}}, nil
 	})
-	body := b.do("GET", "/vhosts/v00001", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00001")
 	for _, want := range []string{
 		`<h2>Private space</h2>`, `<p>On: <code>old.example.com/private/</code> keeps files with this redirect`,
 		`<form method="post" action="/vhosts/v00001/storage/off" class="inline" data-confirm="Turn off the private space of old.example.com? Its files, SFTP account and keys are removed. Only its backups, if any, keep a copy.">`,

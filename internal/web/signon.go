@@ -145,7 +145,7 @@ func (s *Server) openPMA(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var l ops.PMALogin
 	if err := s.agentCall(r, "pma.login", ops.VhostIDArgs{VhostID: id}, &l); err != nil {
-		s.agentFailed(w, r, "/vhosts/"+id, err)
+		s.agentFailed(w, r, vhostPath(r), err)
 		return
 	}
 	token, err := s.signons.add(l)

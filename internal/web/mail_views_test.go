@@ -68,7 +68,7 @@ func TestStatusPageMailColumn(t *testing.T) {
 	body := b.do("GET", "/admin/status", nil).Body.String()
 	wantBody(t, body, `<th class="wide-only">Mail</th>`,
 		`<td class="wide-only"><a class="badge active" href="/vhosts/v00001/mail" title="mail() is on: open the mail log">mail on</a> <a class="badge active" href="/vhosts/v00001/mail?status=sent" title="Sent in the last 24 hours: open sent messages">7 sent</a> <a class="badge failed" href="/vhosts/v00001/mail?status=failed" title="Failed in the last 24 hours: open failed messages">2 failed</a> <a class="badge warn" href="/vhosts/v00001/mail?status=queued" title="Waiting to be sent: open waiting messages">1 waiting</a><br><a class="badge active" href="/vhosts/v00001/mail" title="The site may connect to outside mail services itself: open the mail log">external on</a></td>`,
-		`<td class="wide-only"><a class="badge outline" href="/vhosts/v00002#mail" title="mail() is off: open the site's mail setting">mail off</a> <a class="badge active" href="/vhosts/v00002/mail?status=sent" title="Sent in the last 24 hours: open sent messages">3 sent</a><br><a class="badge outline" href="/vhosts/v00002#mail" title="The site cannot connect to outside mail services itself: open its mail setting">external off</a></td>`,
+		`<td class="wide-only"><a class="badge outline" href="/vhosts/v00002?tab=mail" title="mail() is off: open the site's mail setting">mail off</a> <a class="badge active" href="/vhosts/v00002/mail?status=sent" title="Sent in the last 24 hours: open sent messages">3 sent</a><br><a class="badge outline" href="/vhosts/v00002?tab=mail" title="The site cannot connect to outside mail services itself: open its mail setting">external off</a></td>`,
 		`Redirect, no units</td><td class="wide-only"></td><td class="wide-only"></td></tr>`)
 	if strings.Contains(body, `href="/vhosts/v00003/mail"`) {
 		t.Error("a redirect has a mail cell")
@@ -83,10 +83,10 @@ func TestVhostPageMailCounts(t *testing.T) {
 	h.agent.on("vhost.mail.summary", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return mailgw.SiteSummary{Site: "v00006", OwnerID: 3, Queued: 2, Held: 2, Sent: 9, Failed: 1}, nil
 	})
-	wantBody(t, owner.do("GET", "/vhosts/v00006", nil).Body.String(),
+	wantBody(t, allTabs(owner, "/vhosts/v00006"),
 		`<p>In the last 24 hours: 9 sent, 1 failed. 2 waiting, 2 held by the owner's mail limits.</p>`)
 	h.agent.on("vhost.mail.summary", func(*api.Actor, string, json.RawMessage) (any, error) { return nil, errors.New("down") })
-	if strings.Contains(owner.do("GET", "/vhosts/v00006", nil).Body.String(), "In the last 24 hours") {
+	if strings.Contains(allTabs(owner, "/vhosts/v00006"), "In the last 24 hours") {
 		t.Error("counts are shown although the agent could not read them")
 	}
 }
@@ -111,7 +111,7 @@ func TestVhostTablesHaveAMailColumn(t *testing.T) {
 	const (
 		header = `<th class="wide-only">Mail</th>`
 		on     = `<td class="wide-only"><a class="badge active" href="/vhosts/v00001/mail" title="mail() is on: open the mail log">mail on</a> <a class="badge active" href="/vhosts/v00001/mail?status=sent" title="Sent in the last 24 hours: open sent messages">7 sent</a> <a class="badge failed" href="/vhosts/v00001/mail?status=failed" title="Failed in the last 24 hours: open failed messages">2 failed</a> <a class="badge warn" href="/vhosts/v00001/mail?status=queued" title="Waiting to be sent: open waiting messages">1 waiting</a><br><a class="badge active" href="/vhosts/v00001/mail" title="The site may connect to outside mail services itself: open the mail log">external on</a></td>`
-		off    = `<td class="wide-only"><a class="badge outline" href="/vhosts/v00002#mail" title="mail() is off: open the site's mail setting">mail off</a> <a class="badge active" href="/vhosts/v00002/mail?status=sent" title="Sent in the last 24 hours: open sent messages">3 sent</a><br><a class="badge outline" href="/vhosts/v00002#mail" title="The site cannot connect to outside mail services itself: open its mail setting">external off</a></td>`
+		off    = `<td class="wide-only"><a class="badge outline" href="/vhosts/v00002?tab=mail" title="mail() is off: open the site's mail setting">mail off</a> <a class="badge active" href="/vhosts/v00002/mail?status=sent" title="Sent in the last 24 hours: open sent messages">3 sent</a><br><a class="badge outline" href="/vhosts/v00002?tab=mail" title="The site cannot connect to outside mail services itself: open its mail setting">external off</a></td>`
 		none   = `<td class="wide-only"><span class="muted">–</span></td>`
 	)
 

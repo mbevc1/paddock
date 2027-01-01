@@ -75,7 +75,7 @@
   <a class="tile" href="/vhosts?status=active"><span class="tile-label">Active</span><span class="tile-value">{{$c.Active}}</span></a>
   <a class="tile" href="/vhosts?status=suspended"><span class="tile-label">Suspended or disabled</span><span class="tile-value">{{$c.Suspended}}</span></a>
   {{end}}
-  {{if $c.BackupsOK}}<a class="tile{{if $c.BackupsFailed}} alert{{end}}" href="{{with .Data.Site}}/vhosts/{{.ID}}{{else}}/vhosts{{end}}"><span class="tile-label">Backups failed</span><span class="tile-value">{{$c.BackupsFailed}}</span></a>{{end}}
+  {{if $c.BackupsOK}}<a class="tile{{if $c.BackupsFailed}} alert{{end}}" href={{with .Data.Site}}"/vhosts/{{.ID}}?tab=backups"{{else}}"/vhosts"{{end}}><span class="tile-label">Backups failed</span><span class="tile-value">{{$c.BackupsFailed}}</span></a>{{end}}
 </div>
 {{with .Data.Owner}}
 <h2>Limits</h2>

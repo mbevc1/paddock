@@ -40,6 +40,12 @@ type LogsData struct {
 	Entries ops.VhostLog
 }
 
+// Tab marks Logs as the open tab.
+func (d LogsData) Tab() string { return tabLogs }
+
+// Tabs lists the vhost's tabs.
+func (d LogsData) Tabs() []VhostTab { return vhostTabs(d.Vhost.VhostView) }
+
 func (s *Server) vhostLogsPage(w http.ResponseWriter, r *http.Request) {
 	d := LogsData{Log: logChoices[0].Name, Lines: 200, Choices: logChoices, Counts: logLineChoices}
 	for _, c := range logChoices {
