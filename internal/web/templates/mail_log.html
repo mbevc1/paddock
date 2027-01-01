@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$d := .Data}}{{$v := $d.Vhost}}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <span aria-current="page">Mail log</span></nav>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}?tab=mail">{{$v.Primary}}</a> <span aria-current="page">Mail log</span></nav>
 <div class="page-head">
   <h1>Mail log</h1>
   <div class="actions"><a class="button secondary" href="{{$d.Pager.URL $d.Pager.Page}}">Refresh</a></div>

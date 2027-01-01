@@ -85,16 +85,16 @@ func TestVhostPageTempNameSwitch(t *testing.T) {
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.3"}, nil })
 	h.agent.on("tempdomain.get", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.TempDomainView{Domain: domain}, nil })
 
-	if page := b.do("GET", "/vhosts/v00001", nil).Body.String(); strings.Contains(page, "Temporary name") {
+	if page := allTabs(b, "/vhosts/v00001"); strings.Contains(page, "Temporary name") {
 		t.Error("the page offers a temporary name with no temporary domain set")
 	}
 	domain = "staging.example.net"
-	page := b.do("GET", "/vhosts/v00001", nil).Body.String()
+	page := allTabs(b, "/vhosts/v00001")
 	wantBody(t, page, `<h3>Temporary name</h3>`, `random name under <code>staging.example.net</code>`,
 		`<form method="post" action="/vhosts/v00001/tempname/on" class="inline">`)
 
 	detail = siteDetail("k3x9q2m7ab.staging.example.net")
-	page = b.do("GET", "/vhosts/v00001", nil).Body.String()
+	page = allTabs(b, "/vhosts/v00001")
 	wantBody(t, page, `<h3>Temporary name <span class="badge suspended">on</span></h3>`,
 		`Served only at <a href="https://k3x9q2m7ab.staging.example.net/" rel="noopener noreferrer"><code>k3x9q2m7ab.staging.example.net</code></a><button type="button" class="copy-icon" data-copy="k3x9q2m7ab.staging.example.net" title="Copy" aria-label="Copy k3x9q2m7ab.staging.example.net" hidden>`,
 		` · <span class="badge suspended" title="Served only at k3x9q2m7ab.staging.example.net">temporary name</span></p>`,
@@ -127,7 +127,7 @@ func TestRedirectPageHasNoTempName(t *testing.T) {
 	h.agent.on("tempdomain.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.TempDomainView{Domain: "staging.example.net"}, nil
 	})
-	if page := b.do("GET", "/vhosts/v00001", nil).Body.String(); strings.Contains(page, "Temporary name") {
+	if page := allTabs(b, "/vhosts/v00001"); strings.Contains(page, "Temporary name") {
 		t.Error("a redirect's page offers a temporary name")
 	}
 	for _, c := range h.agent.calls {

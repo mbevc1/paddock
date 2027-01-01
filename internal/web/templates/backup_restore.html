@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$d := .Data}}{{$v := $d.Vhost}}{{$b := $d.Backup}}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <span aria-current="page">Backup {{time $b.FinishedAt}}</span></nav>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}?tab=backups">{{$v.Primary}}</a> <span aria-current="page">Backup {{time $b.FinishedAt}}</span></nav>
 <h1>Restore from a backup</h1>
 <p class="meta">{{time $b.FinishedAt}} · {{with $b.Plan}}{{.}}{{else}}by hand{{end}} · <code>{{$b.Name}}</code></p>
 {{if .Can "vhost.manage"}}
@@ -31,12 +31,12 @@
 {{end}}
 <section>
   <h2>Download</h2>
-  <p>Copies the backup's files{{if not $v.Redirect}} and database dumps{{end}} into <code>{{$v.Primary}}/transfer/backup-{{$b.Name}}.tar.gz</code>, where Files offers it for download. The copy counts against your disk space until you delete it.</p>
+  <p>Copies the backup's files{{if not $v.Redirect}} and database dumps{{end}} into <code>{{$v.Primary}}/transfer/backup-{{$b.Name}}.tar.gz</code>, where <a href="/vhosts/{{$v.ID}}?tab=files">Files</a> offers it for download. The copy counts against your disk space until you delete it.</p>
   <form method="post" action="/vhosts/{{$v.ID}}/backups/{{$b.Name}}/download" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button type="submit" class="secondary">Copy for download</button>
   </form>
 </section>
 {{end}}
-<p><a class="button secondary" href="/vhosts/{{$v.ID}}">Back</a></p>
+<p><a class="button secondary" href="/vhosts/{{$v.ID}}?tab=backups">Back</a></p>
 {{end}}

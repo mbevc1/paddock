@@ -74,9 +74,9 @@ While the vhost is {{$word}}, its certificate is not renewed and cannot be chang
 {{/* Whether a vhost sends with mail() and straight to outside mail services, on and
 the counts linking to its mail log and off to its setting; redirects send none. */}}
 {{define "mail-cell"}}{{if .Redirect}}<span class="muted">–</span>{{else}}
-  {{- if .On}}<a class="badge active" href="/vhosts/{{.ID}}/mail" title="mail() is on: open the mail log">mail on</a>{{else}}<a class="badge outline" href="/vhosts/{{.ID}}#mail" title="mail() is off: open the site's mail setting">mail off</a>{{end}}
+  {{- if .On}}<a class="badge active" href="/vhosts/{{.ID}}/mail" title="mail() is on: open the mail log">mail on</a>{{else}}<a class="badge outline" href="/vhosts/{{.ID}}?tab=mail" title="mail() is off: open the site's mail setting">mail off</a>{{end}}
   {{- with .Counts}} <a class="badge active" href="/vhosts/{{$.ID}}/mail?status=sent" title="Sent in the last 24 hours: open sent messages">{{.Sent}} sent</a>{{if .Failed}} <a class="badge failed" href="/vhosts/{{$.ID}}/mail?status=failed" title="Failed in the last 24 hours: open failed messages">{{.Failed}} failed</a>{{end}}{{if .Queued}} <a class="badge warn" href="/vhosts/{{$.ID}}/mail?status=queued" title="Waiting to be sent: open waiting messages">{{.Queued}} waiting</a>{{end}}{{end}}
-  {{- if .External}}<br><a class="badge active" href="/vhosts/{{.ID}}/mail" title="The site may connect to outside mail services itself: open the mail log">external on</a>{{else}}<br><a class="badge outline" href="/vhosts/{{.ID}}#mail" title="The site cannot connect to outside mail services itself: open its mail setting">external off</a>{{end}}
+  {{- if .External}}<br><a class="badge active" href="/vhosts/{{.ID}}/mail" title="The site may connect to outside mail services itself: open the mail log">external on</a>{{else}}<br><a class="badge outline" href="/vhosts/{{.ID}}?tab=mail" title="The site cannot connect to outside mail services itself: open its mail setting">external off</a>{{end}}
 {{- end}}{{end}}
 
 {{define "vhost-owner"}}{{with .Name}}<a href="/admin/owners/{{$.ID}}">{{.}}</a>{{else}}<span class="muted">owner {{.ID}}</span>{{end}}{{end}}

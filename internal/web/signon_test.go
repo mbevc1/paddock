@@ -156,7 +156,7 @@ func TestOpenPMA(t *testing.T) {
 	h.agent.on("pma.available", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.PMAAvailable{Enabled: true, Hostname: "db.panel.example.com"}, nil
 	})
-	body := b.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(b, "/vhosts/v00006")
 	wantBody(t, body, `<form method="post" action="/vhosts/v00006/phpmyadmin" target="_blank" class="inline">`,
 		`Signs you in to db.panel.example.com for two hours, with this vhost's databases only.`)
 
@@ -193,7 +193,7 @@ func TestOpenPMA(t *testing.T) {
 func TestOpenPMAHiddenWhenDisabled(t *testing.T) {
 	h, b := vhostBrowser(t)
 	h.agent.on("pma.available", func(*api.Actor, string, json.RawMessage) (any, error) { return ops.PMAAvailable{}, nil })
-	if body := b.do("GET", "/vhosts/v00006", nil).Body.String(); strings.Contains(body, "/phpmyadmin") {
+	if body := allTabs(b, "/vhosts/v00006"); strings.Contains(body, "/phpmyadmin") {
 		t.Error("the vhost page offers phpMyAdmin while it is disabled")
 	}
 }

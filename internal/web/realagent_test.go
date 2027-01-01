@@ -528,18 +528,18 @@ func TestAdminChangesToOwnerSitesNeedTheGate(t *testing.T) {
 		t.Fatalf("a locked admin reading a vhost = %d", rec.Code)
 	}
 	rec := b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"app"}})
-	wantBody(t, rec.Body.String(), "Confirm admin access", `<input type="hidden" name="next" value="/vhosts/`+v.ID+`">`)
+	wantBody(t, rec.Body.String(), "Confirm admin access", `<input type="hidden" name="next" value="/vhosts/`+v.ID+`?tab=databases">`)
 	if dbs, _ := rh.state.ListDatabases(ctx, v.N); len(dbs) != 0 {
 		t.Fatalf("a locked admin created %v", dbs)
 	}
 
 	rec = b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"app"}, "totp": {rh.freshAdminCode()}})
-	wantRedirect(t, rec, "/vhosts/"+v.ID+"?flash=Database+created.")
+	wantRedirect(t, rec, "/vhosts/"+v.ID+"?tab=databases&flash=Database+created.")
 	if dbs, _ := rh.state.ListDatabases(ctx, v.N); len(dbs) != 1 {
 		t.Errorf("with a code, databases = %v", dbs)
 	}
 	// The code opened the admin window, so the next change needs none.
-	wantRedirect(t, b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"two"}}), "/vhosts/"+v.ID+"?flash=Database+created.")
+	wantRedirect(t, b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"two"}}), "/vhosts/"+v.ID+"?tab=databases&flash=Database+created.")
 
 	// A window root opened with paddock admin unlock is obeyed the same way.
 	if err := rh.state.CloseAdminWindow(ctx, rh.admin.ID); err != nil {
@@ -548,7 +548,7 @@ func TestAdminChangesToOwnerSitesNeedTheGate(t *testing.T) {
 	if err := rh.state.OpenAdminWindow(ctx, rh.admin.ID, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	wantRedirect(t, b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"three"}}), "/vhosts/"+v.ID+"?flash=Database+created.")
+	wantRedirect(t, b.do("POST", "/vhosts/"+v.ID+"/databases", url.Values{"suffix": {"three"}}), "/vhosts/"+v.ID+"?tab=databases&flash=Database+created.")
 	if dbs, _ := rh.state.ListDatabases(ctx, v.N); len(dbs) != 3 {
 		t.Errorf("with the window open, databases = %v", dbs)
 	}

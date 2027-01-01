@@ -65,7 +65,7 @@ func TestBackupsPage(t *testing.T) {
 		`<input type="hidden" name="item" value="server">`,
 		`<td>Library <code class="muted id">library-o00003</code><br><span class="muted">acme</span></td>`,
 		`<input type="hidden" name="item" value="library-o00003">`,
-		`<a href="/vhosts/v00001">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`,
+		`<a href="/vhosts/v00001?tab=backups">shop.<wbr>example.<wbr>com</a> <code class="muted id">v00001</code>`,
 	)
 	if strings.Contains(body, `href="/vhosts/library-`) {
 		t.Error("the library links to a vhost page")

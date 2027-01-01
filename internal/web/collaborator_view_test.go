@@ -64,8 +64,8 @@ func TestCollaboratorIsRefusedOwnerWidePages(t *testing.T) {
 
 func TestCollaboratorSeesOnlyWhatTheyMayUse(t *testing.T) {
 	h, alice, bob, bobUser := collaboratorBrowsers(t)
-	owner := alice.do("GET", "/vhosts/v00006", nil).Body.String()
-	page := bob.do("GET", "/vhosts/v00006", nil).Body.String()
+	owner := allTabs(alice, "/vhosts/v00006")
+	page := allTabs(bob, "/vhosts/v00006")
 	for _, want := range []string{
 		`action="/vhosts/v00006/delete"`, `action="/vhosts/v00006/access/password"`, `action="/vhosts/v00006/access/delete"`,
 		`action="/vhosts/v00006/library"`, `<input type="hidden" name="key" value="ssh-ed25519 AAAA owner">`,

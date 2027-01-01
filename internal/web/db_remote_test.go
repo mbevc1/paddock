@@ -19,7 +19,7 @@ func TestDBUserRemoteSwitch(t *testing.T) {
 
 	h, owner := vhostBrowser(t)
 	h.agent.on("vhost.get", detail)
-	body := owner.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(owner, "/vhosts/v00006")
 	wantBody(t, body, `<code>v00006_app</code> <span class="badge">all</span> <span class="badge active" title="Can also sign in from the database server's listen networks">remote</span>`)
 	if strings.Contains(body, "/dbusers/app/remote") {
 		t.Error("an owner is offered the remote access switch")
@@ -48,17 +48,17 @@ func TestDBUserRemoteSwitch(t *testing.T) {
 	h.agent.on("db.listen.get", func(*api.Actor, string, json.RawMessage) (any, error) {
 		return ops.DBListenView{Addresses: listen}, nil
 	})
-	body = admin.do("GET", "/vhosts/v00006", nil).Body.String()
+	body = allTabs(admin, "/vhosts/v00006")
 	wantBody(t, body, `New DB users sign in from this server only unless Allow remote access is ticked. Allow remote lets one also sign in from the database server's <a href="/admin/database">listen networks</a>. No listen address is enabled yet`)
 	listen[0].Disabled = false
-	if strings.Contains(admin.do("GET", "/vhosts/v00006", nil).Body.String(), "No listen address is enabled yet") {
+	if strings.Contains(allTabs(admin, "/vhosts/v00006"), "No listen address is enabled yet") {
 		t.Error("the hint says no listen address is enabled while one is")
 	}
 	wantBody(t, body, `action="/vhosts/v00006/dbusers/app/remote"`, `name="remote" value="off" class="secondary small">Remote off</button>`,
 		`action="/vhosts/v00006/dbusers/report/remote"`, `name="remote" value="on" class="secondary small">Allow remote</button>`)
 	for _, form := range []url.Values{{"remote": {"on"}}, {"remote": {"off"}}} {
 		path := "/vhosts/v00006/dbusers/report/remote"
-		if rec := admin.do("POST", path, form); !strings.HasPrefix(rec.Header().Get("Location"), "/vhosts/v00006?flash=") {
+		if rec := admin.do("POST", path, form); !strings.HasPrefix(rec.Header().Get("Location"), "/vhosts/v00006?tab=databases&flash=") {
 			t.Errorf("%v went to %q", form, rec.Header().Get("Location"))
 		}
 	}
@@ -98,7 +98,7 @@ func TestCreateDBUserWithRemoteAccess(t *testing.T) {
 
 	h, owner := vhostBrowser(t)
 	setup(h)
-	body := owner.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(owner, "/vhosts/v00006")
 	if strings.Contains(body, `name="remote"`) {
 		t.Error("an owner is offered Allow remote access on the create form")
 	}
@@ -111,7 +111,7 @@ func TestCreateDBUserWithRemoteAccess(t *testing.T) {
 	setup(h)
 	h.agent.on("php.version.list", func(*api.Actor, string, json.RawMessage) (any, error) { return []string{"8.4"}, nil })
 	h.agent.on("host.ssh.keys", func(*api.Actor, string, json.RawMessage) (any, error) { return []ops.HostKeyView{}, nil })
-	wantBody(t, admin.do("GET", "/vhosts/v00006", nil).Body.String(), `<label class="check"><input type="checkbox" name="remote"> Allow remote access</label>`)
+	wantBody(t, allTabs(admin, "/vhosts/v00006"), `<label class="check"><input type="checkbox" name="remote"> Allow remote access</label>`)
 	body = admin.do("POST", "/vhosts/v00006/dbusers", form(true)).Body.String()
 	wantBody(t, body, "DB user created with remote access.", "s3cret-pass")
 	if len(remote) != 1 || remote[0] != (ops.DBUserRemoteArgs{VhostID: "v00006", Suffix: "app", Remote: true}) {

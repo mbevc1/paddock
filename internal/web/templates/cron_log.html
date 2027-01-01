@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$d := .Data}}{{$v := $d.Vhost}}{{$j := $d.Job}}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}">{{$v.Primary}}</a> <span aria-current="page">Cron log</span></nav>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/vhosts">Vhosts</a> <a href="/vhosts/{{$v.ID}}?tab=php">{{$v.Primary}}</a> <span aria-current="page">Cron log</span></nav>
 <div class="page-head">
   <h1>Cron log</h1>
   <div class="actions"><button type="button" class="secondary" data-follow-toggle aria-pressed="false" hidden>Follow</button>

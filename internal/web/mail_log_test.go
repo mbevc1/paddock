@@ -34,11 +34,11 @@ func TestVhostMailLogPage(t *testing.T) {
 		}}, nil
 	})
 
-	body := owner.do("GET", "/vhosts/v00006", nil).Body.String()
+	body := allTabs(owner, "/vhosts/v00006")
 	wantBody(t, body, `<a class="button secondary small" href="/vhosts/v00006/mail">Mail log</a>`)
 
 	body = owner.do("GET", "/vhosts/v00006/mail?status=failed&page=2", nil).Body.String()
-	wantBody(t, body, `<h1>Mail log</h1>`, `<a href="/vhosts/v00006">shop.example.com</a>`,
+	wantBody(t, body, `<h1>Mail log</h1>`, `<a href="/vhosts/v00006?tab=mail">shop.example.com</a>`,
 		`<option value="failed" selected>Failed</option>`, `<a class="button secondary" href="/vhosts/v00006/mail">Clear</a>`,
 		`<td class="wrap">a@example.org<br>b@example.org</td>`, `<small class="muted">contact.php</small>`,
 		`<span class="badge warn">waiting</span>`, `451 4.3.0 try later`, `attempt 2, next try`,

@@ -312,7 +312,7 @@ func TestSingleSiteDashboard(t *testing.T) {
 	body := singleSiteHarness(t, 1, shop).do("GET", "/dashboard", nil).Body.String()
 	wantBody(t, body,
 		`<a class="tile wide" href="/vhosts/v00001"><span class="tile-label">Site</span><span class="tile-text">shop.example.com <span class="badge active">active</span></span></a>`,
-		`<a class="tile alert" href="/vhosts/v00001"><span class="tile-label">Backups failed</span><span class="tile-value">1</span></a>`)
+		`<a class="tile alert" href="/vhosts/v00001?tab=backups"><span class="tile-label">Backups failed</span><span class="tile-value">1</span></a>`)
 	for _, unwanted := range []string{`href="/vhosts/new"`, `<span class="tile-label">Vhosts</span>`, `<span class="tile-label">Active</span>`, "Suspended or disabled"} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("a single-site dashboard shows %q", unwanted)

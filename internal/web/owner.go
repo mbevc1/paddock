@@ -642,33 +642,64 @@ func (s *Server) createVhost(w http.ResponseWriter, r *http.Request) {
 }
 
 // vhostPageData loads what the vhost page shows; on failure it has answered the request.
-func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPageData, bool) {
+// vhostPageData reads what the named tab shows, or the overview when the vhost has no such tab.
+func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request, tab string) (VhostPageData, bool) {
 	var d ops.VhostDetail
 	if err := s.agentCall(r, "vhost.get", ops.VhostIDArgs{VhostID: r.PathValue("id")}, &d); err != nil {
 		s.agentFailed(w, r, "/vhosts", err)
 		return VhostPageData{}, false
 	}
-	var versions []string
-	if err := s.agentCall(r, "php.version.list", struct{}{}, &versions); err != nil {
-		s.agentFailed(w, r, "/vhosts", err)
-		return VhostPageData{}, false
+	admin := phpLimitsEditable(identityFrom(r))
+	data := VhostPageData{Vhost: d, Tab: openVhostTab(d.VhostView, tab), SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds,
+		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir, PHPLimitsEditable: admin, DBRemoteEditable: admin, MailEditable: admin}
+	switch data.Tab {
+	case tabOverview:
+		s.readOverviewTab(r, &data)
+	case tabPHP:
+		if err := s.agentCall(r, "php.version.list", struct{}{}, &data.PHPVersions); err != nil {
+			s.agentFailed(w, r, "/vhosts", err)
+			return VhostPageData{}, false
+		}
+		if err := s.agentCall(r, "cron.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Cron); err != nil {
+			s.log.Warn("listing cron jobs failed", "vhost", d.ID, "err", err)
+		}
+	case tabDatabases:
+		s.readDatabasesTab(r, &data)
+	case tabFiles:
+		s.readFilesTab(r, &data)
+	case tabMail:
+		s.readMailTab(r, &data)
+	case tabBackups:
+		var backups ops.VhostBackupsView
+		if err := s.agentCall(r, "backup.vhost", ops.VhostIDArgs{VhostID: d.ID}, &backups); err != nil {
+			s.log.Warn("listing backups failed", "vhost", d.ID, "err", err)
+		} else {
+			data.Backups = &backups
+		}
 	}
-	data := VhostPageData{Vhost: d, PHPVersions: versions, SSHHost: s.cfg.Hostname, DBSocket: mariadb.Socket, PHPBounds: phpBounds,
-		DumpsDir: ops.DumpsDir, TransferDir: ops.TransferDir, PHPLimitsEditable: phpLimitsEditable(identityFrom(r)), DBRemoteEditable: phpLimitsEditable(identityFrom(r)),
-		MailEditable: phpLimitsEditable(identityFrom(r))}
+	return data, true
+}
+
+func (s *Server) readOverviewTab(r *http.Request, data *VhostPageData) {
+	d := data.Vhost
 	if err := s.agentCall(r, "cert.status", ops.VhostIDArgs{VhostID: d.ID}, &data.Vhost.Cert); err != nil {
 		s.log.Warn("reading the certificate status failed", "vhost", d.ID, "err", err)
 	}
 	data.CertLabel, data.CertClass, _ = certPill(data.Vhost.Cert, s.now())
-	if d.Redirect == nil {
-		var temp ops.TempDomainView
-		if err := s.agentCall(r, "tempdomain.get", struct{}{}, &temp); err != nil {
-			s.log.Warn("reading the temporary domain failed", "err", err)
-		}
-		data.TempDomain = temp.Domain
+	if d.Redirect != nil {
+		return
 	}
+	var temp ops.TempDomainView
+	if err := s.agentCall(r, "tempdomain.get", struct{}{}, &temp); err != nil {
+		s.log.Warn("reading the temporary domain failed", "err", err)
+	}
+	data.TempDomain = temp.Domain
+}
+
+func (s *Server) readFilesTab(r *http.Request, data *VhostPageData) {
+	d := data.Vhost
 	if d.Redirect != nil && !d.Storage {
-		return data, true
+		return
 	}
 	if err := s.agentCall(r, "files.archives.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Archives); err != nil {
 		s.log.Warn("listing archives failed", "vhost", d.ID, "err", err)
@@ -678,17 +709,11 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 			s.log.Warn("reading SSH host keys failed", "err", err)
 		}
 	}
-	var backups ops.VhostBackupsView
-	if err := s.agentCall(r, "backup.vhost", ops.VhostIDArgs{VhostID: d.ID}, &backups); err != nil {
-		s.log.Warn("listing backups failed", "vhost", d.ID, "err", err)
-	} else {
-		data.Backups = &backups
-	}
-	if d.Redirect != nil {
-		return data, true
-	}
+}
+
+func (s *Server) readMailTab(r *http.Request, data *VhostPageData) {
 	var counts mailgw.SiteSummary
-	if err := s.agentCall(r, "vhost.mail.summary", ops.VhostIDArgs{VhostID: d.ID}, &counts); err == nil {
+	if err := s.agentCall(r, "vhost.mail.summary", ops.VhostIDArgs{VhostID: data.Vhost.ID}, &counts); err == nil {
 		data.MailCounts = &counts
 	}
 	if data.MailEditable {
@@ -697,6 +722,10 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 			data.NoRelay = relay.Host == ""
 		}
 	}
+}
+
+func (s *Server) readDatabasesTab(r *http.Request, data *VhostPageData) {
+	d := data.Vhost
 	if data.DBRemoteEditable {
 		var listen ops.DBListenView
 		if err := s.adminCall(r, "db.listen.get", struct{}{}, &listen); err == nil {
@@ -714,34 +743,41 @@ func (s *Server) vhostPageData(w http.ResponseWriter, r *http.Request) (VhostPag
 			s.log.Warn("listing database dumps failed", "vhost", d.ID, "err", err)
 		}
 		data.LastExport = lastExports(d.Databases, data.Dumps)
-	}
-	if len(d.Databases) > 0 {
 		if err := s.agentCall(r, "pma.available", struct{}{}, &data.PMA); err != nil {
 			s.log.Warn("reading phpMyAdmin availability failed", "err", err)
 		}
-	}
-	if err := s.agentCall(r, "cron.list", ops.VhostIDArgs{VhostID: d.ID}, &data.Cron); err != nil {
-		s.log.Warn("listing cron jobs failed", "vhost", d.ID, "err", err)
 	}
 	if len(d.Databases) > 0 || len(d.DBUsers) > 0 {
 		if err := s.agentCall(r, "dbuser.connections", ops.VhostIDArgs{VhostID: d.ID}, &data.Connections); err != nil {
 			s.log.Warn("reading DB connections failed", "vhost", d.ID, "err", err)
 		}
 	}
-	return data, true
 }
 
 func (s *Server) vhostPage(w http.ResponseWriter, r *http.Request) {
-	data, ok := s.vhostPageData(w, r)
+	data, ok := s.vhostPageData(w, r, r.URL.Query().Get("tab"))
 	if !ok {
 		return
 	}
-	s.render(w, r, http.StatusOK, "vhost.html", Page{Title: data.Vhost.Primary, Data: data, Error: queryMessage(r, "error")})
+	s.render(w, r, http.StatusOK, "vhost.html", Page{Title: data.title(), Data: data, Error: queryMessage(r, "error")})
 }
+
+// title names the open tab, so browser tabs and bookmarks tell them apart.
+func (d VhostPageData) title() string {
+	if d.Tab == tabOverview {
+		return d.Vhost.Primary
+	}
+	return vhostTabLabels[d.Tab] + " · " + d.Vhost.Primary
+}
+
+// Tabs lists the vhost's tabs.
+func (d VhostPageData) Tabs() []VhostTab { return vhostTabs(d.Vhost.VhostView) }
 
 // VhostPageData is what the vhost page shows; Secret carries a password shown once.
 type VhostPageData struct {
-	Vhost       ops.VhostDetail
+	Vhost ops.VhostDetail
+	// Tab is the open tab; only what it shows is read.
+	Tab         string
 	PHPVersions []string
 	Secret      *OneTimePassword
 	// PHPLimitsEditable is set for an admin acting as no owner, the only one who changes them.
@@ -829,8 +865,6 @@ func lastExports(databases []string, dumps []ops.DumpFile) map[string]time.Time 
 	}
 	return last
 }
-
-func vhostPath(r *http.Request) string { return "/vhosts/" + url.PathEscape(r.PathValue("id")) }
 
 func (s *Server) updateAliases(w http.ResponseWriter, r *http.Request) {
 	args := ops.VhostUpdateArgs{VhostID: r.PathValue("id"), Aliases: domainList(r.PostFormValue("aliases"))}
@@ -1123,12 +1157,12 @@ func dbSecret(c ops.DBCredentials) OneTimePassword {
 
 // showSecret renders the vhost page with a password the user sees only once.
 func (s *Server) showSecret(w http.ResponseWriter, r *http.Request, secret OneTimePassword, flash string) {
-	data, ok := s.vhostPageData(w, r)
+	data, ok := s.vhostPageData(w, r, vhostActionTab(r))
 	if !ok {
 		return
 	}
 	data.Secret = &secret
-	s.render(w, r, http.StatusOK, "vhost.html", Page{Title: data.Vhost.Primary, Flash: flash, Data: data})
+	s.render(w, r, http.StatusOK, "vhost.html", Page{Title: data.title(), Flash: flash, Data: data})
 }
 
 func (s *Server) createDBUser(w http.ResponseWriter, r *http.Request) {
