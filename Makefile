@@ -49,7 +49,7 @@ lint: ## run golangci-lint
 	golangci-lint run --build-tags integration ./...
 
 shellcheck: ## lint the shell scripts
-	shellcheck -x scripts/*.sh poc/*.sh packaging/*.sh
+	shellcheck -x scripts/*.sh packaging/*.sh
 
 bootstrap-test: ## test bootstrap.sh's host-independent functions
 	packaging/bootstrap_test.sh

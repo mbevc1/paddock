@@ -29,8 +29,8 @@ internal/acme/          ACME HTTP-01 client for the panel certificate
 deploy/                 systemd units, sysusers, tmpfiles, default configs (sshd, sysctl, nftables, fail2ban, Apache)
 packaging/              paddock.spec, bootstrap.sh
 .github/workflows/      release.yaml: build, GitHub Release, dnf repository on Pages (unsigned until T2.9)
-poc/                    phase 0 scripts and test-VM definition, run on a test VM only
 test/integration/       tests that need a real AlmaLinux VM
+test/Vagrantfile        definition of that VM
 ```
 
 ## Allowed dependencies

@@ -18,7 +18,7 @@ else
 	echo "golangci-lint not installed; skipping lint" >&2
 fi
 if command -v shellcheck >/dev/null; then
-	shellcheck -x scripts/*.sh poc/*.sh packaging/*.sh
+	shellcheck -x scripts/*.sh packaging/*.sh
 else
 	echo "shellcheck not installed; skipping shell lint" >&2
 fi
