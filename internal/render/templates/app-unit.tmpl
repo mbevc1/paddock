@@ -1,0 +1,25 @@
+[Unit]
+Description=Paddock app of {{.ID}}
+Wants=network-online.target paddock-nft.service
+After=network-online.target paddock-nft.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User={{.ID}}
+Group={{.ID}}
+WorkingDirectory={{.Dir}}
+EnvironmentFile={{.EnvFile}}
+ExecStart=/usr/bin/paddock app run -port {{.Port}} -- {{.Program}}{{range .Args}} {{.}}{{end}}
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SELinuxContext=system_u:system_r:paddock_app_t:s0
+SyslogIdentifier={{.Unit}}
+
+{{template "sandbox.tmpl" .}}
+[Install]
+WantedBy=multi-user.target

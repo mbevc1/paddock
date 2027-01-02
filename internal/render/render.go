@@ -89,12 +89,15 @@ type Vhost struct {
 	library string
 	// redirect is set on a redirect vhost, which has only a front config.
 	redirect *redirect
+	// app is set on an app vhost, which has a front config, a private folder and its program's
+	// unit.
+	app *App
 	// allowHTTP makes the front proxy port 80 to the site instead of redirecting to HTTPS.
 	allowHTTP bool
 	// storage gives a redirect vhost its private file space, which JailMount, UserSliceDropIn
 	// and AuthorizedKeys render.
 	storage bool
-	// temp is a site's temporary name, which the front serves instead of its domains.
+	// temp is a site's or app's temporary name, which the front serves instead of its domains.
 	temp string
 }
 
@@ -141,11 +144,15 @@ func NewVhost(n int, ownerID int64, php, primary string, aliases []string, pmMax
 	}
 	v := Vhost{n: n, id: id, ownerID: ownerID, php: p, domains: domains, pmMaxChildren: pmMaxChildren,
 		phpSettings: DefaultPHPSettings}
+	return v, v.checkJailUnit()
+}
+
+func (v Vhost) checkJailUnit() error {
 	if unit := v.JailMountUnit(); len(unit) > maxUnitName {
-		return Vhost{}, fmt.Errorf("%w: primary domain %s is too long for its SFTP folder: the mount unit name would be %d characters, and systemd allows %d",
+		return fmt.Errorf("%w: primary domain %s is too long for its SFTP folder: the mount unit name would be %d characters, and systemd allows %d",
 			validate.ErrInvalid, v.Primary(), len(unit), maxUnitName)
 	}
-	return v, nil
+	return nil
 }
 
 // NewRedirectVhost validates a redirect vhost (§20), which sends every request for its
@@ -255,7 +262,7 @@ func (v Vhost) WithAllowHTTP(on bool) (Vhost, error) {
 // PHPSettings returns the vhost's PHP limits.
 func (v Vhost) PHPSettings() PHPSettings { return v.phpSettings }
 
-// valid refuses a vhost not built by NewVhost, so a redirect vhost never reaches the
+// valid refuses a vhost not built by NewVhost, so a redirect or app vhost never reaches the
 // renderers of a site's files.
 func (v Vhost) valid() error {
 	if err := v.built(); err != nil {
@@ -263,6 +270,9 @@ func (v Vhost) valid() error {
 	}
 	if v.redirect != nil {
 		return fmt.Errorf("%w: %s is a redirect vhost", validate.ErrInvalid, v.id)
+	}
+	if v.app != nil {
+		return fmt.Errorf("%w: %s is an app vhost", validate.ErrInvalid, v.id)
 	}
 	return nil
 }
@@ -283,7 +293,7 @@ func (v Vhost) WithStorage(on bool) (Vhost, error) {
 		return Vhost{}, err
 	}
 	if on && v.redirect == nil {
-		return Vhost{}, fmt.Errorf("%w: %s is a site, which always has files", validate.ErrInvalid, v.id)
+		return Vhost{}, fmt.Errorf("%w: %s is no redirect and always has files", validate.ErrInvalid, v.id)
 	}
 	v.storage = on
 	return v, nil

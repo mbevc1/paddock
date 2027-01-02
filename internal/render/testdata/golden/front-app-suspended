@@ -1,0 +1,17 @@
+# path: /etc/httpd/conf.d/paddock-v00015.conf
+<MDomain epp.example.com www.epp.example.com>
+    MDRequireHttps permanent
+    MDRenewMode manual
+</MDomain>
+
+<VirtualHost *:80>
+    ServerName epp.example.com
+    ServerAlias www.epp.example.com
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName epp.example.com
+    ServerAlias www.epp.example.com
+    SSLEngine on
+    RedirectMatch 503 ^/(?!\.paddock-errors/)
+</VirtualHost>

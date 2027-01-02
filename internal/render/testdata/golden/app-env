@@ -1,0 +1,4 @@
+# path: /etc/paddock/apps/v00015.env
+PORT=8000
+EPP_PASSWORD="a \"b\" \\c \$d \`e\`"
+EPP_USER="acme"

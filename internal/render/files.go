@@ -56,9 +56,9 @@ func SandboxProperties(v Vhost) ([]string, error) {
 	if err := v.validFiles(); err != nil {
 		return nil, err
 	}
-	// One-off commands such as archive extracts work on the vhost's own files only. A redirect's
-	// private space has no FPM socket directory to bind.
-	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": !v.IsRedirect(), "Library": map[string]string(nil), "Mail": false})
+	// One-off commands such as archive extracts work on the vhost's own files only. Only a site
+	// has an FPM socket directory to bind.
+	b, err := execute("sandbox.tmpl", map[string]any{"OwnerID": v.ownerID, "ID": v.id, "FPM": v.valid() == nil, "Library": map[string]string(nil), "Mail": false})
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +178,11 @@ func Front(v Vhost, opts FrontOptions) (File, error) {
 	data["Suspended"] = opts.Suspended
 	data["CertFile"], data["KeyFile"] = CertPaths(v)
 	data["AllowHTTP"] = v.allowHTTP
+	data["Backend"], data["ProxyOptions"] = v.backend()
+	data["Networks"] = []string(nil)
+	if v.app != nil {
+		data["Networks"] = v.app.Networks
+	}
 	data["Temporary"] = v.temp != ""
 	if v.temp != "" {
 		data["Primary"], data["Aliases"], data["Domains"] = v.temp, []string{}, []string{v.temp}
