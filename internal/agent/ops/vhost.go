@@ -274,6 +274,11 @@ func renderedVhost(ctx context.Context, store *state.Store, sv state.Vhost) (ren
 			aliases = append(aliases, d.Name)
 		}
 	}
+	return vhostWithDomains(ctx, store, sv, primary, aliases)
+}
+
+// vhostWithDomains is renderedVhost with these domains instead of the stored ones.
+func vhostWithDomains(ctx context.Context, store *state.Store, sv state.Vhost, primary string, aliases []string) (render.Vhost, error) {
 	if r := sv.Redirect; r != nil {
 		v, err := render.NewRedirectVhost(sv.N, sv.OwnerID, primary, aliases, r.URL, r.Code, r.KeepPath)
 		if err != nil {

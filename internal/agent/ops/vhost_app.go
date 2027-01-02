@@ -58,7 +58,7 @@ type AppView struct {
 	Started bool `json:"started"`
 }
 
-// VhostAppLogArgs are the arguments of vhost.app.log and vhost.app.log.follow. Lines defaults
+// VhostAppLogArgs are the arguments of vhost.app.log and its follow operations. Lines defaults
 // to 200; Cursor is where an earlier read ended.
 type VhostAppLogArgs struct {
 	VhostID string `json:"vhost_id"`
@@ -116,6 +116,8 @@ func registerVhostApp(r *agent.Registry, store *state.Store, h *Host) {
 		return AppLog{Lines: lines, Cursor: cursor}, nil
 	}
 	r.Register(agent.Op{Name: "vhost.app.log", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: log})
+	// A stream's first read is audited, so every stream leaves one entry; the reads after it are quiet.
+	r.Register(agent.Op{Name: "vhost.app.log.follow.start", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Handler: log})
 	r.Register(agent.Op{Name: "vhost.app.log.follow", Class: agent.ClassOwner, Collab: agent.CollabSite, Read: true, Quiet: true, Handler: log})
 }
 

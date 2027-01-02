@@ -486,3 +486,169 @@ func TestListeners(t *testing.T) {
 		t.Errorf("listeners = %+v, %v, want %+v", got, err, want)
 	}
 }
+
+// An app follows the same rules of who may do what as a site.
+func TestAppVhostPermissions(t *testing.T) {
+	ctx := context.Background()
+	h := appVhostEnv(t, true)
+	denyLocked(h.env)
+	users := OwnerUsersSyncArgs{Owners: []OwnerUsersSync{{OwnerID: h.o.ID, Primary: 7, Users: []OwnerUserState{{ID: 7}, {ID: 8}}}}}
+	if err := h.web.Call(ctx, "owner.users.sync", nil, "", users, nil); err != nil {
+		t.Fatal(err)
+	}
+	id := VhostIDArgs{VhostID: "v00001"}
+	set := VhostAppArgs{VhostID: "v00001", AppArgs: *appCreateArgs(h.o).App}
+	calls := map[string]any{
+		"vhost.get": id, "vhost.app.restart": id, "vhost.app.log": VhostAppLogArgs{VhostID: "v00001"}, "vhost.app.set": set,
+		"vhost.create": appCreateArgs(h.o), "vhost.delete": VhostDeleteArgs{VhostID: "v00001", Confirm: "epp.example.com"},
+	}
+	collaborator := &api.Actor{UserID: 8, Role: api.RoleOwner, OwnerID: h.o.ID}
+	refused := func(actor *api.Actor, ops ...string) {
+		t.Helper()
+		for _, op := range ops {
+			err := h.web.Await(ctx, op, actor, "", calls[op], nil)
+			if e := api.AsError(err); e == nil || e.Code != api.CodeForbidden && e.Code != api.CodeNotFound {
+				t.Errorf("user %d, %s: %v", actor.UserID, op, err)
+			}
+		}
+	}
+	allowed := func(actor *api.Actor, ops ...string) {
+		t.Helper()
+		for _, op := range ops {
+			call := h.web.Call
+			if op == "vhost.app.restart" {
+				call = h.web.Await
+			}
+			if err := call(ctx, op, actor, "", calls[op], nil); err != nil {
+				t.Errorf("user %d, %s: %v", actor.UserID, op, err)
+			}
+		}
+	}
+	refused(&api.Actor{UserID: 9, Role: api.RoleOwner, OwnerID: h.o.ID + 1}, "vhost.get", "vhost.app.restart", "vhost.app.log", "vhost.app.set", "vhost.delete")
+	refused(collaborator, "vhost.get", "vhost.app.restart", "vhost.app.log", "vhost.app.set", "vhost.create", "vhost.delete")
+	grant := OwnerUserGrantsArgs{OwnerUserArgs: OwnerUserArgs{OwnerID: h.o.ID, UserID: 8, Username: "bob"}, VhostIDs: []string{"v00001"}}
+	if err := h.web.Call(ctx, "owner.user.grants.set", h.admin, "", grant, nil); err != nil {
+		t.Fatal(err)
+	}
+	allowed(collaborator, "vhost.get", "vhost.app.restart", "vhost.app.log")
+	refused(collaborator, "vhost.app.set", "vhost.create", "vhost.delete")
+	refused(h.owner, "vhost.app.set", "vhost.create")
+
+	// An admin's suspension is not the owner's to lift.
+	if err := h.web.Await(ctx, "vhost.suspend", h.admin, "", id, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, h.web.Await(ctx, "vhost.enable", h.owner, "", id, nil), api.CodeForbidden)
+	if err := h.web.Await(ctx, "vhost.resume", h.admin, "", id, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.web.Call(ctx, "owner.disable", h.admin, "", OwnerIDArgs{OwnerID: h.o.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	refused(h.owner, "vhost.get", "vhost.app.restart", "vhost.app.log")
+
+	// Without the admin window an admin changes nothing.
+	h.now = h.now.Add(25 * time.Hour)
+	for _, op := range []string{"vhost.app.set", "vhost.app.restart", "vhost.create"} {
+		if e := api.AsError(h.web.Await(ctx, op, h.admin, "", calls[op], nil)); e == nil || e.Code != api.CodeTOTPRequired {
+			t.Errorf("%s with the admin window closed: %v", op, e)
+		}
+	}
+}
+
+func TestAppCountsAgainstTheVhostLimit(t *testing.T) {
+	ctx := context.Background()
+	h := appVhostEnv(t, false)
+	if err := h.web.Call(ctx, "owner.limits.set", h.admin, "", OwnerLimitsArgs{OwnerID: h.o.ID, Limits: LimitsArgs{MaxVhosts: ptr(1)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	args := appCreateArgs(h.o)
+	args.PrimaryDomain, args.App.Port = "two.example.com", 8001
+	wantJobError(t, runJob(t, h.web, "vhost.create", h.admin, args), api.CodeLimitExceeded)
+}
+
+// Following a log reads on quietly, so its first read must leave an audit entry.
+func TestAppLogFollowIsAudited(t *testing.T) {
+	ctx := context.Background()
+	h := appVhostEnv(t, false)
+	count := func() (n int) {
+		t.Helper()
+		entries, err := h.store.ListAudit(ctx, 0, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Op, "vhost.app.log") {
+				n++
+			}
+		}
+		return n
+	}
+	for _, op := range []string{"vhost.app.log.follow.start", "vhost.app.log.follow", "vhost.app.log.follow"} {
+		if err := h.web.Call(ctx, op, h.owner, "", VhostAppLogArgs{VhostID: "v00001"}, nil); err != nil {
+			t.Errorf("%s: %v", op, err)
+		}
+		if n := count(); n != 1 {
+			t.Errorf("%d audit entries after %s, want 1", n, op)
+		}
+	}
+}
+
+// The mail port switches hold for apps as they do for sites' PHP. An app runs outside the
+// SELinux domain the server-wide one acts on, so the firewall enforces both.
+func TestAppMailPortSwitches(t *testing.T) {
+	ctx := context.Background()
+	h := appVhostEnv(t, false)
+	const rule = "meta skuid { 1000000001 } tcp dport { 465, 587 } jump mail_refused"
+	check := func(when string, blocked bool) {
+		t.Helper()
+		if got := strings.Contains(h.read(t, "etc/paddock/nftables.conf"), rule); got != blocked {
+			t.Errorf("%s: blocked = %v, want %v", when, got, blocked)
+		}
+		var v VhostView
+		if err := h.web.Call(ctx, "vhost.get", h.owner, "", VhostIDArgs{VhostID: "v00001"}, &v); err != nil || v.ExternalMail == blocked {
+			t.Errorf("%s: vhost.get says outside mail %v, %v", when, v.ExternalMail, err)
+		}
+	}
+	all := func(on bool) {
+		t.Helper()
+		if err := h.client(0).Await(ctx, "mail.ports.set", nil, "", MailPortsArgs{Enabled: on}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("by default", false)
+	all(false)
+	check("server-wide off", true)
+	all(true)
+	check("server-wide on again", false)
+}
+
+// Aliases, a temporary name and an SFTP account work as on a site.
+func TestAppVhostSharedOperations(t *testing.T) {
+	ctx := context.Background()
+	h := appVhostEnv(t, true)
+	mark := len(h.run.Calls())
+	if v := runJob(t, h.web, "vhost.update", h.owner, VhostUpdateArgs{VhostID: "v00001", Aliases: []string{"www.epp.example.com"}}); v.Status != state.JobSucceeded {
+		t.Errorf("aliases: %+v", v.Error)
+	}
+	front := frontConfig(t, h.env)
+	if !strings.Contains(front, "MDomain epp.example.com www.epp.example.com") || !strings.Contains(front, "127.0.0.1:8000") || !strings.Contains(front, "Require ip 198.51.100.7") {
+		t.Errorf("front after an alias change:\n%s", front)
+	}
+	if got := h.unitCommands(mark); len(got) != 0 {
+		t.Errorf("an alias change touched the program: %q", got)
+	}
+	if v := runJob(t, h.web, "access.create", h.owner, AccessCreateArgs{VhostID: "v00001", Keys: []string{newSSHKey(t, "laptop")}}); v.Status != state.JobSucceeded {
+		t.Errorf("SFTP account: %+v", v.Error)
+	}
+	if err := h.web.Call(ctx, "tempdomain.set", h.admin, "", TempDomainArgs{Domain: "tmp.example.net"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.web.Call(ctx, "vhost.tempname.set", h.owner, "", VhostTempNameArgs{VhostID: "v00001", On: true}, nil); err != nil {
+		t.Errorf("temporary name: %v", err)
+	}
+	if front := frontConfig(t, h.env); !strings.Contains(front, ".tmp.example.net") || strings.Count(front, "Require ip 198.51.100.7") != strings.Count(front, "ProxyPass        / http://127.0.0.1:8000/") {
+		t.Errorf("front on a temporary name:\n%s", front)
+	}
+}

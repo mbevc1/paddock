@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
@@ -24,10 +25,20 @@ func reconcileFirewall(ctx context.Context, store *state.Store, h *Host, res *Re
 	if err != nil {
 		return err
 	}
+	// The server-wide mail port setting is an SELinux boolean for sites' PHP, which apps run
+	// without, so the firewall holds apps to it.
+	mailPorts, err := store.SitesMailPorts(ctx)
+	if err != nil {
+		return err
+	}
 	ports := make([]int, len(apps))
 	for i, a := range apps {
 		ports[i] = a.Port
+		if !mailPorts && !slices.Contains(noMail, a.N) {
+			noMail = append(noMail, a.N)
+		}
 	}
+	slices.Sort(noMail)
 	change, err := h.Files.Write(render.NFTables(noMail, ports))
 	if err != nil || !change.Changed() {
 		return err
