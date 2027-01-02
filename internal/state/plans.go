@@ -258,7 +258,7 @@ func (s *Store) PlanVhosts(ctx context.Context, p BackupPlan) ([]Vhost, error) {
 		}
 	}
 	out := slices.DeleteFunc(all, func(v Vhost) bool {
-		return v.Status != VhostActive && v.Status != VhostSuspended || !v.HasFiles() || v.IsRedirect() && !p.Files
+		return v.Status != VhostActive && v.Status != VhostSuspended || !v.HasFiles() || !v.IsSite() && !p.Files
 	})
 	slices.SortFunc(out, func(a, b Vhost) int { return a.N - b.N })
 	return out, nil

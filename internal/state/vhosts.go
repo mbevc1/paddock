@@ -31,7 +31,7 @@ var ErrVhostNumbersExhausted = errors.New("vhost numbers exhausted")
 // ErrVhostNumberTaken reports an import of a vhost whose number this server already uses.
 var ErrVhostNumberTaken = errors.New("vhost number taken")
 
-// Vhost is one isolated site.
+// Vhost is one isolated site, redirect or app.
 type Vhost struct {
 	N          int
 	ID         string
@@ -53,8 +53,11 @@ type Vhost struct {
 	// Storage gives a redirect vhost its private file space: a Linux user, a private/ folder
 	// and an SFTP jail, with nothing served.
 	Storage bool
-	// TempName is a site's temporary name under the server's temporary domain, which the front
-	// serves instead of the site's domains while it is set.
+	// App is set on an app vhost, which runs a program of its own and has no PHP or databases.
+	// Its files are a private/ folder, as a redirect's private space is.
+	App *App
+	// TempName is a site's or app's temporary name under the server's temporary domain, which
+	// the front serves instead of the vhost's domains while it is set.
 	TempName string
 	// MailEnabled lets a site send mail through the gateway; only an admin turns it on.
 	MailEnabled bool
@@ -73,8 +76,14 @@ type Redirect struct {
 // IsRedirect reports a redirect vhost.
 func (v Vhost) IsRedirect() bool { return v.Redirect != nil }
 
-// HasFiles reports a vhost with a Linux user and files: a site, or a redirect with its private
-// file space.
+// IsApp reports an app vhost.
+func (v Vhost) IsApp() bool { return v.App != nil }
+
+// IsSite reports a vhost that hosts a PHP site, with public files, databases and cron jobs.
+func (v Vhost) IsSite() bool { return v.Redirect == nil && v.App == nil }
+
+// HasFiles reports a vhost with a Linux user and files: a site, an app, or a redirect with its
+// private file space.
 func (v Vhost) HasFiles() bool { return v.Redirect == nil || v.Storage }
 
 // Who suspended a vhost.
@@ -105,12 +114,12 @@ type Domain struct {
 // status "creating" with its primary domain and aliases. It fails with *LimitError when the
 // owner is at max_vhosts.
 func (s *Store) CreateVhost(ctx context.Context, ownerID int64, php, primary string, aliases []string) (Vhost, error) {
-	return s.insertVhost(ctx, 0, ownerID, php, nil, primary, aliases)
+	return s.insertVhost(ctx, 0, ownerID, php, nil, nil, primary, aliases)
 }
 
 // CreateRedirectVhost records a redirect vhost as CreateVhost records a site.
 func (s *Store) CreateRedirectVhost(ctx context.Context, ownerID int64, r Redirect, primary string, aliases []string) (Vhost, error) {
-	return s.insertVhost(ctx, 0, ownerID, "", &r, primary, aliases)
+	return s.insertVhost(ctx, 0, ownerID, "", &r, nil, primary, aliases)
 }
 
 // ImportVhost records an imported vhost as CreateVhost does, but under the number n it had on
@@ -119,12 +128,12 @@ func (s *Store) ImportVhost(ctx context.Context, n int, ownerID int64, php, prim
 	if _, err := validate.VhostNumber(n); err != nil {
 		return Vhost{}, err
 	}
-	return s.insertVhost(ctx, n, ownerID, php, nil, primary, aliases)
+	return s.insertVhost(ctx, n, ownerID, php, nil, nil, primary, aliases)
 }
 
-// insertVhost records a site, or a redirect vhost when r is set, under number n, or the next
-// unused one when n is 0.
-func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php string, r *Redirect, primary string, aliases []string) (Vhost, error) {
+// insertVhost records a site, a redirect vhost when r is set, or an app vhost when a is set, under
+// number n, or the next unused one when n is 0.
+func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php string, r *Redirect, a *App, primary string, aliases []string) (Vhost, error) {
 	var v Vhost
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := checkQuota(ctx, tx, ownerID, ResourceVhosts); err != nil {
@@ -154,10 +163,14 @@ func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php strin
 			return ErrVhostNumbersExhausted
 		}
 		now := s.timestamp()
-		if r == nil {
+		switch {
+		case a != nil:
+			_, err = tx.ExecContext(ctx, `INSERT INTO vhosts (n, id, owner_id, uid, status, created_at, kind)
+				VALUES (?, ?, ?, ?, ?, ?, 'app')`, n, id, ownerID, UIDBase+n, VhostCreating, now)
+		case r == nil:
 			_, err = tx.ExecContext(ctx, `INSERT INTO vhosts (n, id, owner_id, uid, php_version, status, created_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)`, n, id, ownerID, UIDBase+n, php, VhostCreating, now)
-		} else {
+		default:
 			_, err = tx.ExecContext(ctx, `INSERT INTO vhosts (n, id, owner_id, uid, status, created_at, kind,
 				redirect_url, redirect_code, redirect_keep_path) VALUES (?, ?, ?, ?, ?, ?, 'redirect', ?, ?, ?)`,
 				n, id, ownerID, UIDBase+n, VhostCreating, now, r.URL, r.Code, r.KeepPath)
@@ -171,12 +184,17 @@ func (s *Store) insertVhost(ctx context.Context, n int, ownerID int64, php strin
 		if err != nil {
 			return err
 		}
+		if a != nil {
+			if err := insertApp(ctx, tx, n, *a); err != nil {
+				return err
+			}
+		}
 		if err := insertDomains(ctx, tx, n, primary, aliases); err != nil {
 			return err
 		}
 		created, err := parseTime(now)
 		v = Vhost{N: n, ID: id, OwnerID: ownerID, UID: UIDBase + n, PHPVersion: php, Status: VhostCreating, CreatedAt: created,
-			PHP: DefaultPHPSettings(), Redirect: r}
+			PHP: DefaultPHPSettings(), Redirect: r, App: a}
 		return err
 	})
 	return v, err
@@ -241,7 +259,10 @@ func (s *Store) Domains(ctx context.Context, n int) ([]Domain, error) {
 
 const vhostColumns = `n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s,
 	suspended_by, library, kind, redirect_url, redirect_code, redirect_keep_path, allow_http, storage, temp_name, mail_enabled,
-	direct_mail_blocked`
+	direct_mail_blocked, program, port, args, env, networks, started`
+
+// vhostTables joins each vhost to its app settings, which only app vhosts have.
+const vhostTables = `vhosts LEFT JOIN vhost_apps ON vhost_n = n`
 
 func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var v Vhost
@@ -249,10 +270,11 @@ func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 	var php, suspendedBy, redirectURL, tempName sql.NullString
 	var redirectCode sql.NullInt64
 	var keepPath bool
+	var app appColumns
 	if err := row.Scan(&v.N, &v.ID, &v.OwnerID, &v.UID, &php, &v.Status, &created,
 		&v.PHP.MemoryLimitMB, &v.PHP.UploadMaxMB, &v.PHP.MaxExecutionS, &suspendedBy, &v.Library,
 		&kind, &redirectURL, &redirectCode, &keepPath, &v.AllowHTTP, &v.Storage, &tempName, &v.MailEnabled,
-		&v.DirectMailBlocked); err != nil {
+		&v.DirectMailBlocked, &app.program, &app.port, &app.args, &app.env, &app.networks, &app.started); err != nil {
 		return Vhost{}, err
 	}
 	v.PHPVersion, v.SuspendedBy, v.TempName = php.String, suspendedBy.String, tempName.String
@@ -260,13 +282,18 @@ func scanVhost(row interface{ Scan(...any) error }) (Vhost, error) {
 		v.Redirect = &Redirect{URL: redirectURL.String, Code: int(redirectCode.Int64), KeepPath: keepPath}
 	}
 	var err error
+	if kind == "app" {
+		if v.App, err = app.app(); err != nil {
+			return Vhost{}, fmt.Errorf("vhost %d: %w", v.N, err)
+		}
+	}
 	v.CreatedAt, err = parseTime(created)
 	return v, err
 }
 
 // GetVhost returns a vhost by number.
 func (s *Store) GetVhost(ctx context.Context, n int) (Vhost, error) {
-	v, err := scanVhost(s.db.QueryRowContext(ctx, `SELECT `+vhostColumns+` FROM vhosts WHERE n = ?`, n))
+	v, err := scanVhost(s.db.QueryRowContext(ctx, `SELECT `+vhostColumns+` FROM `+vhostTables+` WHERE n = ?`, n))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Vhost{}, fmt.Errorf("%w: vhost %d", ErrNotFound, n)
 	}
@@ -275,7 +302,7 @@ func (s *Store) GetVhost(ctx context.Context, n int) (Vhost, error) {
 
 // ListVhosts returns vhosts by number; ownerID 0 lists every owner's.
 func (s *Store) ListVhosts(ctx context.Context, ownerID int64) ([]Vhost, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+vhostColumns+` FROM vhosts
+	rows, err := s.db.QueryContext(ctx, `SELECT `+vhostColumns+` FROM `+vhostTables+`
 		WHERE ? = 0 OR owner_id = ? ORDER BY n`, ownerID, ownerID)
 	if err != nil {
 		return nil, err
@@ -352,9 +379,9 @@ func (s *Store) SetVhostLibrary(ctx context.Context, n int, on bool) error {
 	return affectedOne(res, err, fmt.Sprintf("vhost %d", n))
 }
 
-// SetVhostAllowHTTP records whether a site answers plain HTTP instead of redirecting to HTTPS.
+// SetVhostAllowHTTP records whether a site or app answers plain HTTP instead of redirecting to HTTPS.
 func (s *Store) SetVhostAllowHTTP(ctx context.Context, n int, on bool) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET allow_http = ? WHERE n = ? AND kind = 'site'`, on, n)
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET allow_http = ? WHERE n = ? AND kind <> 'redirect'`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("site %d", n))
 }
 
@@ -364,10 +391,10 @@ func (s *Store) SetVhostMail(ctx context.Context, n int, on bool) error {
 	return affectedOne(res, err, fmt.Sprintf("site %d", n))
 }
 
-// SetVhostDirectMailBlocked records whether the firewall refuses a site's own connections to
+// SetVhostDirectMailBlocked records whether the firewall refuses a site's or app's own connections to
 // mail services.
 func (s *Store) SetVhostDirectMailBlocked(ctx context.Context, n int, on bool) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET direct_mail_blocked = ? WHERE n = ? AND kind = 'site'`, on, n)
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET direct_mail_blocked = ? WHERE n = ? AND kind <> 'redirect'`, on, n)
 	return affectedOne(res, err, fmt.Sprintf("site %d", n))
 }
 
@@ -389,14 +416,14 @@ func (s *Store) DirectMailBlockedVhosts(ctx context.Context) ([]int, error) {
 	return out, rows.Err()
 }
 
-// SetVhostTempName sets a site's temporary name, or clears it when name is empty. A name
+// SetVhostTempName sets a site's or app's temporary name, or clears it when name is empty. A name
 // another vhost has is ErrConflict.
 func (s *Store) SetVhostTempName(ctx context.Context, n int, name string) error {
 	var v any
 	if name != "" {
 		v = name
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET temp_name = ? WHERE n = ? AND kind = 'site'`, v, n)
+	res, err := s.db.ExecContext(ctx, `UPDATE vhosts SET temp_name = ? WHERE n = ? AND kind <> 'redirect'`, v, n)
 	if isConstraint(err) {
 		return fmt.Errorf("%w: temporary name %s is taken", ErrConflict, name)
 	}

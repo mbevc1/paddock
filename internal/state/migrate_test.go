@@ -3,7 +3,9 @@ package state
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -155,5 +157,96 @@ func TestCollaboratorMigrationKeepsKeysWorking(t *testing.T) {
 	}
 	if acc, err := s.OwnerUserAccess(ctx, 1, 7); err != nil || acc.Synced {
 		t.Errorf("owner 1 after the migration = %+v, %v", acc, err)
+	}
+}
+
+const seedBeforeApps = `
+INSERT INTO php_versions (version, installed_at) VALUES ('8.3', '2026-11-19T00:00:00Z');
+INSERT INTO owners (id, name, created_at) VALUES (1, 'acme', '2026-11-19T00:00:00Z');
+INSERT INTO vhosts (n, id, owner_id, uid, php_version, status, created_at, php_memory_mb, php_upload_mb, php_exec_s, suspended_by,
+	library, allow_http, temp_name, mail_enabled, direct_mail_blocked)
+	VALUES (1, 'v00001', 1, 1000000001, '8.3', 'suspended', '2026-11-19T00:00:00Z', 256, 64, 90, 'owner', 1, 1, 'x.tmp.example.com', 1, 1);
+INSERT INTO vhosts (n, id, owner_id, uid, status, created_at, kind, redirect_url, redirect_code, redirect_keep_path, storage)
+	VALUES (2, 'v00002', 1, 1000000002, 'active', '2026-11-19T00:00:00Z', 'redirect', 'https://example.org/', 302, 1, 1);
+INSERT INTO vhosts (n, id, owner_id, uid, php_version, status, created_at) VALUES (5, 'v00005', 1, 1000000005, '8.3', 'active', '2026-11-19T00:00:00Z');
+INSERT INTO domains VALUES ('a.example.com', 1, 1), ('b.example.com', 2, 1);
+INSERT INTO databases VALUES ('v00001_app', 1, '2026-11-19T00:00:00Z');
+INSERT INTO certs (vhost_n, source, updated_at) VALUES (1, 'acme', '2026-11-19T00:00:00Z');
+INSERT INTO cron_jobs (vhost_n, schedule, script, created_at) VALUES (1, 'every 5m', 'public/x.php', '2026-11-19T00:00:00Z');
+INSERT INTO owner_users (user_id, owner_id) VALUES (9, 1);
+INSERT INTO collaborator_grants VALUES (9, 1), (9, 2);
+DELETE FROM vhosts WHERE n = 5;
+`
+
+// The rebuild keeps every column of every vhost, the rows that reference it, the indexes and the
+// numbers used before.
+func TestAppMigrationKeepsVhosts(t *testing.T) {
+	ctx := context.Background()
+	path := stateAt(t, 36, seedBeforeApps)
+	dump := func(s *sql.DB, query string) []string {
+		t.Helper()
+		rows, err := s.QueryContext(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		cols, err := rows.Columns()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{strings.Join(cols, ",")}
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, fmt.Sprint(vals))
+		}
+		return out
+	}
+	queries := []string{
+		`SELECT * FROM vhosts ORDER BY n`, `SELECT * FROM domains ORDER BY name`, `SELECT * FROM databases`, `SELECT * FROM certs`,
+		`SELECT * FROM cron_jobs`, `SELECT * FROM collaborator_grants`, `SELECT seq FROM sqlite_sequence WHERE name = 'vhosts'`,
+		`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'vhosts' AND sql IS NOT NULL ORDER BY name`,
+		`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'vhosts%'`,
+	}
+	before := map[string][]string{}
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range queries {
+		before[q] = dump(old, q)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, q := range queries {
+		if got := dump(s.db, q); !slices.Equal(got, before[q]) {
+			t.Errorf("%s\n got %q\nwant %q", q, got, before[q])
+		}
+	}
+	site, err := s.GetVhost(ctx, 1)
+	if err != nil || !site.IsSite() || site.TempName != "x.tmp.example.com" {
+		t.Errorf("site = %+v, %v", site, err)
+	}
+	if r, err := s.GetVhost(ctx, 2); err != nil || !r.IsRedirect() || !r.Storage {
+		t.Errorf("redirect = %+v, %v", r, err)
+	}
+	if err := s.DeleteVhost(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := dump(s.db, `SELECT * FROM cron_jobs`); len(got) != 1 {
+		t.Errorf("cron jobs no longer go with their vhost: %q", got)
 	}
 }
