@@ -192,9 +192,14 @@ func beginTransferWith(ctx context.Context, store *state.Store, h *Host, actor *
 	}, nil
 }
 
-// helperArgv runs paddock transfer with args as the vhost's user in its sandbox and owner
-// slice, at low priority.
+// helperArgv runs paddock transfer with args as sandboxedArgv does.
 func helperArgv(ctx context.Context, store *state.Store, sv state.Vhost, args ...string) ([]string, error) {
+	return sandboxedArgv(ctx, store, sv, append([]string{"transfer"}, args...)...)
+}
+
+// sandboxedArgv runs paddock with args as the vhost's user in its sandbox and owner slice, at low
+// priority.
+func sandboxedArgv(ctx context.Context, store *state.Store, sv state.Vhost, args ...string) ([]string, error) {
 	v, err := renderedVhost(ctx, store, sv)
 	if err != nil {
 		return nil, err
@@ -209,7 +214,7 @@ func helperArgv(ctx context.Context, store *state.Store, sv state.Vhost, args ..
 	for _, p := range props {
 		argv = append(argv, "--property="+p)
 	}
-	return append(append(argv, "--", paddockBin, "transfer"), args...), nil
+	return append(append(argv, "--", paddockBin), args...), nil
 }
 
 // runHelper runs the helper and decodes the result it prints.

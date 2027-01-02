@@ -1,4 +1,4 @@
--- App vhosts (§21) run a program of their own instead of PHP. A new kind needs new CHECKs, which
+-- App vhosts (§22) run a program of their own instead of PHP. A new kind needs new CHECKs, which
 -- SQLite allows only by rebuilding the table. The migration runs with foreign keys off, so
 -- dropping the old table leaves the rows that reference it in place.
 CREATE TABLE vhosts_new (

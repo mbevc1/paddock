@@ -90,6 +90,8 @@ func (r *reconciler) write(f render.File) (*render.Change, error) {
 type unitRefresh struct {
 	httpdConf, fpmConf       *render.Change
 	restartHTTPD, restartFPM bool
+	// restartApp is set when an app's unit or environment changed.
+	restartApp bool
 }
 
 // Reconcile re-renders and re-applies everything in state.db. It repairs files,
@@ -117,6 +119,10 @@ func Reconcile(ctx context.Context, store *state.Store, h *Host) (ReconcileResul
 	if err := reconcileFirewall(ctx, store, h, &res); err != nil {
 		h.logger().Error("reconcile: firewall rules", "err", err)
 		res.Errors = append(res.Errors, problem("firewall rules", err))
+	}
+	if err := reconcileAppPortLabels(ctx, store, h, &res); err != nil {
+		h.logger().Error("reconcile: SELinux app ports", "err", err)
+		res.Errors = append(res.Errors, problem("SELinux app ports", err))
 	}
 	if err := reconcileSendmail(ctx, store, h, &res); err != nil {
 		h.logger().Error("reconcile: SELinux mail ports", "err", err)
@@ -205,9 +211,9 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 			continue
 		}
 		frontChanges = append(frontChanges, rc.changed[frontStart:]...)
-		if sv.IsRedirect() {
-			if sv.Storage {
-				storage = append(storage, plan{sv: sv, v: v})
+		if !sv.IsSite() {
+			if sv.HasFiles() {
+				storage = append(storage, plan{sv: sv, v: v, refresh: refresh})
 			}
 			continue
 		}
@@ -264,6 +270,11 @@ func reconcileOwner(ctx context.Context, store *state.Store, h *Host, ownerID in
 		}
 		if err != nil {
 			fail("disk limit of "+p.sv.ID, err)
+		}
+		if p.sv.IsApp() {
+			if err := reconcileApp(ctx, h, p.sv, p.v, p.refresh.restartApp); err != nil {
+				fail("app of "+p.sv.ID, err)
+			}
 		}
 	}
 
@@ -333,7 +344,7 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 		return v, unitRefresh{}, err
 	}
 	dirs, files := vhostSubdirs, vhostFiles
-	if sv.IsRedirect() {
+	if !sv.IsSite() {
 		dirs, files = storageSubdirs, storageFiles
 	}
 	for _, d := range dirs {
@@ -353,6 +364,14 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 		return v, unitRefresh{}, err
 	}
 	var ref unitRefresh
+	var appUnit, appEnv string
+	if sv.IsApp() {
+		unit, env, err := render.AppFiles(v)
+		if err != nil {
+			return v, unitRefresh{}, err
+		}
+		appUnit, appEnv = unit.Path, env.Path
+	}
 	for _, f := range rendered {
 		c, err := rc.write(f)
 		if err != nil {
@@ -370,6 +389,8 @@ func reconcileVhostFiles(ctx context.Context, store *state.Store, rc *reconciler
 			ref.restartHTTPD = true
 		case dropInPath(v.FPMUnit()):
 			ref.restartFPM = true
+		case appUnit, appEnv:
+			ref.restartApp = true
 		}
 	}
 

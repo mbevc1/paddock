@@ -21,3 +21,17 @@
 (filecon "/var/run/paddock/pma(/.*)?" any (system_u object_r httpd_var_run_t ((s0) (s0))))
 ; Sites' PHP, as httpd_t, runs paddock sendmail, which connects to the mail gateway's socket here.
 (filecon "/var/run/paddock/mail(/.*)?" any (system_u object_r httpd_var_run_t ((s0) (s0))))
+; An app vhost's program runs in a domain of its own, permissive since what it needs depends on the
+; program: the sandbox of its unit confines it, and the audit log names what enforcing would refuse.
+(type paddock_app_t)
+(roletype system_r paddock_app_t)
+(typeattributeset domain (paddock_app_t))
+(typepermissive paddock_app_t)
+(allow init_t paddock_app_t (process (transition siginh rlimitinh noatsecure)))
+(allow init_t paddock_app_t (process2 (nnp_transition nosuid_transition)))
+; The agent gives this type to app vhosts' ports: the front Apache may connect to one, and no web
+; PHP may open one and take an app's visitors while it is down.
+(type paddock_app_port_t)
+(roletype object_r paddock_app_port_t)
+(typeattributeset port_type (paddock_app_port_t))
+(allow httpd_t paddock_app_port_t (tcp_socket (name_connect)))

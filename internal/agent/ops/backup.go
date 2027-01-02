@@ -319,7 +319,7 @@ func writeVhostBackup(ctx context.Context, store *state.Store, h *Host, sv state
 	var err error
 	if what.Files {
 		roots := transfer.Roots
-		if sv.IsRedirect() {
+		if !sv.IsSite() {
 			roots = []string{"private"}
 		}
 		argv, err := helperArgv(ctx, store, sv, "tar", "-dir", BaseWWW+"/"+sv.ID, "-include", strings.Join(roots, ","))

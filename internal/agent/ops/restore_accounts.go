@@ -56,7 +56,7 @@ func restoreAccounts(ctx context.Context, store *state.Store, h *Host, a Account
 		default:
 			sftp[acc.Name] = true
 		}
-		if v.IsRedirect() {
+		if !v.IsSite() {
 			continue
 		}
 		primary[v.ID] = true

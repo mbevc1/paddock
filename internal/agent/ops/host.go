@@ -87,6 +87,10 @@ type Host struct {
 	// SendMail delivers a message through an SMTP relay; nil uses mailer.Send.
 	SendMail func(ctx context.Context, r mailer.Relay, from string, to []string, msg []byte) error
 
+	// AppStartTimeout is how long an app's program has to listen on its port; 0 means
+	// appStartTimeout.
+	AppStartTimeout time.Duration
+
 	// mu serializes host changes, so two operations never interleave edits and reloads of
 	// shared services such as the front Apache.
 	mu sync.Mutex

@@ -44,8 +44,11 @@ func registerVhostRedirect(r *agent.Registry, store *state.Store, h *Host) {
 		}})
 }
 
-// requireSite refuses a redirect vhost, which has no files, PHP, databases, or accounts.
+// requireSite refuses redirect and app vhosts, which have no public files, PHP or databases.
 func requireSite(sv state.Vhost) error {
+	if sv.IsApp() {
+		return api.Errorf(api.CodeConflict, "vhost %s runs an app and hosts no site", sv.ID)
+	}
 	if sv.IsRedirect() {
 		return api.Errorf(api.CodeConflict, "vhost %s is a redirect and hosts no site", sv.ID)
 	}
@@ -59,6 +62,18 @@ func loadSite(ctx context.Context, store *state.Store, actor *api.Actor, vhostID
 		return state.Vhost{}, err
 	}
 	return sv, requireSite(sv)
+}
+
+// loadServed is loadVhost for operations a site and an app support, and a redirect does not.
+func loadServed(ctx context.Context, store *state.Store, actor *api.Actor, vhostID string) (state.Vhost, error) {
+	sv, err := loadVhost(ctx, store, actor, vhostID)
+	if err != nil {
+		return state.Vhost{}, err
+	}
+	if sv.IsRedirect() {
+		return state.Vhost{}, requireSite(sv)
+	}
+	return sv, nil
 }
 
 // requireFiles refuses a redirect vhost whose private space is off, which has no files.
@@ -156,7 +171,7 @@ func setRedirect(ctx context.Context, store *state.Store, h *Host, actor *api.Ac
 		return err
 	}
 	if !sv.IsRedirect() {
-		return api.Errorf(api.CodeConflict, "vhost %s hosts a site, not a redirect", sv.ID)
+		return api.Errorf(api.CodeConflict, "vhost %s is not a redirect", sv.ID)
 	}
 	sv, err = lockedVhost(ctx, store, h, sv.N)
 	if err != nil {
@@ -221,7 +236,7 @@ func setRedirectSuspended(ctx context.Context, store *state.Store, h *Host, sv s
 	return nil
 }
 
-// teardownRedirect removes a redirect vhost's front config and uploaded certificate.
+// teardownRedirect removes the front config and uploaded certificate of a redirect or app vhost.
 func teardownRedirect(ctx context.Context, h *Host, v render.Vhost) error {
 	if err := removeFront(ctx, h, v); err != nil {
 		return err

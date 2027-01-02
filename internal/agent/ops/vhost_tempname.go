@@ -103,7 +103,7 @@ func setTempDomain(ctx context.Context, store *state.Store, h *Host, name string
 // a Let's Encrypt certificate of its own, or takes it away so the front serves the site's
 // domains again.
 func setVhostTempName(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostTempNameArgs) error {
-	sv, err := loadSite(ctx, store, actor, args.VhostID)
+	sv, err := loadServed(ctx, store, actor, args.VhostID)
 	if err != nil {
 		return err
 	}

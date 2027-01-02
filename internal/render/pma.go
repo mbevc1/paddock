@@ -128,7 +128,7 @@ func PMAFront(s PMASite) (File, error) {
 	data["TLS"] = string(TLSACME)
 	data["Suspended"] = false
 	data["Redirect"], data["AllowHTTP"], data["Temporary"] = nil, false, false
-	data["Backend"], data["ProxyOptions"] = "http://" + pmaAddress + ":81/", siteProxyOptions
+	data["Backend"], data["ProxyOptions"] = "http://"+pmaAddress+":81/", siteProxyOptions
 	data["Networks"] = []string(nil)
 	return file(PMAFrontPath, "front.tmpl", data)
 }

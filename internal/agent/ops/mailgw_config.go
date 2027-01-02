@@ -57,7 +57,7 @@ func MailConfig(ctx context.Context, store *state.Store, heloName string) (mailg
 		return c, err
 	}
 	for _, v := range vhosts {
-		if v.IsRedirect() || v.UID <= 0 {
+		if !v.IsSite() || v.UID <= 0 {
 			continue
 		}
 		domains, err := store.Domains(ctx, v.N)

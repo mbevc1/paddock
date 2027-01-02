@@ -28,6 +28,8 @@ type VhostView struct {
 	CreatedAt   time.Time `json:"created_at"`
 	// Redirect is set on a redirect vhost.
 	Redirect *RedirectView `json:"redirect,omitempty"`
+	// App is set on an app vhost.
+	App *AppView `json:"app,omitempty"`
 	// Storage is set on a redirect vhost whose private space is on.
 	Storage bool `json:"storage,omitempty"`
 	// TempName is the temporary name a site is served under instead of its domains.
@@ -192,6 +194,9 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 	if r := sv.Redirect; r != nil {
 		v.Redirect = &RedirectView{URL: r.URL, Code: r.Code, KeepPath: r.KeepPath}
 		v.Storage = sv.Storage
+	} else if sv.IsApp() {
+		// The server-wide setting is an SELinux boolean for sites' PHP, which apps run without.
+		v.App, v.ExternalMail = appView(sv.App), !sv.DirectMailBlocked
 	} else if !sv.DirectMailBlocked {
 		if v.ExternalMail, err = store.SitesMailPorts(ctx); err != nil {
 			return VhostView{}, err

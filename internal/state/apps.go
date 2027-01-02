@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// App is what an app vhost (§21) runs: a program in its private folder, behind the front.
+// App is what an app vhost (§22) runs: a program in its private folder, behind the front.
 type App struct {
 	// Program is the program's path relative to the private folder, where it also runs.
 	Program string

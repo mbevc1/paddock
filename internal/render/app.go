@@ -21,7 +21,7 @@ type App struct {
 	Networks []string
 }
 
-// NewAppVhost validates an app vhost (§21), whose front proxies to the program's port on
+// NewAppVhost validates an app vhost (§22), whose front proxies to the program's port on
 // 127.0.0.1.
 func NewAppVhost(n int, ownerID int64, primary string, aliases []string, a App) (Vhost, error) {
 	id, err := validate.VhostNumber(n)

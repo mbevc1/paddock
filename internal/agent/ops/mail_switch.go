@@ -47,7 +47,7 @@ func registerMailSwitch(r *agent.Registry, store *state.Store, h *Host) {
 		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		sv, err := loadSite(ctx, store, c.Actor, args.VhostID)
+		sv, err := loadServed(ctx, store, c.Actor, args.VhostID)
 		if err != nil {
 			return nil, err
 		}

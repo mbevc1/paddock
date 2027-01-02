@@ -20,7 +20,15 @@ func reconcileFirewall(ctx context.Context, store *state.Store, h *Host, res *Re
 	if err != nil {
 		return err
 	}
-	change, err := h.Files.Write(render.NFTables(noMail))
+	apps, err := store.AppPorts(ctx)
+	if err != nil {
+		return err
+	}
+	ports := make([]int, len(apps))
+	for i, a := range apps {
+		ports[i] = a.Port
+	}
+	change, err := h.Files.Write(render.NFTables(noMail, ports))
 	if err != nil || !change.Changed() {
 		return err
 	}

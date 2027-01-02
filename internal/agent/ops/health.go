@@ -40,6 +40,9 @@ type VhostHealth struct {
 	FPM        UnitState         `json:"fpm,omitempty"`
 	// Redirect marks a redirect vhost, which has no units.
 	Redirect bool `json:"redirect,omitempty"`
+	// App marks an app vhost, and Program is its program's unit once it has been started.
+	App     bool      `json:"app,omitempty"`
+	Program UnitState `json:"program,omitempty"`
 	// TempName is the temporary name the vhost is served at in place of its domains, if any.
 	TempName string `json:"temp_name,omitempty"`
 	// MailEnabled says the site may send mail through the gateway.
@@ -194,7 +197,7 @@ func serverHealth(ctx context.Context, store *state.Store, h *Host) ([]VhostHeal
 			return nil, err
 		}
 		vh := VhostHealth{ID: sv.ID, OwnerID: sv.OwnerID, Primary: view.Primary, PHPVersion: sv.PHPVersion, Status: sv.Status,
-			Redirect: sv.IsRedirect(), TempName: sv.TempName, MailEnabled: sv.MailEnabled, ExternalMail: view.ExternalMail}
+			Redirect: sv.IsRedirect(), App: sv.IsApp(), TempName: sv.TempName, MailEnabled: sv.MailEnabled, ExternalMail: view.ExternalMail}
 		if vh.Cert, err = certs.status(ctx, store, sv, view.Primary); err != nil {
 			return nil, err
 		}
@@ -202,6 +205,13 @@ func serverHealth(ctx context.Context, store *state.Store, h *Host) ([]VhostHeal
 			v, err := renderedVhost(ctx, store, sv)
 			if err != nil {
 				return nil, err
+			}
+			if sv.IsApp() {
+				if sv.App.Started {
+					vh.Program = h.unitState(ctx, v.AppUnit())
+				}
+				out = append(out, vh)
+				continue
 			}
 			vh.Backend = h.unitState(ctx, v.HTTPDUnit())
 			vh.FPM = h.unitState(ctx, v.FPMUnit())

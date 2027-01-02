@@ -162,8 +162,8 @@ func restoreFiles(ctx context.Context, store *state.Store, h *Host, actor *api.A
 		return nil, err
 	}
 	defer release()
-	if sv.IsRedirect() && args.Files != RestorePrivate {
-		return nil, api.Errorf(api.CodeInvalidArgument, "redirect %s has only a private folder to restore", sv.ID)
+	if !sv.IsSite() && args.Files != RestorePrivate {
+		return nil, api.Errorf(api.CodeInvalidArgument, "vhost %s has only a private folder to restore", sv.ID)
 	}
 	root, _, err := openBackup(ctx, store, h, sv, args.Backup)
 	if err != nil {

@@ -34,7 +34,7 @@ func setVhostStorage(ctx context.Context, store *state.Store, h *Host, actor *ap
 		return err
 	}
 	if !sv.IsRedirect() {
-		return api.Errorf(api.CodeConflict, "vhost %s hosts a site, which always has its files", sv.ID)
+		return api.Errorf(api.CodeConflict, "vhost %s is no redirect and always has its files", sv.ID)
 	}
 	sv, err = lockedVhost(ctx, store, h, sv.N)
 	if err != nil {
@@ -89,7 +89,7 @@ func setVhostStorage(ctx context.Context, store *state.Store, h *Host, actor *ap
 	return nil
 }
 
-// applyStorage builds a redirect vhost's private file space: the parts of a site that hold and
+// applyStorage builds the private file space of a redirect or app vhost: the parts of a site that hold and
 // reach its files (user, private/ folder, XFS project, SFTP jail and its mount) and none that
 // serve or run code. Each step registers its undo.
 func applyStorage(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, v render.Vhost, l render.Limits, diskMB int) error {
@@ -183,7 +183,7 @@ func applyStorage(ctx context.Context, h *Host, undo *rollback, sv state.Vhost, 
 }
 
 // storageFiles are the rendered files of a private file space: its owner's slice, its login
-// slice and its jail mount.
+// slice and its jail mount, and for an app its program's unit and environment.
 func storageFiles(v render.Vhost, l render.Limits) ([]render.File, error) {
 	owner, err := render.OwnerSlice(l)
 	if err != nil {
@@ -197,10 +197,18 @@ func storageFiles(v render.Vhost, l render.Limits) ([]render.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []render.File{owner, user, mount}, nil
+	files := []render.File{owner, user, mount}
+	if v.IsApp() {
+		unit, env, err := render.AppFiles(v)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, unit, env)
+	}
+	return files, nil
 }
 
-// teardownStorage removes a redirect vhost's private file space: its SFTP account, owner jail
+// teardownStorage removes the private file space of a redirect or app vhost: its SFTP account, owner jail
 // mount, jail, user and files, which are archived as a deleted site's are. Every step accepts
 // work already done, so a failed run can be repeated.
 func teardownStorage(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, v render.Vhost) error {
