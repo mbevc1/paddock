@@ -32,6 +32,7 @@ Fill in each row after running the script on a fresh VM (see `poc/README.md`). P
 | T0.11 Scale | `11-scale.sh` | not run | |
 | T0.12 Red team | `90-redteam.sh` | not run | |
 | T2.14 slice 1 ID-mapped owner jail | `12-idmap.sh` | PASS on the VM, 2026-12-06 | AlmaLinux 9.9, kernel `5.14.0-741.29.1.el9_9`, OpenSSH 9.9p1, util-linux 2.37.4, selinux-policy 38.1.86. See below. |
+| T2.17 slice 1 App vhost | `13-app.sh` | not run | |
 
 ## T0.11 measurements
 
