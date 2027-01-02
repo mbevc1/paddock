@@ -23,7 +23,7 @@ One binary runs as two processes. `paddock web` serves the panel as an unprivile
 
 Early development. Packages are not signed yet, so install Paddock on disposable test machines only. `docs/plan.md` holds the specification (part 1) and the task list (part 2).
 
-- **Phase 0:** proof-of-concept scripts in `poc/` check the design on a VM. Results go into `docs/poc-results.md`.
+- **Phase 0:** the proof of concept is over; `docs/poc-results.md` keeps its design decisions.
 - **Phase 1:** the agent, the web panel, the RPM and the bootstrap script, published on the [Releases page](https://github.com/mbevc1/paddock/releases).
 
 ## Install
@@ -53,16 +53,15 @@ make check
 
 ## Test VM
 
-Host-changing code runs only on a disposable AlmaLinux 9.4+ VM with a second disk for `/srv/www`. `poc/Vagrantfile` defines one (box `almalinux/9`):
+Host-changing code runs only on a disposable AlmaLinux 9.4+ VM with a second disk for `/srv/www`. `test/Vagrantfile` defines one (box `almalinux/9`); `VM_MEMORY`, `VM_CPUS` and `VM_WWW_DISK_GB` size it:
 
 ```bash
-cd poc
+cd test
 vagrant up
-vagrant ssh -c 'sudo /vagrant/poc/00-setup.sh --device /dev/vdb --format'
 vagrant snapshot save clean
 ```
 
-See `poc/README.md` for the phase 0 checks. After `bootstrap.sh`, the integration suite and red team run as root on the VM:
+Install Paddock on it with `bootstrap.sh`, from a release as above or from a [local build](INSTALL.md#installing-a-local-build). The integration suite and red team then run as root on the VM:
 
 ```bash
 sudo PADDOCK_INTEGRATION=1 make integration

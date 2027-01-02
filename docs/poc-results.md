@@ -1,6 +1,6 @@
 # Phase 0 results
 
-Fill in each row after running the script on a fresh VM (see `poc/README.md`). Paste the `FAIL` lines and SELinux denials under the task, and update `docs/plan.md` part 1 where a result changes the design.
+The phase 0 scripts are removed; they remain in git history under `poc/`, for example in release v0.56.1. Only `12-idmap.sh` was run to a recorded result. This page keeps that result and the design decisions made while writing the scripts.
 
 ## Environment
 
@@ -55,7 +55,7 @@ Run on the VM, a Paddock server rather than a fresh install, with the standalone
 
 ## Open design questions
 
-Raised while writing the scripts; each needs a VM result before part 1 changes.
+Raised while writing the scripts. Those marked "Decided" are in part 1 of the plan.
 
 1. **Backend runtime directory (§7.2).** The backend config sets no `DefaultRuntimeDir`, so httpd would keep mutexes and sockets under `/run/httpd`, which the vhost user cannot write. The PoC adds `DefaultRuntimeDir /run/paddock-httpd/<id>`; T0.3 shows whether the spec needs it.
 2. **`combined` log format (§7.2).** `CustomLog ... combined` refers to a nickname that `httpd.conf` defines. The backend config loads no `httpd.conf`, so the PoC defines the format itself.
