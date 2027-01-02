@@ -26,17 +26,23 @@ type Page struct {
 	Data     any
 	// Path is the request's path, which the navigation marks as current.
 	Path string
-	// Unlocked says an admin call made for this page succeeded, so the admin's window is open
-	// and forms need no TOTP code.
-	Unlocked bool
+	// unlocked asks the agent, once, whether the admin window is open; nil for anyone else.
+	unlocked func() bool
+	// staleStepUp says an admin's step-up check is older than 5 minutes.
+	staleStepUp bool
 	// Theme is this browser's choice of system, light or dark.
 	Theme string
 	// Acting names the owner an admin acts as, for the banner.
 	Acting *ActingAs
-	// AskCode says a step-up form asks an admin for an authenticator code: the session's
-	// step-up check is older than 5 minutes and the admin window is closed.
-	AskCode bool
 }
+
+// Unlocked says the admin window is open, so admin forms need no TOTP code. Templates call it
+// only where a form would ask for one, since the agent logs the question.
+func (p Page) Unlocked() bool { return p.unlocked != nil && p.unlocked() }
+
+// AskCode says a step-up form asks an admin for an authenticator code: the step-up check is
+// stale and the admin window is closed.
+func (p Page) AskCode() bool { return p.staleStepUp && !p.Unlocked() }
 
 // ActingAs is the owner an admin acts as; Name is empty when it could not be read.
 type ActingAs struct {
@@ -252,13 +258,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 	if p.Identity != nil && p.Identity.Impersonating() != 0 {
 		p.Acting = s.actingAs(r, p.Identity.Impersonating())
 	}
-	if use, ok := r.Context().Value(codeUseKey{}).(*codeUse); ok {
-		p.Unlocked = use.unlocked
-	}
-	if p.Identity != nil && !p.Identity.Pending && p.Identity.Admin() && !p.Unlocked &&
-		s.now().Sub(p.Identity.Session.AuthAt) > stepUpWindow {
-		locked, err := s.adminLocked(r)
-		p.AskCode = locked || err != nil
+	if p.Identity != nil && !p.Identity.Pending && p.Identity.Admin() {
+		p.unlocked = sync.OnceValue(func() bool {
+			locked, err := s.adminLocked(r)
+			return !locked && err == nil
+		})
+		p.staleStepUp = s.now().Sub(p.Identity.Session.AuthAt) > stepUpWindow
 	}
 	if p.Identity != nil && !p.Identity.Pending {
 		if n, err := s.store.UnreadCount(r.Context(), p.Identity.User.ID); err == nil {

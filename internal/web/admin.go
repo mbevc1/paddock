@@ -77,9 +77,8 @@ func (s *Server) adminRoutes(rt *Router) {
 	rt.Handle(Route{Method: "GET", Pattern: "/admin/audit", Perm: PermAudit, Handler: s.auditPage})
 }
 
-// codeUse tracks whether a request already sent its TOTP code to the agent, and whether an
-// admin call succeeded, which leaves the admin's window open.
-type codeUse struct{ sent, unlocked bool }
+// codeUse tracks whether a request already sent its TOTP code to the agent.
+type codeUse struct{ sent bool }
 
 type codeUseKey struct{}
 
@@ -110,9 +109,6 @@ func (s *Server) callWithCode(r *http.Request, op string, actor *api.Actor, args
 		}
 	}
 	err := s.agent.Call(r.Context(), op, actor, code, args, result)
-	if err == nil && use != nil {
-		use.unlocked = true
-	}
 	if code != "" {
 		if e := api.AsError(err); e != nil && e.Code == api.CodeTOTPInvalid {
 			s.limiter.Fail(keys...)
