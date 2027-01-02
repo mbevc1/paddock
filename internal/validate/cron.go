@@ -41,6 +41,11 @@ func CronArgs(args []string) error {
 	if len(args) > MaxCronArgs {
 		return invalid("at most %d arguments", MaxCronArgs)
 	}
+	return argWords(args)
+}
+
+// argWords checks arguments that go into a unit's ExecStart= as they are.
+func argWords(args []string) error {
 	for _, a := range args {
 		if len(a) > maxCronArgBytes || !cronArgPattern.MatchString(a) {
 			return invalid("argument %q: use letters, digits and . _ : / = @ , + -", a)
