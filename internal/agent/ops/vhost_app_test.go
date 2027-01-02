@@ -426,6 +426,7 @@ func TestAppVhostInOtherOperations(t *testing.T) {
 func TestAppBackupAndHealth(t *testing.T) {
 	ctx := context.Background()
 	h := appVhostEnv(t, true)
+	h.host.FS.Owns = func(uint32, int) bool { return true }
 	h.run.On(systemdRun).Return(system.Result{Stdout: privateStream(t)}, nil)
 	mark := len(h.run.Calls())
 	if v, err := runBackup(t, h.env); err != nil || v.Files == 0 {
