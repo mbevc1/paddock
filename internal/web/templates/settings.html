@@ -34,7 +34,7 @@
 </section>
 <section>{{$m := $d.MailRelay}}
   <h2>Mail relay{{if $m.Host}} <span class="badge active">on</span>{{else}} <span class="badge">off</span>{{end}}</h2>
-  <p>Paddock sends mail through this SMTP relay, and only over TLS: STARTTLS, usually on port 587, or TLS from the first byte, usually on port 465. The relay's certificate must match its host name. The password stays in the agent and is never shown again. Every domain mail is sent from needs SPF and DKIM records for the relay, or receivers may reject its mail. Sites' mail will use this relay once the mail gateway is in place.</p>
+  <p>Paddock sends mail through this SMTP relay, and only over TLS: STARTTLS, usually on port 587, or TLS from the first byte, usually on port 465. The relay's certificate must match its host name. The password stays in the agent and is never shown again. Every domain mail is sent from needs SPF and DKIM records for the relay, or receivers may reject its mail. Sites send through it too, once an admin turns mail on in the site's Mail tab.</p>
   {{if $.Can "server.settings"}}
   <form method="post" action="/admin/settings/mail" class="inline">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
