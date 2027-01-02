@@ -54,6 +54,7 @@ func TestFallsBackToSelfSigned(t *testing.T) {
 			t.Errorf("SNI %q: got %p, %v; want the self-signed certificate", sni, got, err)
 		}
 	}
+	waitFetched(t, m)
 	if m.Trusted() {
 		t.Error("trusted without an ACME certificate")
 	}
