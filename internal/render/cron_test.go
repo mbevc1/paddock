@@ -128,3 +128,22 @@ func TestLibrarySandboxSeesTheLibraryAlone(t *testing.T) {
 		t.Error("a sandbox for owner 0")
 	}
 }
+
+// Cron jobs run as unconfined_service_t, so only this stops one from taking the port of an app
+// that is down.
+func TestCronJobMayNotListen(t *testing.T) {
+	v, _ := reference(t)
+	j, err := NewCronJob(3, "daily at 03:30", "public/cron.php", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := CronUnits(v, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\nSystemCallFilter=~listen\n", "\nSystemCallErrorNumber=EPERM\n"} {
+		if !strings.Contains(string(files[0].Data), want) {
+			t.Errorf("the service lacks %q", strings.TrimSpace(want))
+		}
+	}
+}

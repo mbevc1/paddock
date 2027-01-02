@@ -12,6 +12,9 @@ RuntimeMaxSec={{.RuntimeMax}}
 Nice=10
 IOSchedulingClass=idle
 CapabilityBoundingSet=
+# A job must not take the port of an app that is down.
+SystemCallFilter=~listen
+SystemCallErrorNumber=EPERM
 SyslogIdentifier={{.Unit}}
 
 {{template "sandbox.tmpl" .}}
