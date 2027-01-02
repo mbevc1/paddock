@@ -147,7 +147,7 @@ func noShellAccounts(ctx context.Context, tx *sql.Tx) error {
 // rebuilds are the migrations that rebuild a table other tables reference. They run with
 // foreign keys off, since dropping the old table would otherwise cascade, and check the keys
 // before they commit.
-var rebuilds = map[int]bool{18: true}
+var rebuilds = map[int]bool{18: true, 37: true}
 
 func (s *Store) apply(ctx context.Context, m migration) (err error) {
 	if rebuilds[m.version] {

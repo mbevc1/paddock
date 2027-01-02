@@ -1,0 +1,44 @@
+# path: /etc/systemd/system/paddock-app-v00015.service
+[Unit]
+Description=Paddock app of v00015
+Wants=network-online.target paddock-nft.service
+After=network-online.target paddock-nft.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=v00015
+Group=v00015
+WorkingDirectory=/srv/www/v00015/private
+EnvironmentFile=/etc/paddock/apps/v00015.env
+ExecStart=/usr/bin/paddock app run -port 8000 -- /srv/www/v00015/private/epp/server --verbose -c=epp/app.yaml
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SELinuxContext=system_u:system_r:paddock_app_t:s0
+SyslogIdentifier=paddock-app-v00015
+
+[Service]
+Slice=paddock-owner-3.slice
+TemporaryFileSystem=/srv/www /srv/jail /run/paddock
+BindPaths=/srv/www/v00015
+ReadWritePaths=/srv/www/v00015
+ProtectProc=invisible
+ProcSubset=pid
+PrivateTmp=yes
+PrivateIPC=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+
+[Install]
+WantedBy=multi-user.target

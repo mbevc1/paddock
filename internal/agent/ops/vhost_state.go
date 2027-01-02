@@ -269,6 +269,9 @@ func suspendVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vho
 	if sv.IsRedirect() {
 		return setRedirectSuspended(ctx, store, h, sv, by)
 	}
+	if sv.IsApp() {
+		return setAppSuspended(ctx, store, h, sv, by)
+	}
 	v, err := renderedVhost(ctx, store, sv)
 	if err != nil {
 		return err
@@ -336,6 +339,9 @@ func resumeVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhos
 	}
 	if sv.IsRedirect() {
 		return setRedirectSuspended(ctx, store, h, sv, "")
+	}
+	if sv.IsApp() {
+		return setAppSuspended(ctx, store, h, sv, "")
 	}
 	v, err := renderedVhost(ctx, store, sv)
 	if err != nil {

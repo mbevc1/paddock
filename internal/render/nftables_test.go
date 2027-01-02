@@ -6,7 +6,7 @@ import (
 )
 
 func TestNFTables(t *testing.T) {
-	f := NFTables(nil)
+	f := NFTables(nil, nil)
 	if f.Path != NFTablesPath || f.Mode != 0o644 {
 		t.Errorf("file = %s %v", f.Path, f.Mode)
 	}
@@ -28,7 +28,7 @@ func TestNFTables(t *testing.T) {
 	if strings.Contains(got, refused) {
 		t.Error("465 and 587 are refused with no site blocked")
 	}
-	got = string(NFTables([]int{6, 22}).Data)
+	got = string(NFTables([]int{6, 22}, nil).Data)
 	if !strings.Contains(got, "        meta skuid { 1000000006, 1000000022 } "+refused+"\n") {
 		t.Errorf("rules lack the blocked sites:\n%s", got)
 	}

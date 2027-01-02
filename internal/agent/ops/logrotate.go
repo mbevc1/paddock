@@ -70,7 +70,7 @@ func RotateSiteLogs(ctx context.Context, store *state.Store, h *Host) error {
 	}
 	var errs []error
 	for _, sv := range vhosts {
-		if sv.IsRedirect() || (sv.Status != state.VhostActive && sv.Status != state.VhostSuspended) {
+		if !sv.IsSite() || (sv.Status != state.VhostActive && sv.Status != state.VhostSuspended) {
 			continue
 		}
 		if err := rotateSite(ctx, store, h, sv, rotateBytes); err != nil {

@@ -37,6 +37,8 @@ type VhostCreateArgs struct {
 	Database string `json:"database,omitempty"`
 	// Redirect, when set, makes a redirect vhost, with no PHP version or database.
 	Redirect *RedirectArgs `json:"redirect,omitempty"`
+	// App, when set, makes an app vhost, with no PHP version or database. Only admins may.
+	App *AppArgs `json:"app,omitempty"`
 	// AllowHTTP makes a site answer plain HTTP instead of redirecting it to HTTPS.
 	AllowHTTP bool `json:"allow_http,omitempty"`
 }
@@ -71,6 +73,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerVhostHTTPSRedirect(r, store, h)
 	registerVhostRedirect(r, store, h)
 	registerVhostStorage(r, store, h)
+	registerVhostApp(r, store, h)
 	registerTempNames(r, store, h)
 	registerLogRotation(r, store)
 	registerMailRelay(r, store, h)
@@ -85,7 +88,7 @@ func RegisterVhosts(r *agent.Registry, store *state.Store, h *Host) {
 	registerTransfer(r, store, h)
 	registerBackups(r, store, h)
 	registerDBServer(r, store, h)
-	r.Register(agent.Op{Name: "vhost.create", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true,
+	r.Register(agent.Op{Name: "vhost.create", Class: agent.ClassOwner, Collab: agent.CollabNo, Long: true, Secrets: []string{"env"},
 		Handler: func(ctx context.Context, c *agent.Call) (any, error) {
 			args, err := agent.DecodeArgs[VhostCreateArgs](c)
 			if err != nil {
@@ -271,12 +274,27 @@ func renderedVhost(ctx context.Context, store *state.Store, sv state.Vhost) (ren
 			aliases = append(aliases, d.Name)
 		}
 	}
+	return vhostWithDomains(ctx, store, sv, primary, aliases)
+}
+
+// vhostWithDomains is renderedVhost with these domains instead of the stored ones.
+func vhostWithDomains(ctx context.Context, store *state.Store, sv state.Vhost, primary string, aliases []string) (render.Vhost, error) {
 	if r := sv.Redirect; r != nil {
 		v, err := render.NewRedirectVhost(sv.N, sv.OwnerID, primary, aliases, r.URL, r.Code, r.KeepPath)
 		if err != nil {
 			return render.Vhost{}, err
 		}
 		return v.WithStorage(sv.Storage)
+	}
+	if a := sv.App; a != nil {
+		v, err := render.NewAppVhost(sv.N, sv.OwnerID, primary, aliases, render.App{Program: a.Program, Args: a.Args, Env: a.Env, Port: a.Port, Networks: a.Networks})
+		if err != nil {
+			return render.Vhost{}, err
+		}
+		if v, err = v.WithAllowHTTP(sv.AllowHTTP); err != nil {
+			return render.Vhost{}, err
+		}
+		return v.WithTempName(sv.TempName)
 	}
 	limits, err := store.GetLimits(ctx, sv.OwnerID)
 	if err != nil {
@@ -295,7 +313,7 @@ var vhostSubdirs = []struct {
 // so the vhost user cannot remove or rename the folders in it.
 const siteDirMode fs.FileMode = 0o750
 
-// storageSubdirs are the folders of a redirect vhost's private space.
+// storageSubdirs are the folders of an app vhost and of a redirect vhost's private space.
 var storageSubdirs = []struct {
 	name string
 	mode fs.FileMode
@@ -304,6 +322,9 @@ var storageSubdirs = []struct {
 // createVhost runs the §8 create sequence. Each completed step registers its undo, and a
 // failure runs them in reverse, so a failed create leaves nothing behind but a used number.
 func createVhost(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostCreateArgs) (string, error) {
+	if args.App != nil {
+		return createAppVhost(ctx, store, h, actor, args)
+	}
 	if args.Redirect != nil {
 		if args.AllowHTTP {
 			return "", api.Errorf(api.CodeInvalidArgument, "a redirect vhost has no HTTPS redirect setting")
@@ -621,8 +642,13 @@ func (h *Host) stopUnit(ctx context.Context, unit string) error {
 }
 
 func teardownVhost(ctx context.Context, store *state.Store, h *Host, sv state.Vhost, v render.Vhost) error {
-	if sv.IsRedirect() {
-		if sv.Storage {
+	if !sv.IsSite() {
+		if sv.IsApp() {
+			if err := teardownApp(ctx, store, h, v); err != nil {
+				return err
+			}
+		}
+		if sv.HasFiles() {
 			if err := teardownStorage(ctx, store, h, sv, v); err != nil {
 				return err
 			}

@@ -11,7 +11,6 @@ import (
 
 	"github.com/mbevc1/paddock/internal/agent"
 	"github.com/mbevc1/paddock/internal/api"
-	"github.com/mbevc1/paddock/internal/render"
 	"github.com/mbevc1/paddock/internal/state"
 )
 
@@ -28,6 +27,8 @@ type VhostView struct {
 	CreatedAt   time.Time `json:"created_at"`
 	// Redirect is set on a redirect vhost.
 	Redirect *RedirectView `json:"redirect,omitempty"`
+	// App is set on an app vhost.
+	App *AppView `json:"app,omitempty"`
 	// Storage is set on a redirect vhost whose private space is on.
 	Storage bool `json:"storage,omitempty"`
 	// TempName is the temporary name a site is served under instead of its domains.
@@ -188,7 +189,7 @@ func vhostView(ctx context.Context, store *state.Store, sv state.Vhost) (VhostVi
 		return VhostView{}, err
 	}
 	v := VhostView{ID: sv.ID, OwnerID: sv.OwnerID, PHPVersion: sv.PHPVersion, Status: sv.Status, SuspendedBy: sv.SuspendedBy,
-		Aliases: []string{}, CreatedAt: sv.CreatedAt, TempName: sv.TempName, MailEnabled: sv.MailEnabled, DirectMailBlocked: sv.DirectMailBlocked}
+		Aliases: []string{}, CreatedAt: sv.CreatedAt, TempName: sv.TempName, MailEnabled: sv.MailEnabled, DirectMailBlocked: sv.DirectMailBlocked, App: appView(sv.App)}
 	if r := sv.Redirect; r != nil {
 		v.Redirect = &RedirectView{URL: r.URL, Code: r.Code, KeepPath: r.KeepPath}
 		v.Storage = sv.Storage
@@ -411,22 +412,6 @@ func ownerView(ctx context.Context, store *state.Store, id int64) (OwnerView, er
 	return OwnerView{ID: o.ID, Name: o.Name, CreatedAt: o.CreatedAt, Disabled: o.Disabled, Limits: limitsView(l)}, nil
 }
 
-// aliasedVhost renders sv with new aliases; a redirect may not point at any of them.
-func aliasedVhost(ctx context.Context, store *state.Store, sv state.Vhost, primary string, aliases []string) (render.Vhost, error) {
-	if r := sv.Redirect; r != nil {
-		if _, err := checkRedirect(RedirectArgs(*r), append([]string{primary}, aliases...)); err != nil {
-			return render.Vhost{}, err
-		}
-		return render.NewRedirectVhost(sv.N, sv.OwnerID, primary, aliases, r.URL, r.Code, r.KeepPath)
-	}
-	limits, err := store.GetLimits(ctx, sv.OwnerID)
-	if err != nil {
-		return render.Vhost{}, err
-	}
-	v, _, err := renderInputs(sv, primary, aliases, limits)
-	return v, err
-}
-
 // updateAliases replaces a vhost's alias domains and re-renders its front vhost; mod_md then
 // requests a certificate covering the new names.
 func updateAliases(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostUpdateArgs) error {
@@ -453,7 +438,13 @@ func updateAliases(ctx context.Context, store *state.Store, h *Host, actor *api.
 	if err := h.notReserved(ctx, store, primary, aliases); err != nil {
 		return err
 	}
-	v, err := aliasedVhost(ctx, store, sv, primary, aliases)
+	if r := sv.Redirect; r != nil {
+		// A redirect may not point at any of its own domains.
+		if _, err := checkRedirect(RedirectArgs(*r), append([]string{primary}, aliases...)); err != nil {
+			return err
+		}
+	}
+	v, err := vhostWithDomains(ctx, store, sv, primary, aliases)
 	if err != nil {
 		return err
 	}

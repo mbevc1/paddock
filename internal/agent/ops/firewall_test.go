@@ -44,7 +44,7 @@ func TestReconcileLoadsTheFirewallRules(t *testing.T) {
 	if !slices.Contains(res.Changed, render.NFTablesPath) {
 		t.Errorf("changed = %v", res.Changed)
 	}
-	if data, _ := os.ReadFile(path); string(data) != string(render.NFTables(nil).Data) {
+	if data, _ := os.ReadFile(path); string(data) != string(render.NFTables(nil, nil).Data) {
 		t.Errorf("rules = %q", data)
 	}
 	if checks, reloads, ordered := loads(mark); checks != 1 || reloads != 1 || !ordered {

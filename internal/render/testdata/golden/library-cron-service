@@ -13,6 +13,9 @@ RuntimeMaxSec=1h
 Nice=10
 IOSchedulingClass=idle
 CapabilityBoundingSet=
+# A job must not take the port of an app that is down.
+SystemCallFilter=~listen
+SystemCallErrorNumber=EPERM
 SyslogIdentifier=paddock-cron-v00012-3
 
 [Service]

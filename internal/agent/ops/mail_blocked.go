@@ -55,7 +55,7 @@ func registerMailBlocked(r *agent.Registry, store *state.Store) {
 		if err != nil {
 			return nil, err
 		}
-		sv, err := loadSite(ctx, store, c.Actor, args.VhostID)
+		sv, err := loadServed(ctx, store, c.Actor, args.VhostID)
 		if err != nil {
 			return nil, err
 		}

@@ -125,6 +125,22 @@ func goldenFiles(t *testing.T) map[string]File {
 	}
 	files["front-temp"] = must(Front(temp, FrontOptions{TLS: TLSUpload}))
 	files["front-temp-suspended"] = must(Front(temp, FrontOptions{TLS: TLSACME, Suspended: true}))
+	app, err := NewAppVhost(15, 3, "epp.example.com", []string{"www.epp.example.com"}, App{Program: "epp/server", Args: []string{"--verbose", "-c=epp/app.yaml"},
+		Env: map[string]string{"EPP_USER": "acme", "EPP_PASSWORD": `a "b" \c $d ` + "`e`"}, Port: 8000, Networks: []string{"198.51.100.0/24", "2001:db8::1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["app-unit"], files["app-env"], err = AppFiles(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["front-app"] = must(Front(app, FrontOptions{TLS: TLSACME}))
+	files["front-app-suspended"] = must(Front(app, FrontOptions{TLS: TLSACME, Suspended: true}))
+	appHTTP, err := app.WithAllowHTTP(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["front-app-http"] = must(Front(appHTTP, FrontOptions{TLS: TLSUpload}))
 	if string(libDropIns[0].Data) != string(dropIns[0].Data) {
 		t.Error("the library reached the backend Apache's sandbox")
 	}
@@ -148,8 +164,12 @@ func TestGolden(t *testing.T) {
 			if content != string(want) {
 				t.Errorf("rendered %s differs from %s:\n%s", name, golden, content)
 			}
-			if f.Mode != 0o644 {
-				t.Errorf("mode = %v, want 0644", f.Mode)
+			mode := fileMode
+			if name == "app-env" {
+				mode = 0o600
+			}
+			if f.Mode != mode {
+				t.Errorf("mode = %v, want %v", f.Mode, mode)
 			}
 		})
 	}
@@ -189,7 +209,7 @@ func TestMatchesSpecification(t *testing.T) {
 		"fpm":           string(files["fpm"].Data),
 		"front-acme":    string(files["front-acme"].Data),
 		"mount-jail":    string(files["mount-jail"].Data),
-		"nftables":      string(NFTables([]int{6, 22}).Data),
+		"nftables":      string(NFTables([]int{6, 22}, nil).Data),
 	}
 	for name, path := range map[string]string{
 		"panel-http": "etc/httpd/conf.d/paddock-01-panel.conf",

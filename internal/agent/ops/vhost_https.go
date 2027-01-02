@@ -27,7 +27,11 @@ func registerVhostHTTPSRedirect(r *agent.Registry, store *state.Store, h *Host) 
 // setHTTPSRedirect makes a site's front redirect plain HTTP to HTTPS, or proxy it to the site,
 // and records the setting once Apache has the new config.
 func setHTTPSRedirect(ctx context.Context, store *state.Store, h *Host, actor *api.Actor, args VhostHTTPSRedirectArgs) error {
-	sv, err := usableVhost(ctx, store, h, actor, args.VhostID)
+	sv, err := loadServed(ctx, store, actor, args.VhostID)
+	if err != nil {
+		return err
+	}
+	sv, err = lockUsable(ctx, store, h, sv)
 	if err != nil {
 		return err
 	}

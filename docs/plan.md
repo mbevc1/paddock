@@ -83,6 +83,8 @@ Newline-delimited JSON over the Unix socket, one request and one response per li
 | `db.listen.get`, `db.listen.set` | admin | addresses, each with its source networks and whether it is disabled: extra IPv4 addresses MariaDB listens on besides 127.0.0.1 (a disabled one stays saved but is neither listened on nor open), at most 8, each with 1 to 16 IPv4 networks no wider than /8 (a bare address is taken as /32). Opening the first one is refused while MariaDB has an account for another host or with an empty name. Set closes obsolete firewalld rich rules first, then writes `/etc/my.cnf.d/paddock.listen.cnf` and restarts MariaDB when the addresses change, then opens the new rules, in both the running and the permanent configuration; a failed step undoes the earlier ones. A job. |
 | `dbuser.remote.set` | admin | vhost_id, suffix, remote: let an extra DB user sign in from every network of every enabled listen address. The agent keeps one account per network, `'name'@'10.8.0.0/255.255.255.0'`, with the local account's password hash, privileges and connection limit, and without writes while the owner is over the disk limit; it brings them in line after any change to the user, its password, the listen addresses, the owner's limits or quota, and drops them with the user or its vhost. MariaDB counts connections per account, so each network allows the connection limit again. |
 | `vhost.create` | owner | owner_id, primary domain, aliases, php version |
+| `vhost.app.set` | admin | vhost_id, program, port, args, env, networks (§22); `vhost.create` takes the same under `app`, from an admin only |
+| `vhost.app.restart`, `vhost.app.log` | owner | vhost_id; start or restart an app, read what it printed |
 | `vhost.update` | owner | vhost_id, aliases |
 | `vhost.php.settings` | owner class, admin only | vhost_id, memory limit (32 MB to the owner's memory limit), upload size (1 to 512 MB), max execution time (1 to 300 s); rewrites the FPM pool, checks it, reloads a running master; only an admin acting as no owner, through the admin gate, changes them, and owners see them read-only |
 | `vhost.php.switch` | owner | vhost_id, version |
@@ -918,6 +920,23 @@ A site can be served under a temporary name while its own domains still point el
 
 Phase gates: phase 1 starts only when every phase 0 check passes; phase 2 starts only when a fresh install serves a PHP application through the panel; phase 3 starts after an external security review of agent and panel.
 
+## 22. App vhosts (phase 2)
+
+An app vhost runs one Linux program the customer uploads, behind the front Apache, instead of PHP. Only an admin creates one or changes what it runs, because the program runs with no language sandbox around it. It has a Linux user, a private folder, an SFTP account, certificates, aliases, a temporary name, limits and backups, and no web root, PHP, databases, cron jobs or `mail()`.
+
+- **Settings:** the program's path in `private/`, which is also its working directory; a port from 1024 to 32767 that no other app or program on the server uses, and not 3306, 8080 or 8443; arguments; environment settings; and the addresses or networks that may visit it, empty for everyone. `PORT` and `HOME` are set for the program, and `LD_*` is refused.
+- **Secrets:** environment values are kept in `state.db` and in `/etc/paddock/apps/<vhost>.env` (root, `0600`). The panel, the audit log and a vhost's own backups see only the names. A server backup copies `state.db` and so holds the values, as it holds the mail relay's password. The program can read its own environment, and so can an owner who uploads another program in its place.
+- **Start:** `paddock-app-<vhost>.service` runs `paddock app run -port <port> -- <program>` as the vhost's user, in the §7.1 sandbox and the owner's slice, in the permissive SELinux domain `paddock_app_t`, with no capabilities. It restarts 10 seconds after a crash. A new app is not started until its first restart, since its program is uploaded after the vhost exists; from then on it starts at boot.
+- **One port:** `paddock app run` confines itself before it becomes the program, so neither the program nor anything it starts can lift the limits. Landlock refuses to open any TCP port but its own, so no app takes the port of another that is down. A seccomp filter refuses MPTCP and SMC sockets, which newer kernels leave out of Landlock's TCP rules, and `io_uring`, which seccomp cannot see into. Without Landlock's network rules (ABI 4) the program does not start; AlmaLinux 9.9's kernel has ABI 6.
+- **Reaching it:** the front proxies to `127.0.0.1:<port>`. The program may listen on every address, so nftables drops connections to app ports from other hosts and refuses those of every local user but `apache`. The ports get the SELinux type `paddock_app_port_t`, which the front Apache may connect to and web PHP may not open. Cron jobs may not listen at all (`SystemCallFilter=~listen`).
+- **Visitors:** `Require ip` in the front limits who may visit, over HTTPS and plain HTTP. mod_md answers Let's Encrypt's checks before that rule applies.
+- **Before a start:** `paddock app check` runs as the vhost's user in the sandbox. It names a program that is absent, built for another system, or needs libraries the server lacks, and makes an uploaded program executable.
+- **Operations:** `vhost.create` with `app` and `vhost.app.set` (admin); `vhost.app.restart`, `vhost.app.log`, `vhost.app.log.follow.start` and `vhost.app.log.follow` (owners, and collaborators with a grant). Everything a site shares with an app, such as aliases, certificates, disabling, SFTP and deleting, has the same rules as for a site. A restart succeeds only once the program listens on its port. Changed settings that do not bring the program up are undone.
+- **Outside mail servers:** port 25 is refused as for every vhost. The firewall holds an app to the per-vhost switch and to the server-wide one, which for sites' PHP is an SELinux boolean.
+- **Weaker than web PHP:** `paddock_app_t` is permissive, so SELinux logs and refuses nothing, as for cron jobs in `unconfined_service_t`. An app may open connections to any host and port the firewall allows, which web PHP may not.
+- **Backups:** the private folder, as for a redirect's private space, and the settings without the environment values.
+- **Left out:** containers, several programs in one vhost, WebSockets, MariaDB, `mail()`, archive extraction, a per-app access log, `paddock export`.
+
 ## Phase 0: proof of concept on a VM
 
 The phase 0 shell scripts are removed: their only recorded run is T2.14's `12-idmap.sh`, and the integration suite (T1.27) now tests most of these points on vhosts the panel makes. `docs/poc-results.md` keeps the design decisions, and git history the scripts. The suite does not cover: that units run in `httpd_t` (T0.3, T0.4), the loopback rule after `firewall-cmd --reload` (T0.6), the SFTP forwarding limits (T0.7), PHP sessions (T0.10), 500 idle vhosts (T0.11), and the owner account's ID-mapped mounts (T2.14).
@@ -1212,12 +1231,13 @@ The phase 0 shell scripts are removed: their only recorded run is T2.14's `12-id
     - Acceptance: on the VM, with a wildcard DNS record for the temporary domain, ticking a site serves it at its temporary name over HTTPS with a Let's Encrypt certificate while its own domains answer the catch-all; unticking serves its own domains again and requests their certificate.
     - Done later: the Status page marks a site on a temporary name with the same pill as the vhosts list, its title naming the temporary name; `server.health` carries it.
 - [ ] **T2.17 App vhosts.** A vhost that runs one uploaded Linux program behind the front Apache instead of PHP, set up by admins only. No containers: they need user namespaces or root images, and their own network bypasses the per-UID mail rules.
-    - Slices: (1) a trial on a real server; (2) state, rendering and agent operations; (3) the panel. Slices 2 and 3 wait for the first real program to pass the trial.
+    - Slices: (1) a trial on a real server; (2) state, rendering and agent operations; (3) the panel. The first real program has not been tried on the server; `vhost.app.restart` names what it lacks.
     - Trial: a stand-in program passed on AlmaLinux 9.9 (kernel `5.14.0-741.27.1`, systemd 252) with Paddock 0.56.1, 2027-01-02: it ran in the site sandbox in its own permissive SELinux domain, and only `apache` reached its port.
-    - Design: the program runs as the vhost user in the §7.1 sandbox and the owner's slice, in an SELinux domain of its own, and restarts after a crash. An admin sets the program, its port, arguments and environment, and may limit visitors to listed IP addresses; owners restart it and read its log.
-    - Port: the program may listen on every address, so nftables refuses other hosts and every local user but `apache`.
+    - Design: §22.
     - Port hijack: another tenant could take the port while the program is down. SELinux stops `httpd_t`, so web PHP cannot; cron jobs run as `unconfined_service_t`, so their units get `SystemCallFilter=~listen`. An nftables rule on the UID that answers is not enough: SYN cookies and closed sockets carry no UID, and a listener with an empty queue got 11 of 12 visitors past it.
-    - Open: one app vhost could still take the port of another that is down; decide in slice 2.
+    - Decided: Landlock keeps an app off the port of another that is down. Checked on AlmaLinux 9.9 and on a 6.18 kernel, where MPTCP sockets escape Landlock's TCP rules, hence the seccomp filter.
+    - Done: slice 2. Migration 37 (the kind `app`, `vhost_apps`); `internal/applaunch`; `paddock app run` and `check`; the unit, environment file, front and firewall rules; the SELinux domain and port type; the operations of §22; suspend, resume, reconcile, delete, backup, restore and health for apps. `TestAppVhost` passed on AlmaLinux 9.9 on 2027-01-02, and an app started by itself after a reboot.
+    - To do: slice 3, the panel. Until then nothing offers app vhosts.
 
 ## Phase 3: extensions
 

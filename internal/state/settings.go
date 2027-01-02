@@ -3,6 +3,8 @@ package state
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 
 	"github.com/mbevc1/paddock/internal/validate"
 )
@@ -27,6 +29,17 @@ type VhostSettings struct {
 	ReadsLibrary string `json:"reads_library,omitempty"`
 	// AllowHTTP says the site answered plain HTTP instead of redirecting to HTTPS.
 	AllowHTTP bool `json:"allow_http,omitempty"`
+	// App is set on an app vhost.
+	App *SettingsApp `json:"app,omitempty"`
+}
+
+// SettingsApp is what an app vhost ran. It names the environment settings without their values.
+type SettingsApp struct {
+	Program  string   `json:"program"`
+	Port     int      `json:"port"`
+	Args     []string `json:"args,omitempty"`
+	EnvNames []string `json:"env_names,omitempty"`
+	Networks []string `json:"networks,omitempty"`
 }
 
 // LibrarySettings are the settings.json of a library's export: the owner account whose library
@@ -88,6 +101,9 @@ func (s *Store) VhostSettings(ctx context.Context, n int) (VhostSettings, error)
 	out := VhostSettings{N: v.N, ID: v.ID, PHPVersion: v.PHPVersion,
 		PHP:       SettingsPHP{MemoryLimitMB: v.PHP.MemoryLimitMB, UploadMaxMB: v.PHP.UploadMaxMB, MaxExecutionS: v.PHP.MaxExecutionS},
 		AllowHTTP: v.AllowHTTP}
+	if a := v.App; a != nil {
+		out.App = &SettingsApp{Program: a.Program, Port: a.Port, Args: a.Args, EnvNames: slices.Sorted(maps.Keys(a.Env)), Networks: a.Networks}
+	}
 	if v.Library {
 		if out.ReadsLibrary, _, err = validate.OwnerAccount(v.OwnerID); err != nil {
 			return VhostSettings{}, err

@@ -11,7 +11,7 @@ One Go binary, `paddock`, runs as two processes. `paddock agent` runs as root, l
 ## Repository layout
 
 ```
-cmd/paddock/            main: subcommands agent, web, setup, teardown, reconcile, admin, agent-notify, export, import, os-upgrade
+cmd/paddock/            main: subcommands agent, web, setup, teardown, reconcile, admin, agent-notify, export, import, app, os-upgrade
 internal/api/           request/response types shared by agent and web
 internal/agent/         socket server, caller checks, op dispatch, audit
 internal/agent/ops/     one file per operation group (vhost, php, db, access, cert, owner)
@@ -25,6 +25,7 @@ internal/web/           HTTP server, routes, handlers, sessions, CSRF, SSE
 internal/web/templates/ html/template pages
 internal/web/static/    CSS, vendored htmx
 internal/auth/          argon2id, TOTP, OIDC, GitHub OAuth2
+internal/applaunch/     confines an app vhost's program to its port and checks its libraries
 internal/acme/          ACME HTTP-01 client for the panel certificate
 deploy/                 systemd units, sysusers, tmpfiles, default configs (sshd, sysctl, nftables, fail2ban, Apache)
 packaging/              paddock.spec, bootstrap.sh

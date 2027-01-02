@@ -53,7 +53,8 @@ func registerMailPorts(r *agent.Registry, store *state.Store, h *Host) {
 		if err := store.SetSitesMailPorts(ctx, args.Enabled); err != nil {
 			return nil, err
 		}
-		return nil, reconcileSendmail(ctx, store, h, &ReconcileResult{})
+		res := &ReconcileResult{}
+		return nil, errors.Join(reconcileSendmail(ctx, store, h, res), reconcileFirewall(ctx, store, h, res))
 	}})
 }
 

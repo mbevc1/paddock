@@ -1,3 +1,10 @@
+{{- define "front-networks"}}
+{{- if .Networks}}
+    <LocationMatch "^/(?!\.paddock-errors/)">
+        Require ip {{join .Networks " "}}
+    </LocationMatch>
+{{- end}}
+{{- end -}}
 {{if eq .TLS "acme"}}<MDomain {{join .Domains " "}}>
     MDRequireHttps {{if or .Redirect .AllowHTTP}}off{{else}}permanent{{end}}
 {{- if .Suspended}}
@@ -26,8 +33,9 @@
     RequestHeader set X-Forwarded-Proto http
     ProxyPass        /.well-known/acme-challenge/ !
     ProxyPass        /.paddock-errors/ !
-    ProxyPass        / http://{{.Address}}:81/ timeout=310
-    ProxyPassReverse / http://{{.Address}}:81/
+    ProxyPass        / {{.Backend}} {{.ProxyOptions}}
+    ProxyPassReverse / {{.Backend}}
+{{- template "front-networks" .}}
 {{- end}}
 {{- else if eq .TLS "upload"}}
     Redirect permanent / https://{{.Primary}}/
@@ -60,7 +68,8 @@
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto https
     ProxyPass        /.paddock-errors/ !
-    ProxyPass        / http://{{.Address}}:81/ timeout=310
-    ProxyPassReverse / http://{{.Address}}:81/
+    ProxyPass        / {{.Backend}} {{.ProxyOptions}}
+    ProxyPassReverse / {{.Backend}}
+{{- template "front-networks" .}}
 {{- end}}
 </VirtualHost>

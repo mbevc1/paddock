@@ -162,7 +162,7 @@ func vhostLoads(ctx context.Context, store *state.Store) (map[string]*DBVhostLoa
 	}
 	out := map[string]*DBVhostLoad{}
 	for _, sv := range vhosts {
-		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended || sv.IsRedirect() {
+		if sv.Status != state.VhostActive && sv.Status != state.VhostSuspended || !sv.IsSite() {
 			continue
 		}
 		vv, err := vhostView(ctx, store, sv)
