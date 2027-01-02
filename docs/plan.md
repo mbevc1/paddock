@@ -1211,6 +1211,13 @@ The phase 0 shell scripts are removed: their only recorded run is T2.14's `12-id
     - Deferred: one wildcard certificate for the temporary domain, which would keep temporary names out of Certificate Transparency logs and off the rate limit. Let's Encrypt issues wildcards only over DNS-01, so it waits for either an uploaded wildcard certificate or DNS provider integration.
     - Acceptance: on the VM, with a wildcard DNS record for the temporary domain, ticking a site serves it at its temporary name over HTTPS with a Let's Encrypt certificate while its own domains answer the catch-all; unticking serves its own domains again and requests their certificate.
     - Done later: the Status page marks a site on a temporary name with the same pill as the vhosts list, its title naming the temporary name; `server.health` carries it.
+- [ ] **T2.17 App vhosts.** A vhost that runs one uploaded Linux program behind the front Apache instead of PHP, set up by admins only. No containers: they need user namespaces or root images, and their own network bypasses the per-UID mail rules.
+    - Slices: (1) a trial on a real server; (2) state, rendering and agent operations; (3) the panel. Slices 2 and 3 wait for the first real program to pass the trial.
+    - Trial: a stand-in program passed on AlmaLinux 9.9 (kernel `5.14.0-741.27.1`, systemd 252) with Paddock 0.56.1, 2027-01-02: it ran in the site sandbox in its own permissive SELinux domain, and only `apache` reached its port.
+    - Design: the program runs as the vhost user in the §7.1 sandbox and the owner's slice, in an SELinux domain of its own, and restarts after a crash. An admin sets the program, its port, arguments and environment, and may limit visitors to listed IP addresses; owners restart it and read its log.
+    - Port: the program may listen on every address, so nftables refuses other hosts and every local user but `apache`.
+    - Port hijack: another tenant could take the port while the program is down. SELinux stops `httpd_t`, so web PHP cannot; cron jobs run as `unconfined_service_t`, so their units get `SystemCallFilter=~listen`. An nftables rule on the UID that answers is not enough: SYN cookies and closed sockets carry no UID, and a listener with an empty queue got 11 of 12 visitors past it.
+    - Open: one app vhost could still take the port of another that is down; decide in slice 2.
 
 ## Phase 3: extensions
 
